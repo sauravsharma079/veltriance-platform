@@ -126,13 +126,9 @@ export default function IntakeFormPage() {
   }
 
   async function handleSubmit() {
-    // Fix 1: Validate supplier is set on every line item
-    const missingSupplier = lines.findIndex(li => !li.supplierId);
-    if (missingSupplier !== -1) {
-      setError(`Please select a supplier for line item ${missingSupplier + 1}.`);
-      setLoading(false);
-      return;
-    }
+    // A supplier is a hint, not a requirement: leaving it blank lets the request go out for
+    // competitive quotes (or wait for Procurement to assign one) instead of forcing the requester
+    // to already know who they're buying from.
     setLoading(true); setError(null); setWarning(null);
     const res = await fetch("/api/intake/submit", {
       method: "POST",
@@ -451,10 +447,10 @@ export default function IntakeFormPage() {
                 </div>
               )}
 
-              {/* Inline supplier search — required */}
+              {/* Inline supplier search — optional: leave blank to go out for quotes or let Procurement assign one */}
               <div>
                 <label className="block text-xs font-medium text-gray-700 mb-1">
-                  Supplier <span className="text-red-500">*</span>
+                  Supplier <span className="text-gray-400 font-normal">(optional — leave blank if you&apos;re not sure)</span>
                 </label>
                 <div className="relative">
                   {li.supplierId ? (
@@ -648,6 +644,12 @@ export default function IntakeFormPage() {
             <div className="flex items-center gap-2 text-red-700 bg-red-50 border border-red-200 rounded-xl px-4 py-3 text-sm">
               <AlertTriangle className="size-4 shrink-0" />
               This request ({header.currency} {grandTotal.toLocaleString()}) exceeds the approved budget of {header.currency} {Number(header.budget).toLocaleString()}.
+            </div>
+          )}
+          {lines.some(li => !li.supplierId) && (
+            <div className="flex items-center gap-2 text-blue-700 bg-blue-50 border border-blue-200 rounded-xl px-4 py-3 text-sm">
+              <AlertTriangle className="size-4 shrink-0" />
+              No supplier chosen on {lines.filter(li => !li.supplierId).length > 1 ? "some lines" : "one line"} — after approval this will either go out for competitive quotes or wait for Procurement to assign a supplier.
             </div>
           )}
           {warning && (

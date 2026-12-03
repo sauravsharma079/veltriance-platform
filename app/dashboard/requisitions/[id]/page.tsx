@@ -201,7 +201,7 @@ export default function RequisitionDetailPage() {
                         {li.itemType === "SERVICES" ? "Service" : "Goods"}
                       </span>
                     </td>
-                    <td className="px-4 py-2.5 text-gray-600 text-xs">{li.supplier?.name ?? <span className="text-red-400">Not set</span>}</td>
+                    <td className="px-4 py-2.5 text-gray-600 text-xs">{li.supplier?.name ?? <span className="text-gray-400">Not set — to be sourced</span>}</td>
                     <td className="px-4 py-2.5 text-gray-600 text-xs">
                       {li.chartOfAccount ? `${li.chartOfAccount.name} (${li.chartOfAccount.code})` : "—"}
                     </td>
