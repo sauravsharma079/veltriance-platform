@@ -33,7 +33,7 @@ export async function committedFor(b: Pick<Budget, "organizationId" | "startDate
   const [reqs, pos] = await Promise.all([
     // A requisition that already has a PO is counted through the PO below.
     prisma.requisition.aggregate({
-      where: { organizationId: b.organizationId, status: { in: [...COUNTED_REQ] }, currency: b.currency, ...dims, purchaseOrder: null, ...(excludeRequisitionId && { id: { not: excludeRequisitionId } }),
+      where: { organizationId: b.organizationId, status: { in: [...COUNTED_REQ] }, currency: b.currency, ...dims, purchaseOrders: { none: {} }, ...(excludeRequisitionId && { id: { not: excludeRequisitionId } }),
         OR: [{ submittedAt: { gte: b.startDate, lte: b.endDate } }, { submittedAt: null, createdAt: { gte: b.startDate, lte: b.endDate } }] },
       _sum: { totalAmount: true },
     }),

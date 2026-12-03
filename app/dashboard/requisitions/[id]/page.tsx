@@ -36,6 +36,7 @@ type Requisition = {
     supplier: { name: string } | null;
   }[];
   approvalSteps: { id: string; stepType: string; sequence: number; status: string; comment: string | null; approver: { name: string } | null }[];
+  purchaseOrders: { id: string; poNumber: string; status: string; supplier: { name: string } | null }[];
 };
 
 export default function RequisitionDetailPage() {
@@ -146,29 +147,27 @@ export default function RequisitionDetailPage() {
         </div>
       )}
 
-      {req.status === "APPROVED" && (
-        <div className="mb-6 bg-green-50 border border-green-200 rounded-xl p-4 flex items-center justify-between">
-          <div>
-            <p className="text-sm font-medium text-green-800">All approvals complete</p>
-            <p className="text-xs text-green-600 mt-0.5">A Purchase Order draft has been created automatically — go to the PO module to review and send it to the supplier.</p>
-          </div>
-          <Link href="/dashboard/purchase-orders"
-            className="flex items-center gap-1.5 bg-green-700 text-white text-sm font-medium px-4 py-2 rounded-lg hover:bg-green-800 transition-colors shrink-0">
-            <ShoppingCart className="size-4" /> View PO
-          </Link>
+      {req.status === "APPROVED" && req.purchaseOrders.length === 0 && (
+        <div className="mb-6 bg-green-50 border border-green-200 rounded-xl p-4">
+          <p className="text-sm font-medium text-green-800">All approvals complete</p>
+          <p className="text-xs text-green-600 mt-0.5">The purchase order is being raised automatically.</p>
         </div>
       )}
 
-      {req.status === "PO_CREATED" && (
-        <div className="mb-6 bg-indigo-50 border border-indigo-200 rounded-xl p-4 flex items-center justify-between">
-          <div>
-            <p className="text-sm font-medium text-indigo-800">Purchase order issued</p>
-            <p className="text-xs text-indigo-600 mt-0.5">This requisition has been converted to a PO and sent to the supplier.</p>
+      {req.purchaseOrders.length > 0 && (
+        <div className="mb-6 bg-indigo-50 border border-indigo-200 rounded-xl p-4">
+          <p className="text-sm font-medium text-indigo-800">
+            {req.purchaseOrders.length > 1 ? `${req.purchaseOrders.length} purchase orders raised — one per supplier` : "Purchase order issued"}
+          </p>
+          <div className="mt-2 space-y-1.5">
+            {req.purchaseOrders.map(po => (
+              <Link key={po.id} href={`/dashboard/purchase-orders/${po.id}`}
+                className="flex items-center justify-between gap-2 bg-white border border-indigo-100 rounded-lg px-3 py-2 text-sm hover:border-indigo-300 transition-colors">
+                <span className="flex items-center gap-2 text-indigo-900 font-medium"><ShoppingCart className="size-3.5" /> {po.poNumber}</span>
+                <span className="text-xs text-gray-500">{po.supplier?.name ?? "No supplier set"} · {po.status.replace(/_/g, " ").toLowerCase()}</span>
+              </Link>
+            ))}
           </div>
-          <Link href="/dashboard/purchase-orders"
-            className="flex items-center gap-1.5 bg-indigo-700 text-white text-sm font-medium px-4 py-2 rounded-lg hover:bg-indigo-800 transition-colors shrink-0">
-            <ShoppingCart className="size-4" /> View PO
-          </Link>
         </div>
       )}
 

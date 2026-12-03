@@ -121,12 +121,12 @@ export async function GET() {
       totalSpend,
       thisMonthSpend,
       activeRequisitions: requisitions.filter(r =>
-        !["APPROVED", "REJECTED", "CANCELLED"].includes(r.status)
+        !["APPROVED", "PO_CREATED", "REJECTED", "CANCELLED"].includes(r.status)
       ).length,
       pendingApprovals,
       myPendingApprovals,
       approvedThisMonth: requisitions.filter(r =>
-        r.status === "APPROVED" && r.createdAt >= startOfMonth
+        ["APPROVED", "PO_CREATED"].includes(r.status) && r.createdAt >= startOfMonth
       ).length,
       poConversionRate,
       activeSuppliers,

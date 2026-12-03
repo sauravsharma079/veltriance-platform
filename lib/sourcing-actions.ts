@@ -173,7 +173,7 @@ export async function createPoFromAward(opts: Actor & { id: string }): Promise<R
 
   const bid = winner.bid;
   // A sourcing event that began as a requisition raises the PO for that requisition (once), closing the loop.
-  const linkReq = event.requisitionId && !(await prisma.purchaseOrder.findUnique({ where: { requisitionId: event.requisitionId }, select: { id: true } })) ? event.requisitionId : undefined;
+  const linkReq = event.requisitionId && !(await prisma.purchaseOrder.findFirst({ where: { requisitionId: event.requisitionId }, select: { id: true } })) ? event.requisitionId : undefined;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const po = await prisma.$transaction(async tx => {
@@ -201,6 +201,7 @@ export async function createPoFromAward(opts: Actor & { id: string }): Promise<R
       await logAudit({ organizationId: org.id, userId: profile.id, userName: profile.name, action: "CREATED", entity: "PURCHASE_ORDER", entityId: po.id, entityLabel: po.poNumber, details: { fromSourcing: event.eventNumber } });
       if (linkReq) {
         const req = await prisma.requisition.findUnique({ where: { id: linkReq }, select: { requisitionNumber: true, title: true, requestor: { select: { name: true, email: true } } } });
+        await prisma.requisition.update({ where: { id: linkReq }, data: { status: "PO_CREATED" } }).catch(() => {});
         if (req) await tellRequester(req, "ordered", { poNumber: po.poNumber });
       }
       return { status: 201, json: { purchaseOrder: po } };

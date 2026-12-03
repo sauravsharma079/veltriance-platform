@@ -422,7 +422,9 @@ model Requisition {
   lineItems     RequisitionLineItem[]
   approvalSteps ApprovalStep[]
   attachments   Attachment[]
-  purchaseOrder PurchaseOrder?
+  // A requisition can carry lines from several suppliers (or none picked yet); each supplier
+  // gets its own purchase order, so this is a list, not a single PO. See createPurchaseOrder().
+  purchaseOrders PurchaseOrder[]
 
   @@index([status])
   @@index([requestorId])
@@ -584,7 +586,8 @@ model PurchaseOrder {
   organizationId   String
   organization     Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   poNumber         String
-  requisitionId    String?         @unique
+  // Not unique: a requisition with lines from several suppliers gets one PO per supplier.
+  requisitionId    String?
   requisition      Requisition?    @relation(fields: [requisitionId], references: [id])
   supplierId       String?
   supplier         Supplier?       @relation(fields: [supplierId], references: [id])
@@ -617,6 +620,7 @@ model PurchaseOrder {
 
   @@index([organizationId])
   @@index([status])
+  @@index([requisitionId])
   @@unique([organizationId, poNumber])
   receipts         GoodsReceipt[]
   invoices         Invoice[]

@@ -30,6 +30,8 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
         orderBy: { createdAt: "asc" },
       },
       approvalSteps: { include: { approver: { select: { name: true } } }, orderBy: { sequence: "asc" } },
+      // A requisition with lines from several suppliers gets one PO per supplier — list them all.
+      purchaseOrders: { select: { id: true, poNumber: true, status: true, supplier: { select: { name: true } } }, orderBy: { createdAt: "asc" } },
     },
   });
 

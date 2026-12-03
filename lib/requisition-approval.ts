@@ -86,47 +86,66 @@ export async function decideStep(opts: {
   }
 
   const routed = await routeApproved({ requisitionId: requisition.id, organizationId, actor }).catch(e => { console.error("[approve] routing failed:", e); return null; });
-  return { status: 200, json: { status: newStatus, purchaseOrderId: routed?.purchaseOrder?.id ?? null, sourcingEventId: routed?.sourcingEventId ?? null } };
+  return { status: 200, json: { status: newStatus, purchaseOrderIds: routed?.purchaseOrders?.map(p => p.id) ?? [], sourcingEventId: routed?.sourcingEventId ?? null } };
 }
 
 /**
- * When fully approved, raise the PO and transmit it to the supplier right away — no "review the
- * draft, then send" step. If it can't be sent (no supplier email, supplier not yet onboarded) it is
- * left as a DRAFT for procurement to finish.
+ * When fully approved, raise the PO(s) and transmit each to its supplier right away — no "review the
+ * draft, then send" step. A requisition can carry lines from several suppliers (or none chosen yet);
+ * each distinct supplier gets its own PO, so a buyer's line items are never silently sent to the
+ * wrong vendor merged in with someone else's. Lines with no supplier land on one DRAFT PO with no
+ * supplier set, for procurement to assign. If a PO can't be sent (no supplier email, supplier not yet
+ * onboarded) it is left as a DRAFT for procurement to finish.
  */
 export async function createPurchaseOrder(requisitionId: string, organizationId: string, actor: Actor) {
   const fullReq = await prisma.requisition.findUnique({
     where: { id: requisitionId },
     include: { lineItems: { include: { supplier: { select: { contactEmail: true, paymentTerms: true, poTransmissionMethod: true, cxmlEndpoint: true } } } } },
   });
-  if (!fullReq) return null;
-  const primary = fullReq.lineItems[0];
-  const supplierId = primary?.supplierId ?? undefined;
-  const po = await prisma.purchaseOrder.create({
-    data: {
-      organizationId, poNumber: await generatePONumber(organizationId), requisitionId, supplierId, createdById: actor.id,
-      currency: fullReq.currency, subtotal: fullReq.totalAmount, taxAmount: fullReq.taxAmount ?? 0, totalAmount: fullReq.totalAmount,
-      deliveryAddress: fullReq.deliveryLocation, expectedDelivery: fullReq.requiredDate ?? undefined,
-      chartOfAccountId: fullReq.chartOfAccountId ?? undefined, glCoding: (fullReq.glCoding as Prisma.InputJsonValue) ?? undefined,
-      routingMethod: primary?.supplier?.poTransmissionMethod ?? "EMAIL", cxmlEndpoint: primary?.supplier?.cxmlEndpoint ?? undefined,
-      supplierEmail: primary?.supplier?.contactEmail ?? undefined, paymentTerms: primary?.supplier?.paymentTerms ?? undefined,
-      notes: fullReq.description ?? fullReq.businessJustification ?? undefined,
-      lineItems: {
-        create: fullReq.lineItems.map(li => ({
-          description: li.description, itemType: li.itemType, pricingType: li.pricingType, unit: li.unit, quantity: li.quantity, unitPrice: li.unitPrice, lineTotal: li.lineTotal,
-          // { "1": "BA01", "2": "CC001", "3": "4500" } → "BA01 - CC001 - 4500"
-          glAccount: (li.glCoding ? Object.values(li.glCoding as Record<string, string>).join(" - ") : null) ?? li.glAccount ?? undefined,
-          supplierId: li.supplierId ?? undefined,
-        })),
-      },
-    },
-  });
-  await logAudit({ organizationId, userId: actor.id, userName: actor.name, action: "CREATED", entity: "PURCHASE_ORDER", entityId: po.id, entityLabel: po.poNumber, details: { fromRequisition: fullReq.requisitionNumber } });
-  if (supplierId) {
-    const sent = await sendPurchaseOrder({ poId: po.id, organizationId, actorName: "Veltriance (auto-sent on approval)" });
-    if ("error" in sent) console.error("[approve] PO auto-send failed, left as DRAFT:", sent.error);
+  if (!fullReq) return [];
+
+  const groups = new Map<string, typeof fullReq.lineItems>();
+  for (const li of fullReq.lineItems) {
+    const key = li.supplierId ?? "";
+    groups.set(key, [...(groups.get(key) ?? []), li]);
   }
-  return po;
+  const multi = groups.size > 1;
+  const pos: Awaited<ReturnType<typeof prisma.purchaseOrder.create>>[] = [];
+
+  // Sequential, not parallel: generatePONumber counts existing rows, so two calls racing would both
+  // see the same count and mint the same number.
+  for (const [supplierId, lines] of groups) {
+    const primary = lines[0];
+    const subtotal = lines.reduce((s, li) => s + Number(li.lineTotal), 0);
+    const tax = lines.reduce((s, li) => s + Number(li.taxAmount ?? 0), 0);
+    const po = await prisma.purchaseOrder.create({
+      data: {
+        organizationId, poNumber: await generatePONumber(organizationId), requisitionId, supplierId: supplierId || undefined, createdById: actor.id,
+        currency: fullReq.currency, subtotal, taxAmount: tax, totalAmount: subtotal + tax,
+        deliveryAddress: fullReq.deliveryLocation, expectedDelivery: fullReq.requiredDate ?? undefined,
+        chartOfAccountId: fullReq.chartOfAccountId ?? undefined, glCoding: (fullReq.glCoding as Prisma.InputJsonValue) ?? undefined,
+        routingMethod: primary.supplier?.poTransmissionMethod ?? "EMAIL", cxmlEndpoint: primary.supplier?.cxmlEndpoint ?? undefined,
+        supplierEmail: primary.supplier?.contactEmail ?? undefined, paymentTerms: primary.supplier?.paymentTerms ?? undefined,
+        notes: [fullReq.description ?? fullReq.businessJustification ?? undefined, multi ? `Part of ${fullReq.requisitionNumber} — this supplier's lines only.` : undefined].filter(Boolean).join(" ") || undefined,
+        lineItems: {
+          create: lines.map(li => ({
+            description: li.description, itemType: li.itemType, pricingType: li.pricingType, unit: li.unit, quantity: li.quantity, unitPrice: li.unitPrice, lineTotal: li.lineTotal,
+            // { "1": "BA01", "2": "CC001", "3": "4500" } → "BA01 - CC001 - 4500"
+            glAccount: (li.glCoding ? Object.values(li.glCoding as Record<string, string>).join(" - ") : null) ?? li.glAccount ?? undefined,
+            supplierId: li.supplierId ?? undefined,
+          })),
+        },
+      },
+    });
+    await logAudit({ organizationId, userId: actor.id, userName: actor.name, action: "CREATED", entity: "PURCHASE_ORDER", entityId: po.id, entityLabel: po.poNumber, details: { fromRequisition: fullReq.requisitionNumber, ...(multi && { splitOf: fullReq.requisitionNumber }) } });
+    if (supplierId) {
+      const sent = await sendPurchaseOrder({ poId: po.id, organizationId, actorName: "Veltriance (auto-sent on approval)" });
+      if ("error" in sent) console.error("[approve] PO auto-send failed, left as DRAFT:", sent.error);
+      else po.status = "SENT"; // keep what we return in step with what sendPurchaseOrder just wrote
+    }
+    pos.push(po);
+  }
+  return pos;
 }
 
 /**
@@ -135,16 +154,17 @@ export async function createPurchaseOrder(requisitionId: string, organizationId:
  * PO is raised and sent. Safe to call twice — an existing PO or sourcing event is returned, not duplicated.
  */
 export async function routeApproved(opts: { requisitionId: string; organizationId: string; actor: Actor }) {
-  const req = await prisma.requisition.findUnique({ where: { id: opts.requisitionId }, include: { requestor: { select: { name: true, email: true } }, purchaseOrder: { select: { id: true, poNumber: true } } } });
+  const req = await prisma.requisition.findUnique({ where: { id: opts.requisitionId }, include: { requestor: { select: { name: true, email: true } }, purchaseOrders: { select: { id: true, poNumber: true } } } });
   if (!req || req.organizationId !== opts.organizationId) return null;
-  if (req.purchaseOrder) return { purchaseOrder: req.purchaseOrder, sourcingEventId: req.sourcingEventId };
+  if (req.purchaseOrders.length > 0) return { purchaseOrders: req.purchaseOrders, sourcingEventId: req.sourcingEventId };
   if (req.requireSourcing) {
-    if (req.sourcingEventId) return { purchaseOrder: null, sourcingEventId: req.sourcingEventId };
+    if (req.sourcingEventId) return { purchaseOrders: [], sourcingEventId: req.sourcingEventId };
     const ev = await startSourcing({ requisitionId: req.id, organizationId: opts.organizationId });
     await tellRequester(req, "sourcing");
-    return { purchaseOrder: null, sourcingEventId: ev?.id ?? null };
+    return { purchaseOrders: [], sourcingEventId: ev?.id ?? null };
   }
-  const po = await createPurchaseOrder(req.id, opts.organizationId, opts.actor);
-  await tellRequester(req, "approved", { poNumber: po?.poNumber });
-  return { purchaseOrder: po, sourcingEventId: null };
+  const pos = await createPurchaseOrder(req.id, opts.organizationId, opts.actor);
+  if (pos.length > 0) await prisma.requisition.update({ where: { id: req.id }, data: { status: "PO_CREATED" } }).catch(() => {});
+  await tellRequester(req, "approved", { poNumber: pos.map(p => p.poNumber).join(", ") || undefined });
+  return { purchaseOrders: pos, sourcingEventId: null };
 }

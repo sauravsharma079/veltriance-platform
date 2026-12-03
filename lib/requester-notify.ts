@@ -10,8 +10,8 @@ export async function tellRequester(
 ) {
   const name = req.requestor.name;
   const text = {
-    approved: `Hello ${name},\n\nGood news — your request "${req.title}" (${req.requisitionNumber}) has been approved.${extra.poNumber ? `\n\nPurchase order ${extra.poNumber} has been raised.` : ""}\n\nTrack it here: https://${host()}/dashboard/requisitions\n`,
-    rejected: `Hello ${name},\n\nYour request "${req.title}" (${req.requisitionNumber}) was not approved${extra.by ? ` by ${extra.by}` : ""}.${extra.comment ? `\n\nTheir comment: ${extra.comment}` : ""}\n\nYou can revise and resubmit it: https://${host()}/dashboard/requisitions\n`,
+    approved: `Hello ${name},\n\nGood news — your request "${req.title}" (${req.requisitionNumber}) has been approved.${extra.poNumber ? `\n\n${extra.poNumber.includes(",") ? `Purchase orders ${extra.poNumber} have been raised (one per supplier).` : `Purchase order ${extra.poNumber} has been raised.`}` : ""}\n\nTrack it here: https://${host()}/dashboard/requisitions\n`,
+    rejected: `Hello ${name},\n\nYour request "${req.title}" (${req.requisitionNumber}) was not approved${extra.by ? ` by ${extra.by}` : ""}.${extra.comment ? `\n\nTheir comment: ${extra.comment}` : ""}\n\nIf you'd still like this, raise it again as a new request: https://${host()}/dashboard/intake\n`,
     sourcing: `Hello ${name},\n\nYour request "${req.title}" (${req.requisitionNumber}) has been approved. Because of its value it's going out for competitive quotes first, so the best offer is chosen — you don't need to do anything.\n\nWe'll let you know when an order is placed: https://${host()}/dashboard/requisitions\n`,
     ordered: `Hello ${name},\n\nWe've chosen a supplier for "${req.title}" (${req.requisitionNumber}) and raised purchase order ${extra.poNumber ?? ""}.\n\nTrack it here: https://${host()}/dashboard/requisitions\n`,
   }[outcome];

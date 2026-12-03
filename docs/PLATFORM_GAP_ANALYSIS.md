@@ -73,3 +73,41 @@ competitor column as a directional checklist, not a verified feature matrix.
   agent quality on a production-grade model is unmeasured.
 - Nothing has been load-tested; there is no performance baseline.
 - Most pages were verified through their APIs and libraries, not by driving a browser.
+
+## 5. Intake-to-PO correctness pass (2026-12-03)
+
+A focused audit of the intake → approval → PO pipeline (not the gap list above), looking for places
+the code didn't do what it claimed. Fixed, with live tests against a temporary org for each:
+
+- **Multi-supplier requisition silently sent to one supplier.** A requisition with lines from several
+  suppliers raised a single PO, addressed and emailed to whichever supplier was on the first line —
+  every other supplier's lines rode along in that email, never notified. Now one PO per supplier;
+  lines with no supplier chosen land on their own unsent draft for Procurement to assign. Required
+  relaxing `PurchaseOrder.requisitionId` from a one-to-one to a one-to-many relation (applied to the
+  database; additive, no data loss).
+  - [lib/requisition-approval.ts](lib/requisition-approval.ts), [lib/budget.ts](lib/budget.ts), [lib/sourcing-actions.ts](lib/sourcing-actions.ts)
+- **`PO_CREATED` was dead.** The requisition status enum and dashboard both have a "PO Created" stage,
+  but nothing in the real approval flow ever set it — a requisition stayed stuck on "Approved" forever,
+  even after its PO was raised and sent. Only an orphaned, unused API route set it. Now both the normal
+  approval path and the sourcing-award path set it, and the dashboard's "active requests" and
+  "approved this month" counts were corrected to account for it.
+- **Removed `app/api/procurement/orchestrate`.** A second, unreferenced implementation of
+  requisition→approval→PO, not linked from any page or agent. It let any signed-in user approve any
+  pending step of any requisition in the org with no role or ownership check, skipped budgets, policy
+  and audit logging, and fabricated POs marked "sent" that were never actually emailed. Nothing called
+  it; deleted rather than fixed.
+- **Requisition detail page** now lists every PO raised from it (one per supplier) with a direct link,
+  instead of a single generic "View PO" button to the whole list.
+- Corrected the rejection email, which promised a "revise and resubmit" capability that doesn't exist
+  in the product.
+
+**Found, not fixed — next on the list for this area:**
+- No edit-and-resubmit flow for a rejected requisition; a rejected request is a dead end beyond raising
+  a brand-new one.
+- The "New Purchase Order" page (`/dashboard/purchase-orders/new`, manual/blank PO creation outside the
+  requisition flow) has no backend — its POST target doesn't exist. It is not linked from anywhere, so
+  no user can reach it today, but it should either be finished or removed.
+- `generatePONumber`/`generateRequisitionNumber` count existing rows rather than using a DB sequence;
+  two approvals completing at the exact same instant in the same org could in theory collide (retried,
+  not silently dropped, but worth a real sequence under real concurrency).
+- Budgets don't convert currency, as already noted above.
