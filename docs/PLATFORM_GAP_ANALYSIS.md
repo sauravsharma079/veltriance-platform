@@ -119,3 +119,41 @@ the code didn't do what it claimed. Fixed, with live tests against a temporary o
 - `GET /api/requisitions/[id]` has no ownership check — any signed-in org member can read any
   requisition's full detail by ID, not just their own or ones they approve. Noticed while building the
   clone feature; not introduced by it.
+
+## 6. Global Supplier TPRM design — implementation progress
+
+The full 14-section design is the published artifact from 2026-12-04 (Global Supplier Onboarding &
+Risk Management Solution Design). Implementation proceeds in slices against the existing supplier
+onboarding code rather than as one rewrite.
+
+**Done (2026-12-04): Section 7, the risk framework.**
+- `lib/supplier-risk.ts` rewritten to the eleven named domains and their default weights, each scored
+  from a real signal in this database or honestly listed as `unscored` with the reason — same
+  no-fabricated-numbers rule as before, extended rather than replaced.
+- Due-diligence level and reassessment cadence (`ddLevelFor`) now computed and stored
+  (`Supplier.dueDiligenceLevel`, `Supplier.nextReassessmentDue`) on every recompute.
+- A knock-out rule: `Supplier.sanctionsConfirmed`, set only by a deliberate, audited Procurement/Admin
+  action (`POST /api/suppliers/[id]/sanctions-confirm`), forces Critical + Blocked regardless of every
+  other score — the one place a human fact, not an inference, decides the outcome.
+- An escalation rule: two or more of {Information security, Data privacy, Operational/BCP} scoring
+  severe, combined with a `businessCritical` (single-source) flag, raises the tier to Critical even
+  when the weighted composite alone would not — reachable today via a lapsed security certificate
+  plus weak operational signals; fully reachable once a privacy questionnaire or cyber-rating
+  provider is connected.
+- Findings (`RiskFinding`) and time-bound exceptions (`RiskException`): new models, new API routes,
+  and a `SupplierRiskPanel` on the supplier detail page. An overdue finding escalates once (not every
+  day); an expired exception reverts to needing a fresh one — no silent permanent overrides.
+- `lib/risk-lifecycle.ts`, run daily from the existing cron: reassesses suppliers whose cadence is
+  due and emails Procurement/Admin when a tier gets worse, escalates overdue findings, expires lapsed
+  exceptions.
+- Tested: 16 pure-function unit tests (knock-out, escalation firing and not-firing, domain mapping)
+  and 28 live checks against temporary orgs (12 over the lifecycle functions directly, 16 over the
+  real HTTP API with real sessions), covering authorisation, validation, idempotency and the actual
+  DB state after each action.
+
+**Deliberately not done yet** (matches the design's own roadmap — these are Phase 2/3 there, not
+regressions here): the 13-state supplier status model (today's four-status model stays, since
+widening it touches PO/invoice eligibility checks everywhere and deserves its own pass); full country
+packs beyond the six countries `lib/onboarding-requirements.ts` already covers; the questionnaire
+library's domain modules and tier-based branching; continuous document-expiry nudges beyond what
+already exists; ERP connectors beyond the existing generic sync; data-residency isolation.

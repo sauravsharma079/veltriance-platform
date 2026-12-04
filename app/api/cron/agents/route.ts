@@ -10,6 +10,7 @@ import { expireContracts } from "@/lib/contracts";
 import { closeOverdueEvents } from "@/lib/sourcing";
 import { runApprovalReminders } from "@/lib/approval-notify";
 import { promptDeliveryConfirmations } from "@/lib/orchestrator";
+import { runRiskLifecycle } from "@/lib/risk-lifecycle";
 
 export const maxDuration = 300;
 
@@ -30,7 +31,8 @@ export async function GET(req: NextRequest) {
   // Approval reminders and escalations are plain rules, so they run even when the AI is unavailable.
   const deliveries = await promptDeliveryConfirmations().catch(e => { console.error("[cron] delivery prompts failed:", e); return null; });
   const approvals = await runApprovalReminders().catch(e => { console.error("[cron] approval reminders failed:", e); return null; });
-  if (!llmConfigured()) return NextResponse.json({ error: "No LLM configured", expiredContracts: expired, closedEvents, approvals, deliveries }, { status: 503 });
+  const risk = await runRiskLifecycle().catch(e => { console.error("[cron] risk lifecycle failed:", e); return null; });
+  if (!llmConfigured()) return NextResponse.json({ error: "No LLM configured", expiredContracts: expired, closedEvents, approvals, deliveries, risk }, { status: 503 });
 
   const orgs = await prisma.organization.findMany({
     where: { licensedModules: { has: "AGENTS" } },
@@ -51,5 +53,5 @@ export async function GET(req: NextRequest) {
       }
     }
   }
-  return NextResponse.json({ ran: results.length, expiredContracts: expired, closedEvents, approvals, deliveries, results });
+  return NextResponse.json({ ran: results.length, expiredContracts: expired, closedEvents, approvals, deliveries, risk, results });
 }

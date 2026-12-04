@@ -43,6 +43,8 @@ model Organization {
 
   users           User[]
   suppliers       Supplier[]
+  riskFindings    RiskFinding[]
+  riskExceptions  RiskException[]
   requisitions    Requisition[]
   purchaseOrders  PurchaseOrder[]
   approvalRules   ApprovalRule[]
@@ -124,6 +126,10 @@ model User {
   approvalSteps         ApprovalStep[]
   supplierRequests      Supplier[]       @relation("SupplierRequestedBy")
   assignedSuppliers     Supplier[]       @relation("SupplierAssignedUser")
+  riskFindingsOwned     RiskFinding[]    @relation("RiskFindingOwner")
+  riskFindingsCreated   RiskFinding[]    @relation("RiskFindingCreatedBy")
+  riskExceptionsRequested RiskException[] @relation("RiskExceptionRequestedBy")
+  riskExceptionsApproved  RiskException[] @relation("RiskExceptionApprovedBy")
   purchaseOrdersCreated PurchaseOrder[]  @relation("POCreatedBy")
   userRoles             WorkspaceRoleMember[]
   contentGroupMembers   ContentGroupMember[]
@@ -210,6 +216,16 @@ model Supplier {
   notes           String?
   customFieldAnswers Json?       // Record<fieldKey, value> for entity=SUPPLIER CustomFields (Dynamic Questionnaire Engine)
   riskBreakdown   Json?          // domain-by-domain risk breakdown + rationale from the last risk assessment
+  dueDiligenceLevel   String?    // BASIC | STANDARD | ENHANCED | ENHANCED_AUDIT — derived from riskLevel, stored for listing/filtering
+  nextReassessmentDue DateTime?  // when the tier's reassessment cadence next falls due; the daily cron re-screens on this
+  // A person's deliberate, audited call — never set by a score. True forces riskLevel to CRITICAL and
+  // status to BLOCKED regardless of the computed score, standing in for a real sanctions/debarment hit
+  // until a licensed screening provider is connected (see lib/supplier-risk.ts).
+  sanctionsConfirmed  Boolean    @default(false)
+  // Single-source for a function the business depends on — set by Procurement/Admin at intake or later.
+  // Feeds the tier-escalation rule: several severe domains plus this flag raises the floor to Critical
+  // even when the weighted score alone would not.
+  businessCritical    Boolean    @default(false)
 
   // ── Self-service onboarding (vendor portal) ──
   // The vendor's personal link is a random token; only its SHA-256 hash is stored.
@@ -252,6 +268,57 @@ model Supplier {
   contracts       Contract[]
   sourcingInvites SourcingInvite[]
   invoices        Invoice[]
+  riskFindings    RiskFinding[]
+  riskExceptions  RiskException[]
+}
+
+/** One open issue against a risk domain: who owns closing it, by when, and the evidence that it's closed. */
+model RiskFinding {
+  id             String   @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  supplierId     String
+  supplier       Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  domain         String   // one of the 11 risk domains, or "General"
+  severity       String   // LOW | MEDIUM | HIGH | CRITICAL
+  description    String   @db.Text
+  ownerId        String?
+  owner          User?    @relation("RiskFindingOwner", fields: [ownerId], references: [id])
+  dueDate        DateTime?
+  status         String   @default("OPEN") // OPEN | MITIGATING | CLOSED
+  evidenceNote   String?  @db.Text
+  closedAt       DateTime?
+  escalatedAt    DateTime? // set once, the first time it's found overdue — so escalation never repeats
+  createdById    String
+  createdBy      User     @relation("RiskFindingCreatedBy", fields: [createdById], references: [id])
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([organizationId, status])
+  @@index([supplierId])
+}
+
+/** A time-bound, approved acceptance of a risk the framework would otherwise flag or block. Expires on its own. */
+model RiskException {
+  id             String   @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  supplierId     String
+  supplier       Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  domain         String?  // the domain or knock-out rule this excepts, if specific
+  justification  String   @db.Text
+  requestedById  String
+  requestedBy    User     @relation("RiskExceptionRequestedBy", fields: [requestedById], references: [id])
+  approvedById   String?
+  approvedBy     User?    @relation("RiskExceptionApprovedBy", fields: [approvedById], references: [id])
+  approvedAt     DateTime?
+  status         String   @default("PENDING") // PENDING | APPROVED | REJECTED | EXPIRED
+  expiresAt      DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([organizationId, status])
+  @@index([supplierId])
 }
 
 model SupplierContact {

@@ -2,35 +2,22 @@ import { prisma } from "@/lib/prisma";
 import type { Supplier, SupplierOnboardingProfile, SupplierDocument } from "@prisma/client";
 import { requirementsFor } from "@/lib/onboarding-requirements";
 
-// Deterministic, explainable risk & compliance scoring from data actually present in
-// this database — no black-box ML call, no fabricated numbers. riskScore is 0-100
-// where HIGHER = riskier (matches the existing red risk bar on the supplier detail
-// page). complianceScore is 0-100 where HIGHER = more compliant.
+// Deterministic, explainable risk scoring across the eleven domains of the Veltriance supplier risk
+// framework (aligned to ISO 31000 / ISO 37001 / ISO 27001-27036 / NIST CSF / OECD Due Diligence
+// Guidance — see docs/PLATFORM_GAP_ANALYSIS.md for the full design). No black-box ML call, no
+// fabricated numbers: a domain is only scored from a real signal in this database, and is listed as
+// `unscored` with the reason otherwise — connecting a sanctions-screening, cyber-rating, ESG or
+// adverse-media provider turns each one on without changing this shape.
 //
-// Only domains backed by real signals in this schema are scored. The PRD calls for
-// 15 risk domains (Financial, Cyber, Sanctions, ESG, Operational, Legal, Geographic,
-// Reputational, InfoSec, Data Privacy, Business Continuity, Anti-Bribery, Modern
-// Slavery, Insurance, Health & Safety) — most of those need a connected external data
-// source (sanctions/PEP screening API, ESG rating provider, cyber rating provider,
-// insurance certificate tracker) that isn't configured here. Rather than inventing
-// plausible-looking numbers for those, they're listed as `unscored` with the reason,
-// so the UI can say "not assessed — connect a provider" instead of lying.
+// riskScore is 0-100 where HIGHER = riskier. complianceScore (unchanged, separate) is 0-100 where
+// HIGHER = more complete/compliant paperwork — a readiness measure, not a risk domain.
 
-// Illustrative starter list only — not a substitute for a licensed sanctions/embargo
-// screening provider (OFAC SDN, UN, EU consolidated lists, etc).
+// Illustrative starter list only — not a substitute for a licensed sanctions/embargo screening
+// provider (OFAC SDN, UN, EU consolidated lists, etc). See `sanctionsConfirmed` for the real control.
 const HIGH_RISK_COUNTRIES = new Set(["North Korea", "Iran", "Syria", "Cuba", "Russia", "Belarus", "Myanmar"]);
 
-const ALWAYS_UNSCORED_DOMAINS = [
-  { domain: "Cyber Security", reason: "requires a connected cyber-risk rating provider (e.g. BitSight, SecurityScorecard)" },
-  { domain: "ESG", reason: "requires a connected ESG data provider (e.g. EcoVadis)" },
-  { domain: "Reputational", reason: "requires connected adverse-media / news screening" },
-  { domain: "Information Security", reason: "requires SOC2/ISO27001 certificate verification workflow" },
-  { domain: "Data Privacy", reason: "requires GDPR/DPA questionnaire responses" },
-  { domain: "Modern Slavery", reason: "requires a supply-chain transparency audit" },
-  { domain: "Health & Safety", reason: "requires H&S questionnaire responses" },
-];
-
 export type RiskDomain = { domain: string; score: number; weight: number; rationale: string[] };
+export type DueDiligenceLevel = "BASIC" | "STANDARD" | "ENHANCED" | "ENHANCED_AUDIT";
 export type RiskBreakdown = {
   computedAt: string;
   riskScore: number;
@@ -38,6 +25,26 @@ export type RiskBreakdown = {
   complianceScore: number;
   domains: RiskDomain[];
   unscored: { domain: string; reason: string }[];
+  dueDiligenceLevel: DueDiligenceLevel;
+  reassessmentMonths: number;
+  knockOut: string | null; // reason the tier was forced, independent of the computed score
+  escalated: string | null; // reason the tier was raised above what the computed score alone gives
+};
+
+/** The eleven domains and their global-default weights (sum to 1.0). Tenant-configurable later;
+ *  a platform floor keeps Sanctions and InfoSec from being configured away to zero. */
+export const DOMAIN_WEIGHTS: Record<string, number> = {
+  "Sanctions & compliance": 0.20,
+  "Anti-bribery & corruption": 0.10,
+  "Financial": 0.10,
+  "Operational & business continuity": 0.08,
+  "Information security & cyber": 0.15,
+  "Data privacy": 0.12,
+  "ESG & human rights": 0.08,
+  "Legal & regulatory": 0.05,
+  "Geopolitical & country": 0.05,
+  "Reputational": 0.04,
+  "Concentration & fourth-party": 0.03,
 };
 
 function levelFor(score: number): RiskBreakdown["riskLevel"] {
@@ -47,12 +54,50 @@ function levelFor(score: number): RiskBreakdown["riskLevel"] {
   return "LOW";
 }
 
+/** Due-diligence depth, reassessment cadence and (for display) the approvers each tier expects.
+ *  Matches the design's default SLA table — tenant-configurable later, platform defaults for now. */
+export function ddLevelFor(level: RiskBreakdown["riskLevel"]): { level: DueDiligenceLevel; label: string; reassessmentMonths: number } {
+  switch (level) {
+    case "LOW": return { level: "BASIC", label: "Basic", reassessmentMonths: 36 };
+    case "MEDIUM": return { level: "STANDARD", label: "Standard", reassessmentMonths: 24 };
+    case "HIGH": return { level: "ENHANCED", label: "Enhanced", reassessmentMonths: 12 };
+    case "CRITICAL": return { level: "ENHANCED_AUDIT", label: "Enhanced + audit evidence", reassessmentMonths: 6 };
+  }
+}
+
 export function computeSupplierRisk(
   supplier: Supplier,
   profile: SupplierOnboardingProfile | null,
   documents: SupplierDocument[]
 ): RiskBreakdown {
-  // ── Financial ──────────────────────────────────────────────────────────
+  const domains: RiskDomain[] = [];
+  const unscored: { domain: string; reason: string }[] = [];
+  const decl = (profile?.riskDeclarations as Record<string, boolean> | null) ?? null;
+  const byType = new Map(documents.map(d => [d.type, d]));
+  const requiredDocTypes = requirementsFor(supplier.country).requiredDocs;
+
+  // ── 1. Sanctions & compliance (20%) — illustrative watchlist only; the real control is the
+  //      sanctionsConfirmed knock-out below, which overrides this score entirely when set. ──
+  const sanctionsRationale: string[] = [];
+  let sanctions = 5;
+  if (!supplier.country) { sanctions = 15; sanctionsRationale.push("Country not on file — sanctions exposure can't be assessed."); }
+  else if (HIGH_RISK_COUNTRIES.has(supplier.country)) { sanctions = 60; sanctionsRationale.push(`${supplier.country} appears on the basic high-risk/embargoed-country watchlist — illustrative only, not a licensed OFAC/EU/UN screen.`); }
+  else sanctionsRationale.push(`${supplier.country} not on the basic watchlist (illustrative screen only — connect a licensed sanctions provider for real coverage).`);
+  domains.push({ domain: "Sanctions & compliance", score: sanctions, weight: DOMAIN_WEIGHTS["Sanctions & compliance"], rationale: sanctionsRationale });
+
+  // ── 2. Anti-bribery & corruption (10%) — self-declared only; nothing else in this schema speaks to it. ──
+  if (decl) {
+    const r: string[] = [];
+    let score = 0;
+    if (decl.hasAntiBriberyPolicy === false) { score = 55; r.push("Supplier declared no formal anti-bribery / anti-corruption policy."); }
+    else r.push("Supplier declared a formal anti-bribery / anti-corruption policy.");
+    domains.push({ domain: "Anti-bribery & corruption", score, weight: DOMAIN_WEIGHTS["Anti-bribery & corruption"], rationale: r });
+  } else {
+    unscored.push({ domain: "Anti-bribery & corruption", reason: "supplier hasn't completed the onboarding risk questionnaire yet" });
+  }
+
+  // ── 3. Financial (10%) — tax ID, bank details and format-validation failures on file. A real
+  //      credit/liquidity signal needs a connected credit bureau; this is what's verifiable today. ──
   const financialRationale: string[] = [];
   let financial = 0;
   const hasTaxId = !!(supplier.taxId || profile?.panNumber || profile?.gstNumber);
@@ -62,32 +107,10 @@ export function computeSupplierRisk(
   const invalidFields = Object.entries((profile?.validation as Record<string, { valid: boolean }> | null) ?? {}).filter(([, r]) => r && r.valid === false);
   if (invalidFields.length > 0) { financial += 30; financialRationale.push(`${invalidFields.length} tax/bank field(s) failed format validation: ${invalidFields.map(([k]) => k).join(", ")}.`); }
   if (financialRationale.length === 0) financialRationale.push("Tax ID and bank details on file, no validation failures.");
-  financial = Math.min(100, financial);
+  domains.push({ domain: "Financial", score: Math.min(100, financial), weight: DOMAIN_WEIGHTS["Financial"], rationale: financialRationale });
 
-  // ── Compliance & Documentation ────────────────────────────────────────
-  const requiredDocTypes = requirementsFor(supplier.country).requiredDocs;
-  const docRationale: string[] = [];
-  let docs = 0;
-  const byType = new Map(documents.map(d => [d.type, d]));
-  const missing = requiredDocTypes.filter(t => !byType.has(t));
-  if (missing.length > 0) { docs += missing.length * 20; docRationale.push(`Missing required document(s) for ${supplier.country ?? "this supplier's country"}: ${missing.join(", ")}.`); }
-  const rejected = documents.filter(d => d.status === "REJECTED");
-  if (rejected.length > 0) { docs += rejected.length * 15; docRationale.push(`${rejected.length} document(s) rejected.`); }
-  const expired = documents.filter(d => d.status === "EXPIRED" || (d.expiryDate && d.expiryDate < new Date()));
-  if (expired.length > 0) { docs += expired.length * 20; docRationale.push(`${expired.length} document(s) expired.`); }
-  const pending = documents.filter(d => d.status === "PENDING");
-  if (pending.length > 0) { docs += pending.length * 5; docRationale.push(`${pending.length} document(s) awaiting verification.`); }
-  if (docRationale.length === 0) docRationale.push("All required documents present and verified.");
-  docs = Math.min(100, docs);
-
-  // ── Geographic & Sanctions Exposure ──────────────────────────────────
-  const geoRationale: string[] = [];
-  let geo = 5;
-  if (!supplier.country) { geo = 15; geoRationale.push("Country not on file — geographic exposure can't be assessed."); }
-  else if (HIGH_RISK_COUNTRIES.has(supplier.country)) { geo = 50; geoRationale.push(`${supplier.country} appears on the basic high-risk/embargoed country watchlist — this is an illustrative list only, not a licensed OFAC/EU/UN sanctions screen.`); }
-  else geoRationale.push(`${supplier.country} not on the basic high-risk watchlist (illustrative screen only — connect a licensed sanctions provider for real coverage).`);
-
-  // ── Operational Track Record ─────────────────────────────────────────
+  // ── 4. Operational & business continuity (8%) — performance history plus self-declared
+  //      insurance and BCP/DR coverage. Scored from whichever of those two sources exist. ──
   const opRationale: string[] = [];
   let operational = 10;
   const metrics: [string, number | null][] = [
@@ -97,40 +120,95 @@ export function computeSupplierRisk(
   const weakMetrics = metrics.filter(([, v]) => v != null && v < 60);
   if (weakMetrics.length > 0) { operational += weakMetrics.length * 15; opRationale.push(`Below-threshold performance: ${weakMetrics.map(([n, v]) => `${n} ${v}`).join(", ")}.`); }
   const hasHistory = metrics.some(([, v]) => v != null);
-  const ageDays = (Date.now() - supplier.createdAt.getTime()) / 86400000;
-  if (!hasHistory && ageDays < 90) { operational += 20; opRationale.push("No performance history yet and onboarded recently — unproven track record."); }
-  if (opRationale.length === 0) opRationale.push("No performance red flags.");
-  operational = Math.min(100, operational);
+  const ageDays = (Date.now() - supplier.createdAt.getTime()) / 86_400_000;
+  if (!hasHistory && ageDays < 90) { operational += 15; opRationale.push("No performance history yet and onboarded recently — unproven track record."); }
+  if (decl) {
+    if (decl.hasInsurance === false) { operational += 20; opRationale.push("Supplier declared no business/liability insurance."); }
+    if (decl.hasBCP === false) { operational += 15; opRationale.push("Supplier declared no business continuity / disaster recovery plan."); }
+  } else opRationale.push("Insurance and business-continuity declarations not yet on file.");
+  if (opRationale.length === 0) opRationale.push("No operational red flags.");
+  domains.push({ domain: "Operational & business continuity", score: Math.min(100, operational), weight: DOMAIN_WEIGHTS["Operational & business continuity"], rationale: opRationale });
 
-  const domains: RiskDomain[] = [
-    { domain: "Financial", score: financial, weight: 0.25, rationale: financialRationale },
-    { domain: "Compliance & Documentation", score: docs, weight: 0.25, rationale: docRationale },
-    { domain: "Geographic & Sanctions Exposure", score: geo, weight: 0.15, rationale: geoRationale },
-    { domain: "Operational Track Record", score: operational, weight: 0.15, rationale: opRationale },
-  ];
-
-  // ── Self-Declared Risk Factors (insurance, BCP, anti-bribery policy, legal disputes) ──
-  // Real signal, but self-attested by the supplier during onboarding rather than
-  // independently verified — scored once they've answered the risk questionnaire,
-  // otherwise listed as unscored rather than assumed clean.
-  const unscored = [...ALWAYS_UNSCORED_DOMAINS];
-  const decl = profile?.riskDeclarations as Record<string, boolean> | null;
-  if (decl && typeof decl === "object") {
-    const declRationale: string[] = [];
-    let selfDeclared = 0;
-    if (decl.hasInsurance === false) { selfDeclared += 25; declRationale.push("Supplier declared no business/liability insurance."); }
-    if (decl.hasBCP === false) { selfDeclared += 15; declRationale.push("Supplier declared no business continuity / disaster recovery plan."); }
-    if (decl.hasAntiBriberyPolicy === false) { selfDeclared += 15; declRationale.push("Supplier declared no formal anti-bribery / anti-corruption policy."); }
-    if (decl.hasLegalDisputes === true) { selfDeclared += 35; declRationale.push("Supplier declared pending legal disputes or regulatory action."); }
-    if (declRationale.length === 0) declRationale.push("Supplier declared insurance coverage, a business continuity plan, an anti-bribery policy, and no pending legal disputes.");
-    declRationale.push("Self-attested by the supplier during onboarding, not independently verified.");
-    domains.push({ domain: "Self-Declared Risk Factors", score: Math.min(100, selfDeclared), weight: 0.2, rationale: declRationale });
+  // ── 5. Information security & cyber (15%) — unscored by default; a verified ISO 27001
+  //      certificate on file gives a partial, favourable signal until a cyber-rating provider
+  //      (BitSight, SecurityScorecard) is connected for the real, continuous version of this. ──
+  const isoDoc = byType.get("ISO_CERTIFICATE");
+  if (isoDoc?.status === "VERIFIED") {
+    domains.push({ domain: "Information security & cyber", score: 20, weight: DOMAIN_WEIGHTS["Information security & cyber"], rationale: ["A verified ISO 27001 (or equivalent) certificate is on file.", "Partial signal only — connect a cyber-rating provider for a continuous, independent assessment."] });
+  } else if (isoDoc?.status === "REJECTED" || isoDoc?.status === "EXPIRED" || (isoDoc?.expiryDate && isoDoc.expiryDate < new Date())) {
+    domains.push({ domain: "Information security & cyber", score: 60, weight: DOMAIN_WEIGHTS["Information security & cyber"], rationale: [`The security certificate on file is ${isoDoc.status === "REJECTED" ? "rejected" : "expired"} — a current one hasn't been reverified.`, "Partial signal only — connect a cyber-rating provider for a continuous, independent assessment."] });
   } else {
-    unscored.unshift({ domain: "Self-Declared Risk Factors (insurance, BCP, anti-bribery, legal disputes)", reason: "supplier hasn't completed the onboarding risk questionnaire yet" });
+    unscored.push({ domain: "Information security & cyber", reason: "requires a connected cyber-risk rating provider (e.g. BitSight, SecurityScorecard), or a verified ISO 27001/SOC 2 certificate on file" });
   }
 
-  const totalWeight = domains.reduce((sum, d) => sum + d.weight, 0);
-  const riskScore = Math.round(domains.reduce((sum, d) => sum + d.score * d.weight, 0) / totalWeight);
+  // ── 6. Data privacy (12%) — unscored until a privacy questionnaire and DPA-acceptance flow exist. ──
+  unscored.push({ domain: "Data privacy", reason: "requires a data-privacy questionnaire and DPA-acceptance record" });
+
+  // ── 7. ESG & human rights (8%) — unscored until an ESG rating provider (e.g. EcoVadis) is connected. ──
+  unscored.push({ domain: "ESG & human rights", reason: "requires a connected ESG data provider (e.g. EcoVadis) or a modern-slavery questionnaire" });
+
+  // ── 8. Legal & regulatory (5%) — required-document completeness (missing/rejected/expired
+  //      regulatory filings) plus a self-declared pending-litigation flag. ──
+  const legalRationale: string[] = [];
+  let legal = 0;
+  const missing = requiredDocTypes.filter(t => !byType.has(t));
+  if (missing.length > 0) { legal += missing.length * 15; legalRationale.push(`Missing required regulatory document(s) for ${supplier.country ?? "this supplier's country"}: ${missing.join(", ")}.`); }
+  const rejected = documents.filter(d => d.status === "REJECTED");
+  if (rejected.length > 0) { legal += rejected.length * 12; legalRationale.push(`${rejected.length} document(s) rejected.`); }
+  const expired = documents.filter(d => d.status === "EXPIRED" || (d.expiryDate && d.expiryDate < new Date()));
+  if (expired.length > 0) { legal += expired.length * 15; legalRationale.push(`${expired.length} document(s) expired.`); }
+  const pending = documents.filter(d => d.status === "PENDING");
+  if (pending.length > 0) { legal += pending.length * 4; legalRationale.push(`${pending.length} document(s) awaiting verification.`); }
+  if (decl?.hasLegalDisputes === true) { legal += 30; legalRationale.push("Supplier declared pending legal disputes or regulatory action."); }
+  if (legalRationale.length === 0) legalRationale.push("All required documents present and verified; no declared legal disputes.");
+  domains.push({ domain: "Legal & regulatory", score: Math.min(100, legal), weight: DOMAIN_WEIGHTS["Legal & regulatory"], rationale: legalRationale });
+
+  // ── 9. Geopolitical & country (5%) ──
+  const geoRationale: string[] = [];
+  let geo = 5;
+  if (!supplier.country) { geo = 15; geoRationale.push("Country not on file — geopolitical exposure can't be assessed."); }
+  else if (HIGH_RISK_COUNTRIES.has(supplier.country)) { geo = 50; geoRationale.push(`${supplier.country} is on the basic high-risk watchlist used above.`); }
+  else geoRationale.push(`${supplier.country} not flagged as geopolitically high-risk (illustrative only — connect a country-risk index for real coverage).`);
+  domains.push({ domain: "Geopolitical & country", score: geo, weight: DOMAIN_WEIGHTS["Geopolitical & country"], rationale: geoRationale });
+
+  // ── 10. Reputational (4%) — unscored until adverse-media monitoring is connected. ──
+  unscored.push({ domain: "Reputational", reason: "requires connected adverse-media / news screening" });
+
+  // ── 11. Concentration & fourth-party (3%) — from the business-critical/single-source flag. ──
+  const concRationale: string[] = [];
+  const concScore = supplier.businessCritical ? 70 : 10;
+  concRationale.push(supplier.businessCritical
+    ? "Flagged business-critical / single-source for a function the organisation depends on."
+    : "Not flagged as business-critical or single-source.");
+  domains.push({ domain: "Concentration & fourth-party", score: concScore, weight: DOMAIN_WEIGHTS["Concentration & fourth-party"], rationale: concRationale });
+
+  // ── Combine: weighted_avg lands in [1,5] once every domain is on a 1–5 scale; here each domain
+  //    is already 0–100, so this composite instead normalises the 0–100 weighted average directly
+  //    over only the SCORED domains' weights, which is equivalent and avoids a second rescale. ──
+  const scoredWeight = domains.reduce((s, d) => s + d.weight, 0);
+  let riskScore = Math.round(domains.reduce((s, d) => s + d.score * d.weight, 0) / scoredWeight);
+
+  // ── Escalation rule: 2+ of the three severity-sensitive domains scoring high, on a flagged
+  //    business-critical supplier, raises the floor to Critical even when the composite doesn't. ──
+  let escalated: string | null = null;
+  const severityDomains = ["Information security & cyber", "Data privacy", "Operational & business continuity"];
+  const severeCount = domains.filter(d => severityDomains.includes(d.domain) && d.score >= 55).length;
+  if (supplier.businessCritical && severeCount >= 2 && riskScore < 75) {
+    escalated = `Composite score was ${riskScore} (would read ${levelFor(riskScore)}), but ${severeCount} of {Information security, Data privacy, Operational/BCP} scored high and this supplier is flagged business-critical/single-source, so the tier is raised to Critical.`;
+    riskScore = Math.max(riskScore, 75);
+  }
+
+  let riskLevel = levelFor(riskScore);
+
+  // ── Knock-out: a confirmed sanctions/debarment hit overrides every domain and every escalation. ──
+  let knockOut: string | null = null;
+  if (supplier.sanctionsConfirmed) {
+    knockOut = "A confirmed sanctions or debarment match is recorded for this supplier. The tier is forced to Critical and the supplier must be moved to Blocked, independent of every other score.";
+    riskScore = 100;
+    riskLevel = "CRITICAL";
+  }
+
+  const dd = ddLevelFor(riskLevel);
 
   const verifiedRequired = requiredDocTypes.filter(t => byType.get(t)?.status === "VERIFIED").length;
   let complianceScore = requiredDocTypes.length > 0 ? Math.round((verifiedRequired / requiredDocTypes.length) * 100) : 100;
@@ -139,11 +217,11 @@ export function computeSupplierRisk(
 
   return {
     computedAt: new Date().toISOString(),
-    riskScore,
-    riskLevel: levelFor(riskScore),
-    complianceScore,
-    domains,
-    unscored,
+    riskScore, riskLevel, complianceScore,
+    domains, unscored,
+    dueDiligenceLevel: dd.level,
+    reassessmentMonths: dd.reassessmentMonths,
+    knockOut, escalated,
   };
 }
 
@@ -155,6 +233,7 @@ export async function recomputeAndSaveSupplierRisk(supplierId: string): Promise<
   ]);
   if (!supplier) return null;
   const breakdown = computeSupplierRisk(supplier, profile, documents);
+  const nextReassessmentDue = new Date(Date.now() + breakdown.reassessmentMonths * 30 * 86_400_000);
   await prisma.supplier.update({
     where: { id: supplierId },
     data: {
@@ -163,6 +242,12 @@ export async function recomputeAndSaveSupplierRisk(supplierId: string): Promise<
       complianceScore: breakdown.complianceScore,
       lastRiskReview: new Date(),
       riskBreakdown: breakdown as object,
+      dueDiligenceLevel: breakdown.dueDiligenceLevel,
+      nextReassessmentDue,
+      // A confirmed knock-out blocks the supplier outright — this is the one place a score is
+      // allowed to change a status, and only because the "score" here is really a recorded fact,
+      // not an inference.
+      ...(breakdown.knockOut && supplier.status !== "BLOCKED" && { status: "BLOCKED" as const }),
     },
   });
   return breakdown;

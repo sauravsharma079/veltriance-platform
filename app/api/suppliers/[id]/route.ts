@@ -5,6 +5,7 @@ import { getMemberOrganization } from "@/lib/tenant";
 import { canEditSupplier } from "@/lib/permissions";
 import { logAudit } from "@/lib/audit";
 import { errorMessage } from "@/lib/errors";
+import { recomputeAndSaveSupplierRisk } from "@/lib/supplier-risk";
 
 // Fields a caller may edit on a supplier record. Anything else in the request
 // body is ignored rather than passed straight to Prisma — the previous
@@ -17,6 +18,7 @@ const EDITABLE_FIELDS = [
   "bankName", "bankAccountNumber", "bankRoutingNumber", "category", "subcategory",
   "diversityStatus", "preferred", "status", "notes",
   "poTransmissionMethod", "cxmlEndpoint", "assignedUserId",
+  "businessCritical",
 ] as const;
 
 export async function GET(_: NextRequest, ctx: { params: Promise<{ id: string }> }) {
@@ -71,6 +73,10 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
       action: "UPDATED", entity: "SUPPLIER", entityId: id, entityLabel: supplier.name,
       details: { fields: Object.keys(data) },
     });
+
+    // businessCritical feeds the tier-escalation rule directly — reflect it immediately
+    // rather than waiting for the next scheduled reassessment.
+    if ("businessCritical" in data) await recomputeAndSaveSupplierRisk(id).catch(() => {});
 
     return NextResponse.json({ supplier });
   } catch (e) { return NextResponse.json({ error: errorMessage(e) }, { status: 500 }); }

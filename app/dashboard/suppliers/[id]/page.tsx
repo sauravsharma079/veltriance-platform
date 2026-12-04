@@ -4,8 +4,9 @@ import { useParams, useRouter } from "next/navigation";
 import { ArrowLeft, Star, Mail, Phone, MapPin, BarChart3, Shield, RefreshCw, FileText, Upload, Trash2, Check, X as XIcon, Zap, ClipboardList, Pencil } from "lucide-react";
 import { ActivityLog } from "@/components/ActivityLog";
 import { SupplierOnboardingPanel } from "@/components/SupplierOnboardingPanel";
+import { SupplierRiskPanel } from "@/components/SupplierRiskPanel";
 
-type Supplier = { id:string; name:string; code:string|null; category:string|null; tier:string|null; status:string; preferred:boolean; rating:number|null; riskScore:number|null; riskLevel:string|null; city:string|null; country:string|null; addressLine1:string|null; addressLine2:string|null; state:string|null; postalCode:string|null; website:string|null; contactEmail:string|null; contactName:string|null; contactPhone:string|null; paymentTerms:string|null; currency:string|null; onTimeDelivery:number|null; qualityScore:number|null; invoiceAccuracy:number|null; responsivenessScore:number|null; onboardingStage:string|null; complianceScore:number|null; erpSyncStatus:string|null; erpSyncedAt:string|null; erpSupplierId:string|null; poTransmissionMethod:string|null; cxmlEndpoint:string|null; assignedUserId:string|null; assignedUser:{id:string;name:string}|null; contacts?:{id:string;name:string;email:string|null;phone:string|null;role:string|null}[]; };
+type Supplier = { id:string; name:string; code:string|null; category:string|null; tier:string|null; status:string; preferred:boolean; rating:number|null; riskScore:number|null; riskLevel:string|null; city:string|null; country:string|null; addressLine1:string|null; addressLine2:string|null; state:string|null; postalCode:string|null; website:string|null; contactEmail:string|null; contactName:string|null; contactPhone:string|null; paymentTerms:string|null; currency:string|null; onTimeDelivery:number|null; qualityScore:number|null; invoiceAccuracy:number|null; responsivenessScore:number|null; onboardingStage:string|null; complianceScore:number|null; erpSyncStatus:string|null; erpSyncedAt:string|null; erpSupplierId:string|null; poTransmissionMethod:string|null; cxmlEndpoint:string|null; assignedUserId:string|null; assignedUser:{id:string;name:string}|null; contacts?:{id:string;name:string;email:string|null;phone:string|null;role:string|null}[]; businessCritical:boolean; sanctionsConfirmed:boolean; dueDiligenceLevel:string|null; nextReassessmentDue:string|null; };
 
 type EditForm = Record<"name"|"category"|"tier"|"contactName"|"contactEmail"|"contactPhone"|"addressLine1"|"addressLine2"|"city"|"state"|"postalCode"|"country"|"paymentTerms"|"currency"|"poTransmissionMethod"|"cxmlEndpoint"|"assignedUserId"|"preferred", string | boolean>;
 
@@ -21,7 +22,7 @@ function toEditForm(s: Supplier): EditForm {
   };
 }
 type RiskDomain = { domain:string; score:number; rationale:string[] };
-type RiskBreakdown = { computedAt:string; riskScore:number; riskLevel:string; complianceScore:number; domains:RiskDomain[]; unscored:{domain:string;reason:string}[] };
+type RiskBreakdown = { computedAt:string; riskScore:number; riskLevel:string; complianceScore:number; domains:RiskDomain[]; unscored:{domain:string;reason:string}[]; knockOut:string|null; escalated:string|null };
 type Doc = { id:string; type:string; name:string; status:string; expiryDate:string|null; rejectedNote:string|null };
 type OnboardingProfile = { legalName:string|null; businessType:string|null; panNumber:string|null; gstNumber:string|null; completionScore:number };
 
@@ -162,6 +163,14 @@ export default function SupplierDetailPage(){
               </div>
             )}
           </div>
+
+          <SupplierRiskPanel
+            supplierId={id} canManage={canEdit}
+            businessCritical={supplier.businessCritical} sanctionsConfirmed={supplier.sanctionsConfirmed}
+            dueDiligenceLevel={supplier.dueDiligenceLevel} nextReassessmentDue={supplier.nextReassessmentDue}
+            knockOut={breakdown?.knockOut ?? null} escalated={breakdown?.escalated ?? null}
+            onChanged={load}
+          />
 
           <div className="bg-white border border-gray-100 rounded-2xl p-5 shadow-sm">
             <div className="flex items-center justify-between mb-4">
