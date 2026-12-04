@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useState, useEffect, useCallback } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, Plus, Trash2, AlertTriangle, CheckCircle, Search } from "lucide-react";
 import { GlCodingPanel } from "@/components/GlCodingPanel";
@@ -40,11 +40,17 @@ const EMPTY_LINE: LineItem = {
 const STEPS = ["Header", "Line Items", "Review & Submit"];
 
 export default function IntakeFormPage() {
+  return <Suspense fallback={null}><IntakeForm /></Suspense>;
+}
+
+function IntakeForm() {
   const router = useRouter();
+  const cloneId = useSearchParams().get("clone");
   const [step, setStep] = useState(0);
   const [loading, setLoading] = useState(false);
   const [warning, setWarning] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [clonedFrom, setClonedFrom] = useState<string | null>(null);
 
   // Header fields
   const [header, setHeader] = useState({
@@ -83,6 +89,40 @@ export default function IntakeFormPage() {
         setUnits(mergeUnits(all.filter(l => l.type === "UNIT_OF_MEASURE")));
       });
   }, []);
+
+  // Raising a rejected (or any past) request again: pre-fill from it rather than retyping everything.
+  // It's a fresh submission — a new requisition number, independently re-checked against today's
+  // budgets and policy — not an edit of the original, which stays exactly as it was decided.
+  useEffect(() => {
+    if (!cloneId) return;
+    fetch(`/api/requisitions/${cloneId}`).then(r => r.ok ? r.json() : null).then(d => {
+      const r = d?.requisition;
+      if (!r) return;
+      setHeader(h => ({
+        ...h,
+        title: r.title ?? "", description: r.description ?? "", category: r.category ?? "", commodity: r.commodity ?? "",
+        priority: r.priority ?? "MEDIUM", businessUnit: r.businessUnit ?? "", department: r.department ?? "", project: r.project ?? "",
+        budget: r.budget != null ? String(r.budget) : "", costCenter: r.costCenter ?? "", deliveryLocation: r.deliveryLocation ?? "",
+        requiredDate: r.requiredDate ? String(r.requiredDate).slice(0, 10) : "", currency: r.currency ?? "USD",
+        businessJustification: r.businessJustification ?? "",
+      }));
+      setCustomFieldAnswers(r.customFieldAnswers ?? {});
+      type SourceLine = { description: string; partNumber: string | null; category: string | null; commodity: string | null; itemType: "GOODS" | "SERVICES"; pricingType: "QUANTITY" | "AMOUNT"; unit: string | null; quantity: string; unitPrice: string; taxRate: string | null; supplierId: string | null; supplier: { name: string } | null; glAccount: string | null; costCenter: string | null; contractReference: string | null; notes: string | null; glCoaId: string | null; glCoding: Record<string, string> | null };
+      const srcLines: SourceLine[] = r.lineItems ?? [];
+      if (srcLines.length > 0) setLines(srcLines.map(li => ({
+        ...EMPTY_LINE,
+        description: li.description, partNumber: li.partNumber ?? "", category: li.category ?? "", commodity: li.commodity ?? "",
+        itemType: li.itemType, pricingType: li.pricingType, unit: li.unit ?? "",
+        quantity: li.pricingType === "AMOUNT" ? "1" : String(li.quantity), unitPrice: li.pricingType === "AMOUNT" ? "0" : String(li.unitPrice),
+        amount: li.pricingType === "AMOUNT" ? String(li.unitPrice) : "0",
+        taxRate: String(Math.round(Number(li.taxRate ?? 0) * 10000) / 100),
+        supplierId: li.supplierId ?? "", supplierSearch: li.supplier?.name ?? "",
+        glAccount: li.glAccount ?? "", costCenter: li.costCenter ?? "", contractReference: li.contractReference ?? "", notes: li.notes ?? "",
+        glCoaId: li.glCoaId ?? "", glCoding: li.glCoding ?? {},
+      })));
+      setClonedFrom(r.requisitionNumber ?? null);
+    }).catch(() => {});
+  }, [cloneId]);
 
   function setH<K extends keyof typeof header>(k: K, v: typeof header[K]) {
     setHeader(h => ({ ...h, [k]: v }));
@@ -197,6 +237,12 @@ export default function IntakeFormPage() {
           ))}
         </div>
       </div>
+
+      {clonedFrom && (
+        <div className="flex items-center gap-2 text-blue-700 bg-blue-50 border border-blue-200 rounded-xl px-4 py-3 text-sm mb-6">
+          <AlertTriangle className="size-4 shrink-0" /> Pre-filled from {clonedFrom} — review and change anything before submitting. This creates a new request; {clonedFrom} is untouched.
+        </div>
+      )}
 
       {/* ── STEP 0: Header ── */}
       {step === 0 && (

@@ -101,13 +101,21 @@ the code didn't do what it claimed. Fixed, with live tests against a temporary o
 - Corrected the rejection email, which promised a "revise and resubmit" capability that doesn't exist
   in the product.
 
-**Found, not fixed — next on the list for this area:**
-- No edit-and-resubmit flow for a rejected requisition; a rejected request is a dead end beyond raising
-  a brand-new one.
-- The "New Purchase Order" page (`/dashboard/purchase-orders/new`, manual/blank PO creation outside the
-  requisition flow) has no backend — its POST target doesn't exist. It is not linked from anywhere, so
-  no user can reach it today, but it should either be finished or removed.
+**Closed in a follow-up pass, same day:**
+- **"New Purchase Order" page finished.** It had a complete form with no backend — every submission
+  405'd. Added `POST /api/purchase-orders` (Procurement/Admin only, reuses the same supplier-readiness
+  and sourcing-bypass checks as the automatic path) and linked it from the Purchase Orders list, so it's
+  reachable and works.
+- **Rejected requisitions are no longer a dead end.** A "Raise it again" action (and the rejection
+  email's link) pre-fills a brand-new request from the rejected one — header, lines, GL coding, custom
+  fields — for the requester to review and change before submitting. It's a new submission with its own
+  number and a fresh budget/policy check, not an edit: the original rejected record is never touched.
+
+**Found, not fixed — still on the list:**
 - `generatePONumber`/`generateRequisitionNumber` count existing rows rather than using a DB sequence;
   two approvals completing at the exact same instant in the same org could in theory collide (retried,
   not silently dropped, but worth a real sequence under real concurrency).
 - Budgets don't convert currency, as already noted above.
+- `GET /api/requisitions/[id]` has no ownership check — any signed-in org member can read any
+  requisition's full detail by ID, not just their own or ones they approve. Noticed while building the
+  clone feature; not introduced by it.

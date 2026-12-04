@@ -200,7 +200,7 @@ export async function createPoFromAward(opts: Actor & { id: string }): Promise<R
       });
       await logAudit({ organizationId: org.id, userId: profile.id, userName: profile.name, action: "CREATED", entity: "PURCHASE_ORDER", entityId: po.id, entityLabel: po.poNumber, details: { fromSourcing: event.eventNumber } });
       if (linkReq) {
-        const req = await prisma.requisition.findUnique({ where: { id: linkReq }, select: { requisitionNumber: true, title: true, requestor: { select: { name: true, email: true } } } });
+        const req = await prisma.requisition.findUnique({ where: { id: linkReq }, select: { id: true, requisitionNumber: true, title: true, requestor: { select: { name: true, email: true } } } });
         await prisma.requisition.update({ where: { id: linkReq }, data: { status: "PO_CREATED" } }).catch(() => {});
         if (req) await tellRequester(req, "ordered", { poNumber: po.poNumber });
       }

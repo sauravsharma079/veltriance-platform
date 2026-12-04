@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ShoppingCart, ExternalLink } from "lucide-react";
+import { ShoppingCart, ExternalLink, Plus } from "lucide-react";
 
 type PO = {
   id: string; poNumber: string; status: string; currency: string;
@@ -46,10 +46,14 @@ export default function PurchaseOrdersPage() {
         <div>
           <h1 className="text-xl font-semibold text-gray-900">Purchase Orders</h1>
           <p className="text-sm text-gray-500 mt-1">
-            POs are created automatically when a requisition is fully approved. Open one to route it to your supplier.
+            POs are created automatically when a requisition is fully approved, or create one directly below.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex items-center gap-2">
+          <Link href="/dashboard/purchase-orders/new"
+            className="flex items-center gap-1.5 bg-[#1A2A52] text-white text-xs font-medium px-3 py-2 rounded-lg hover:bg-[#243766] transition-colors shrink-0">
+            <Plus className="size-3.5" /> New PO
+          </Link>
           {["", "DRAFT", "SENT", "ACKNOWLEDGED", "RECEIVED"].map(s => (
             <button key={s} onClick={() => setStatus(s)}
               className={`text-xs px-3 py-1.5 rounded-full border transition-colors ${status === s ? "bg-[#1A2A52] text-white border-[#1A2A52]" : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50"}`}>
