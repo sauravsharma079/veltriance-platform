@@ -12,9 +12,11 @@ export type MatchInput = {
     subtotal: number; taxAmount: number; totalAmount: number;
     lines: { poLineId: string | null; description: string; quantity: number; unitPrice: number; lineTotal: number }[];
   };
-  po: { supplierId: string | null; currency: string; status: string; lines: { id: string; description: string; quantity: number; unitPrice: number; receivedQty: number }[] } | null;
+  po: { supplierId: string | null; currency: string; status: string; subtotal?: number; taxAmount?: number; lines: { id: string; description: string; quantity: number; unitPrice: number; receivedQty: number }[] } | null;
   /** Quantity per PO line already sitting on OTHER live (not rejected) invoices. */
   invoicedElsewhere: Record<string, number>;
+  /** Tax already billed on this PO by other live invoices. */
+  taxElsewhere?: number;
   /** Other invoices from the same supplier on the same PO for the same total — a likely re-send of the same bill. */
   similarInvoices: { invoiceNumber: string }[];
   tolerances: MatchTolerances;
@@ -23,7 +25,8 @@ export type MatchInput = {
   now?: Date;
 };
 
-export type MatchIssue = { code: string; blocking: boolean; message: string; poLineId?: string };
+/** blocking: fails the match. review: passes, but a person has to look before it can be paid. */
+export type MatchIssue = { code: string; blocking: boolean; review?: boolean; message: string; poLineId?: string };
 export type LineMatch = {
   poLineId: string | null; description: string;
   ordered: number | null; received: number | null; invoicedBefore: number; invoicedNow: number;
@@ -47,7 +50,7 @@ export function threeWayMatch(input: MatchInput): MatchResult {
   else {
     if (po.supplierId && po.supplierId !== invoice.supplierId) add("SUPPLIER_MISMATCH", "The invoice is from a different supplier than the one the purchase order was placed with.");
     if (po.currency !== invoice.currency) add("CURRENCY_MISMATCH", `The invoice is in ${invoice.currency} but the purchase order is in ${po.currency}.`);
-    if (["DRAFT", "CANCELLED"].includes(po.status)) add("PO_NOT_ISSUED", `The purchase order is ${po.status.toLowerCase()} — nothing was ever ordered on it.`);
+    if (["DRAFT", "CANCELLED"].includes(po.status)) add("PO_NOT_ISSUED", `The purchase order is ${po.status.toLowerCase()}, so nothing is on order.`);
   }
 
   // ── arithmetic: the document has to add up on its own ──
@@ -57,9 +60,21 @@ export function threeWayMatch(input: MatchInput): MatchResult {
   if (Math.abs(cents(invoice.subtotal) + cents(invoice.taxAmount) - cents(invoice.totalAmount)) > 1) add("TOTAL_MISMATCH", `Subtotal plus tax is ${money((cents(invoice.subtotal) + cents(invoice.taxAmount)) / 100, invoice.currency)} but the invoice total says ${money(invoice.totalAmount, invoice.currency)}.`);
   const now = input.now ?? new Date();
   if (invoice.invoiceDate.getTime() > now.getTime() + 86_400_000) add("FUTURE_DATED", "The invoice is dated in the future.", false);
-  for (const s of input.similarInvoices) add("POSSIBLE_DUPLICATE", `Same supplier, purchase order and amount as invoice ${s.invoiceNumber} — this may be the same bill sent again.`);
+  for (const s of input.similarInvoices) add("POSSIBLE_DUPLICATE", `Same supplier, purchase order and amount as invoice ${s.invoiceNumber}. This may be the same bill sent again.`);
+
+  // ── tax: nobody agreed to an amount of tax the order doesn't mention ──
+  const tax = cents(invoice.taxAmount), poTax = cents(po?.taxAmount ?? 0), poNet = cents(po?.subtotal ?? 0);
+  if (po && tax > 0) {
+    const before = cents(input.taxElsewhere ?? 0), rate = invoice.subtotal > 0 ? (invoice.taxAmount / invoice.subtotal) * 100 : null;
+    const shown = rate === null ? "" : ` (${rate.toFixed(1)}%)`;
+    if (poTax > 0 && tax + before > poTax * (1 + tolerances.pricePct / 100) + slack)
+      add("TAX_HIGHER", `The tax is ${money(invoice.taxAmount, invoice.currency)}${before ? ` on top of ${money(before / 100, invoice.currency)} already billed` : ""}, but the whole order only has ${money(poTax / 100, invoice.currency)} of tax.`);
+    else if (poTax === 0 || poNet === 0) issues.push({ code: "TAX_NOT_ON_ORDER", blocking: false, review: true, message: `The order doesn't mention tax, and this invoice adds ${money(invoice.taxAmount, invoice.currency)}${shown}. Check that it's right before paying.` });
+    else if (tax > (cents(invoice.subtotal) * poTax) / poNet * (1 + tolerances.pricePct / 100) + slack) issues.push({ code: "TAX_RATE", blocking: false, review: true, message: `The tax rate${shown} is higher than on the order (${((poTax / poNet) * 100).toFixed(1)}%). Check that it's right before paying.` });
+  }
 
   // ── lines: price and quantity ──
+  const usedHere = new Map<string, number>(); // the same order line can appear twice on one invoice
   const poLines = new Map((po?.lines ?? []).map(l => [l.id, l]));
   for (const l of invoice.lines) {
     if (cents(l.quantity * l.unitPrice) !== cents(l.lineTotal) && Math.abs(cents(l.quantity * l.unitPrice) - cents(l.lineTotal)) > 1)
@@ -72,9 +87,12 @@ export function threeWayMatch(input: MatchInput): MatchResult {
       continue;
     }
     let ok = true;
-    const before = input.invoicedElsewhere[pl.id] ?? 0;
+    const before = Math.round(((input.invoicedElsewhere[pl.id] ?? 0) + (usedHere.get(pl.id) ?? 0)) * 100) / 100;
+    usedHere.set(pl.id, (usedHere.get(pl.id) ?? 0) + l.quantity);
     const variance = pl.unitPrice > 0 ? ((l.unitPrice - pl.unitPrice) / pl.unitPrice) * 100 : null;
-    if (variance !== null && variance > tolerances.pricePct + 1e-9) {
+    if (pl.unitPrice === 0 && l.unitPrice > 0) {
+      ok = false; add("PRICE_HIGHER", `"${pl.description}": invoiced at ${l.unitPrice} but it's free on the purchase order.`, true, pl.id);
+    } else if (variance !== null && variance > tolerances.pricePct + 1e-9) {
       ok = false; add("PRICE_HIGHER", `"${pl.description}": invoiced at ${l.unitPrice} but the purchase order price is ${pl.unitPrice} (${variance.toFixed(1)}% over; ${tolerances.pricePct}% is allowed).`, true, pl.id);
     } else if (variance !== null && variance < -(tolerances.pricePct + 1e-9)) {
       add("PRICE_LOWER", `"${pl.description}": invoiced at ${l.unitPrice}, below the purchase order price of ${pl.unitPrice}.`, false, pl.id);
@@ -85,7 +103,7 @@ export function threeWayMatch(input: MatchInput): MatchResult {
       add(pl.receivedQty === 0 ? "NOT_RECEIVED" : "OVER_INVOICED",
         pl.receivedQty === 0
           ? `"${pl.description}": nothing has been received yet, so it can't be invoiced.`
-          : `"${pl.description}": invoiced ${l.quantity}${before ? ` (plus ${before} on earlier invoices)` : ""} but only ${pl.receivedQty} received.`, true, pl.id);
+          : `"${pl.description}": invoiced ${l.quantity}${before ? ` (plus ${before} already billed)` : ""} but only ${pl.receivedQty} received.`, true, pl.id);
     }
     lines.push({ poLineId: pl.id, description: pl.description, ordered: pl.quantity, received: pl.receivedQty, invoicedBefore: before, invoicedNow: l.quantity, poUnitPrice: pl.unitPrice, invoiceUnitPrice: l.unitPrice, priceVariancePct: variance, ok });
   }

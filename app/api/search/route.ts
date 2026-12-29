@@ -4,6 +4,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { activeDelegators } from "@/lib/approval-delegation";
 import { purchaseOrderScope } from "@/lib/permissions";
+import { hasModule } from "@/lib/licensing";
 import { getCurrentOrganization } from "@/lib/tenant";
 
 export async function GET(req: NextRequest) {
@@ -32,7 +33,7 @@ export async function GET(req: NextRequest) {
   ] };
   const orderScope = (await purchaseOrderScope(user.id, orgId)) ?? { id: "" };
 
-  const [requisitions, suppliers, purchaseOrders] = await Promise.all([
+  const [requisitions, suppliers, purchaseOrders, invoices] = await Promise.all([
     prisma.requisition.findMany({
       where: {
         organizationId: orgId,
@@ -71,6 +72,10 @@ export async function GET(req: NextRequest) {
       select: { id: true, poNumber: true, status: true, totalAmount: true, currency: true, supplier: { select: { name: true } } },
       take: 3,
     }),
+    buyer && hasModule(organization, "INVOICING") ? prisma.invoice.findMany({
+      where: { organizationId: orgId, OR: [{ invoiceNumber: { contains: q, mode: "insensitive" } }, { internalNumber: { contains: q, mode: "insensitive" } }, { supplier: { name: { contains: q, mode: "insensitive" } } }] },
+      select: { id: true, invoiceNumber: true, status: true, supplier: { select: { name: true } } }, orderBy: { createdAt: "desc" }, take: 3,
+    }) : [],
   ]);
 
   return NextResponse.json({
@@ -78,6 +83,7 @@ export async function GET(req: NextRequest) {
       ...requisitions.map(r => ({ type: "requisition", id: r.id, title: r.title, sub: r.requisitionNumber, status: r.status, href: `/dashboard/requisitions/${r.id}` })),
       ...suppliers.map(s => ({ type: "supplier", id: s.id, title: s.name, sub: s.category ?? "Supplier", status: s.status, href: `/dashboard/suppliers/${s.id}` })),
       ...purchaseOrders.map(p => ({ type: "po", id: p.id, title: p.poNumber, sub: p.supplier?.name ?? "Purchase Order", status: p.status, href: `/dashboard/purchase-orders/${p.id}` })),
+      ...invoices.map(i => ({ type: "invoice", id: i.id, title: i.invoiceNumber, sub: i.supplier.name, status: i.status, href: `/dashboard/invoices/${i.id}` })),
     ],
   });
 }

@@ -1,24 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { prisma } from "@/lib/prisma";
 import { invoiceAccess } from "@/lib/invoice-access";
 import { createInvoice } from "@/lib/invoicing";
-
-export async function GET(req: NextRequest) {
-  const a = await invoiceAccess();
-  if ("error" in a) return a.error;
-  const q = req.nextUrl.searchParams.get("q")?.trim();
-  const status = req.nextUrl.searchParams.get("status");
-  const invoices = await prisma.invoice.findMany({
-    where: {
-      organizationId: a.org.id, ...(status && { status: status as never }),
-      ...(q && { OR: [{ invoiceNumber: { contains: q, mode: "insensitive" } }, { internalNumber: { contains: q, mode: "insensitive" } }, { supplier: { name: { contains: q, mode: "insensitive" } } }, { purchaseOrder: { poNumber: { contains: q, mode: "insensitive" } } }] }),
-    },
-    orderBy: { createdAt: "desc" }, take: 200,
-    select: { id: true, internalNumber: true, invoiceNumber: true, status: true, invoiceDate: true, dueDate: true, currency: true, totalAmount: true, overridden: true, matchResult: true, supplier: { select: { name: true } }, purchaseOrder: { select: { id: true, poNumber: true } } },
-  });
-  return NextResponse.json({ invoices: invoices.map(i => ({ ...i, issues: ((i.matchResult as { issues?: { blocking: boolean }[] } | null)?.issues ?? []).filter(x => x.blocking).length, matchResult: undefined })) });
-}
 
 const line = z.object({ poLineId: z.string().min(1).nullable().optional(), description: z.string().trim().min(1).max(300), quantity: z.number().positive().max(1e9), unitPrice: z.number().min(0).max(1e9), lineTotal: z.number().min(0).max(1e12) });
 const schema = z.object({

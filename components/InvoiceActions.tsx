@@ -1,0 +1,161 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
+import { AskReason, Err, Field, field, primary, secondary, textButton } from "@/components/FormParts";
+import { useAction } from "@/components/useAction";
+import { day, money } from "@/lib/format";
+import { dueFromTerms } from "@/lib/invoice-rules";
+
+const act = (id: string, body: object) => ({ url: `/api/invoices/${id}/action`, body });
+const today = () => new Date().toISOString().slice(0, 10);
+
+export function ApproveInvoice({ id }: { id: string }) {
+  const { run, error, busy } = useAction();
+  return <div><button disabled={busy} onClick={() => run("approve", act(id, { action: "approve" }))} className={primary}>{busy ? "Approving…" : "Approve"}</button><Err>{error}</Err></div>;
+}
+
+export function CheckAgain({ id }: { id: string }) {
+  const { run, error, busy } = useAction();
+  const [same, setSame] = useState(false);
+  return (
+    <div>
+      <button disabled={busy} onClick={async () => { setSame(false); const r = await run("rematch", act(id, { action: "rematch" })); if ((r?.match as { status?: string } | undefined)?.status === "EXCEPTION") setSame(true); }} className={secondary}>{busy ? "Checking…" : "Check again"}</button>
+      {same && !busy && <p role="status" className="mt-2 text-sm text-gray-600">Checked just now. It still doesn&apos;t match.</p>}
+      <Err>{error}</Err>
+    </div>
+  );
+}
+
+export const OverrideInvoice = ({ id }: { id: string }) => <AskReason label="Approve anyway" title="Approve it even though it doesn't match?" note="It's cleared for payment as it stands. Your reason is kept on record for auditors." question="Why is that right?" submit="Approve anyway" call={act(id, { action: "override" })} />;
+
+export const RejectInvoice = ({ id, number, tells, approved }: { id: string; number: string; tells: string | null; approved?: boolean }) => (
+  <AskReason label={approved ? "Stop payment" : "Reject"} red title={approved ? `Stop payment of ${number}?` : `Reject ${number}?`} note={`${approved ? "It's rejected and can no longer be paid. Do this only if the money hasn't left yet. " : ""}A corrected invoice can be entered later with the same number.${tells ? ` ${tells} They see your reason.` : ""}`} submit={approved ? "Stop payment" : "Reject"} call={act(id, { action: "reject" })} />
+);
+
+export function PayInvoice({ id, tells }: { id: string; tells: string | null }) {
+  const { run, error, setError, busy } = useAction();
+  const [ref, setRef] = useState(""), [on, setOn] = useState(today);
+  return (
+    <form className="mt-4" onSubmit={e => { e.preventDefault(); if (!ref.trim()) return setError("Enter the payment reference"); run("paid", act(id, { action: "mark_paid", reference: ref.trim(), ...(on && { paidOn: on }) })); }}>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Payment reference (bank or UTR number)"><input value={ref} maxLength={100} onChange={e => setRef(e.target.value)} className={field} /></Field>
+        <Field label="Paid on"><input type="date" required max={today()} value={on} onChange={e => setOn(e.target.value)} className={field} /></Field>
+      </div>
+      {tells && <p className="mt-3 text-sm text-gray-600">{tells}</p>}
+      <Err>{error}</Err>
+      <button disabled={busy} className={`mt-4 ${primary}`}>{busy ? "Saving…" : "Mark as paid"}</button>
+    </form>
+  );
+}
+
+type Rules = { pricePct: number; qtyPct: number; autoApprove: boolean };
+export function InvoiceRules({ start, canEdit }: { start: Rules; canEdit: boolean }) {
+  const { run, error, setError, busy } = useAction();
+  const [open, setOpen] = useState(false);
+  const [f, setF] = useState({ price: String(start.pricePct), qty: String(start.qtyPct), auto: start.autoApprove });
+  if (!open) return (
+    <p className="mt-6 text-sm text-gray-600">
+      An invoice can be up to {start.pricePct}% over the order price{start.qtyPct > 0 ? ` and ${start.qtyPct}% over the quantity delivered` : ", and never more than was delivered"}. {start.autoApprove ? "If everything matches, it's approved automatically." : "Every invoice waits for a person to approve it."}{" "}
+      {canEdit ? <button onClick={() => { setF({ price: String(start.pricePct), qty: String(start.qtyPct), auto: start.autoApprove }); setOpen(true); }} className={textButton}>Change these rules</button> : "An Admin can change this."}
+    </p>
+  );
+  const save = async () => {
+    const pricePct = Number(f.price), qtyPct = Number(f.qty);
+    if (!f.price.trim() || !f.qty.trim() || ![pricePct, qtyPct].every(n => n >= 0 && n <= 25)) return setError("Use a number from 0 to 25");
+    if (await run("rules", { url: "/api/invoices/settings", method: "PUT", body: { pricePct, qtyPct, autoApprove: f.auto } })) setOpen(false);
+  };
+  return (
+    <section className="mt-6 max-w-3xl rounded-xl border border-brand/25 bg-white p-5">
+      <h2 className="text-base font-semibold text-gray-900">How closely invoices must match</h2>
+      <div className="mt-4 grid gap-4 sm:grid-cols-2">
+        <Field label="Price may be over the order by (%)"><input inputMode="decimal" value={f.price} onChange={e => setF({ ...f, price: e.target.value })} className={field} /></Field>
+        <Field label="Quantity may be over what was delivered by (%)"><input inputMode="decimal" value={f.qty} onChange={e => setF({ ...f, qty: e.target.value })} className={field} /></Field>
+        <label className="flex items-start gap-2.5 text-sm text-gray-700 sm:col-span-2"><input type="checkbox" checked={f.auto} onChange={e => setF({ ...f, auto: e.target.checked })} className="mt-0.5 size-4 shrink-0 accent-brand" />Approve automatically when everything matches. Invoices with tax the order doesn&apos;t mention still wait for a person.</label>
+      </div>
+      <Err>{error}</Err>
+      <div className="mt-4 flex gap-2.5"><button disabled={busy} onClick={save} className={primary}>{busy ? "Saving…" : "Save rules"}</button><button disabled={busy} onClick={() => { setOpen(false); setError(null); }} className={secondary}>Cancel</button></div>
+    </section>
+  );
+}
+
+export function ChooseOrder({ options, chosen }: { options: { id: string; label: string; ready: boolean }[]; chosen: string }) {
+  const router = useRouter();
+  const [loading, start] = useTransition();
+  const group = (ready: boolean) => options.filter(o => o.ready === ready).map(o => <option key={o.id} value={o.id}>{o.label}</option>);
+  return (
+    <Field label={loading ? "Which order is it for? Loading…" : "Which order is it for?"}>
+      <select value={chosen} disabled={loading} onChange={e => start(() => router.replace(`/dashboard/invoices/new?po=${e.target.value}`))} className={field}>
+        <option value="" disabled>Choose an order</option>
+        {options.some(o => o.ready) && <optgroup label="Delivered, not yet invoiced">{group(true)}</optgroup>}
+        {options.some(o => !o.ready) && <optgroup label="Other orders">{group(false)}</optgroup>}
+      </select>
+    </Field>
+  );
+}
+
+type Line = { id: string; description: string; unit: string | null; ordered: number; unitPrice: number; received: number; invoiced: number; invoiceable: number };
+type Row = { poLineId: string | null; description: string; q: string; p: string };
+const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+
+/** What the supplier wrote. The total is typed too, so a slip in any figure shows up before saving. */
+export function NewInvoice({ poId, currency, terms, lines }: { poId: string; currency: string; terms: string | null; lines: Line[] }) {
+  const router = useRouter();
+  const { run, error, setError, busy } = useAction();
+  const [opening, start] = useTransition();
+  const [f, setF] = useState({ number: "", date: today(), due: "", tax: "", total: "", notes: "" });
+  const [rows, setRows] = useState<Row[]>(() => lines.map(l => ({ poLineId: l.id, description: l.description, q: l.invoiceable > 0 ? String(l.invoiceable) : "", p: String(l.unitPrice) })));
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+  const row = (i: number, patch: Partial<Row>) => setRows(rows.map((r, k) => (k === i ? { ...r, ...patch } : r)));
+
+  const used = rows.filter(r => Number(r.q) > 0);
+  const net = r2(used.reduce((s, r) => s + r2(Number(r.q) * Number(r.p)), 0)), sum = r2(net + (Number(f.tax) || 0));
+  const differs = f.total.trim() !== "" && Math.abs(Number(f.total) - sum) > 0.01;
+  const due = f.date && !f.due ? dueFromTerms(new Date(f.date), terms) : null;
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (!used.length) return setError("Enter a quantity for at least one item");
+    if (used.some(r => !r.description.trim())) return setError("Describe the extra item");
+    if (used.some(r => r.p.trim() === "" || !(Number(r.p) >= 0))) return setError("Enter a price for every item");
+    if (!(Number(f.total) >= 0) || !(Number(f.tax || 0) >= 0)) return setError("Check the tax and total. They must be numbers");
+    const r = await run("save", { url: "/api/invoices", body: { purchaseOrderId: poId, invoiceNumber: f.number, invoiceDate: f.date, dueDate: f.due || null, subtotal: net, taxAmount: Number(f.tax) || 0, totalAmount: Number(f.total), notes: f.notes.trim() || null, lines: used.map(l => ({ poLineId: l.poLineId, description: l.description.trim(), quantity: Number(l.q), unitPrice: Number(l.p), lineTotal: r2(Number(l.q) * Number(l.p)) })) } });
+    if (r) start(() => router.push(`/dashboard/invoices/${(r.invoice as { id: string }).id}`));
+  }
+
+  return (
+    <form onSubmit={save} className="space-y-8">
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Field label="Supplier's invoice number"><input required maxLength={60} value={f.number} onChange={set("number")} className={field} /></Field>
+        <Field label="Invoice date"><input required type="date" value={f.date} onChange={set("date")} className={field} /></Field>
+        <div><Field label="Due date (if it gives one)"><input type="date" value={f.due} onChange={set("due")} className={field} /></Field>{due && <p className="mt-1 text-sm text-gray-500">Otherwise {day(due)}, from the order&apos;s terms</p>}</div>
+      </div>
+      <section>
+        <h2 className="text-base font-semibold text-gray-900">Items</h2>
+        <ul className="mt-3 divide-y divide-gray-200 border-y border-gray-200">
+          {rows.map((r, i) => { const l = lines.find(x => x.id === r.poLineId); return (
+            <li key={r.poLineId ?? `x${i}`} className="grid grid-cols-2 gap-3 py-4 sm:grid-cols-[minmax(0,1fr)_7rem_9rem]">
+              <div className="col-span-2 min-w-0 self-center sm:col-span-1">
+                {l ? <><p className="break-words text-sm font-medium text-gray-900">{l.description}</p><p className="mt-0.5 text-sm text-gray-500">Ordered {l.ordered}, delivered {l.received}{l.invoiced > 0 && `, already billed ${l.invoiced}`}</p></>
+                  : <Field label="Extra item, not on the order"><input value={r.description} maxLength={300} onChange={e => row(i, { description: e.target.value })} className={field} /></Field>}
+              </div>
+              <Field label={`Quantity${l?.unit ? ` (${l.unit})` : ""}`}><input type="number" inputMode="decimal" min="0" step="0.01" value={r.q} onChange={e => row(i, { q: e.target.value })} className={field} /></Field>
+              <Field label="Unit price"><input type="number" inputMode="decimal" min="0" step="0.01" value={r.p} onChange={e => row(i, { p: e.target.value })} className={field} /></Field>
+            </li>
+          ); })}
+        </ul>
+        <button type="button" onClick={() => setRows([...rows, { poLineId: null, description: "", q: "1", p: "" }])} className={`mt-3 ${textButton}`}>Add an item that isn&apos;t on the order</button>
+      </section>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label={`Tax (${currency})`}><input type="number" inputMode="decimal" min="0" step="0.01" placeholder="0" value={f.tax} onChange={set("tax")} className={field} /></Field>
+        <Field label={`Total on the invoice (${currency})`}><input required type="number" inputMode="decimal" min="0" step="0.01" value={f.total} onChange={set("total")} className={field} /></Field>
+        <Field label="Notes (optional)" wide><input value={f.notes} maxLength={1000} onChange={set("notes")} className={field} /></Field>
+      </div>
+      <div>
+        <p className={`text-sm ${differs ? "text-amber-900" : "text-gray-600"}`}>The items and tax add up to {money(sum, currency)}.{differs && ` That isn't the ${money(Number(f.total), currency)} on the invoice. Check your typing. If the supplier's own sums are wrong, save it and it will be held.`}</p>
+        <Err>{error}</Err>
+        <button disabled={busy || opening} className={`mt-4 ${primary}`}>{busy || opening ? "Checking…" : "Save and check"}</button>
+      </div>
+    </form>
+  );
+}

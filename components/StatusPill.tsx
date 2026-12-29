@@ -1,3 +1,4 @@
+import { INVOICE_STATUS } from "@/lib/invoice-rules";
 import { ORDER_STATUS } from "@/lib/order-status";
 import { DOC_STATUS, RISK_WORDS, SUPPLIER_STATUS } from "@/lib/supplier-rules";
 import { REQUISITION_STATUS, type Tone } from "@/lib/requisition-status";
@@ -14,6 +15,7 @@ function Pill({ status, words }: { status: string; words: Record<string, { label
 }
 export const RequisitionStatusPill = ({ status }: { status: string }) => <Pill status={status} words={REQUISITION_STATUS} />;
 export const OrderStatusPill = ({ status }: { status: string }) => <Pill status={status} words={ORDER_STATUS} />;
+export const InvoiceStatusPill = ({ status }: { status: string }) => <Pill status={status} words={INVOICE_STATUS} />;
 export const SupplierStatusPill = ({ status }: { status: string }) => <Pill status={status} words={SUPPLIER_STATUS} />;
 export const RiskPill = ({ level }: { level: string }) => <Pill status={level} words={RISK_WORDS} />;
 export const DocumentStatusPill = ({ status }: { status: string }) => <Pill status={status} words={DOC_STATUS} />;

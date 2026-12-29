@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { orgAccess } from "@/lib/org-access";
 import { logAudit } from "@/lib/audit";
-import { INTEGRATION_CATALOG } from "@/lib/integrations-catalog";
+import { INTEGRATION_CATALOG, canConnect } from "@/lib/integrations-catalog";
 
 /** What's connected and how it's doing. The stored credentials are never sent back, to anyone. */
 export async function GET() {
@@ -35,6 +35,7 @@ export async function POST(req: NextRequest) {
   const { key, config } = parsed.data;
   const def = INTEGRATION_CATALOG.find(d => d.key === key);
   if (!def) return NextResponse.json({ error: "Unknown integration" }, { status: 400 });
+  if (!canConnect(key)) return NextResponse.json({ error: `${def.name} isn't available yet.` }, { status: 422 });
   const missing = def.fields.filter(f => f.required && !config[f.key]?.trim());
   if (missing.length > 0) return NextResponse.json({ error: `Missing required fields: ${missing.map(f => f.label).join(", ")}` }, { status: 422 });
 

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { orgAccess } from "@/lib/org-access";
-import { INTEGRATION_CATALOG, canTestConnection } from "@/lib/integrations-catalog";
+import { INTEGRATION_CATALOG, canConnect } from "@/lib/integrations-catalog";
 import { testConnection } from "@/lib/erp/sync";
 
 const schema = z.object({ key: z.string(), config: z.record(z.string(), z.string().max(4000)).default({}) });
@@ -15,7 +15,7 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) return NextResponse.json({ error: "Invalid request" }, { status: 422 });
   const def = INTEGRATION_CATALOG.find(d => d.key === parsed.data.key);
   if (!def) return NextResponse.json({ error: "Unknown integration" }, { status: 400 });
-  if (!canTestConnection(def.key)) return NextResponse.json({ error: `${def.name} can't be tested from here.` }, { status: 422 });
+  if (!canConnect(def.key)) return NextResponse.json({ error: `${def.name} can't be tested from here.` }, { status: 422 });
 
   // Saved details are used all together or not at all, so a saved password never goes to a newly typed address.
   let config: Record<string, unknown> = parsed.data.config;

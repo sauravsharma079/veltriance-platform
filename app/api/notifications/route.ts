@@ -94,10 +94,10 @@ export async function GET() {
   if ((profile.role === "PROCUREMENT" || profile.role === "ADMIN") && hasModule(organization, "INVOICING")) {
     const [exc, waiting] = await Promise.all([
       prisma.invoice.count({ where: { organizationId: orgId, status: "EXCEPTION" } }),
-      prisma.invoice.count({ where: { organizationId: orgId, status: "MATCHED", createdById: { not: profile.id } } }),
+      prisma.invoice.count({ where: { organizationId: orgId, status: "MATCHED", OR: [{ createdById: { not: profile.id } }, { source: "SUPPLIER" }] } }),
     ]);
-    if (exc > 0) invoiceAlerts.push({ id: "invoice-exceptions", type: "invoice_exception", title: `${exc} invoice${exc > 1 ? "s" : ""} with exceptions`, body: "Failed the three-way match — needs a decision", href: "/dashboard/invoices?status=EXCEPTION", urgent: true, createdAt: new Date().toISOString() });
-    if (waiting > 0) invoiceAlerts.push({ id: "invoice-approvals", type: "invoice_approval", title: `${waiting} invoice${waiting > 1 ? "s" : ""} awaiting approval`, body: "Matched cleanly — ready for your approval", href: "/dashboard/invoices?status=MATCHED", urgent: true, createdAt: new Date().toISOString() });
+    if (exc > 0) invoiceAlerts.push({ id: "invoice-exceptions", type: "invoice_exception", title: `${exc} invoice${exc > 1 ? "s" : ""} to sort out`, body: "Doesn't match the order or the delivery", href: "/dashboard/invoices?view=fix", urgent: true, createdAt: new Date().toISOString() });
+    if (waiting > 0) invoiceAlerts.push({ id: "invoice-approvals", type: "invoice_approval", title: `${waiting} invoice${waiting > 1 ? "s" : ""} to approve`, body: "Matches the order and the delivery", href: "/dashboard/invoices?view=approve", urgent: true, createdAt: new Date().toISOString() });
   }
   if (hasModule(organization, "INTAKE_TO_PO")) {
     const late = await prisma.purchaseOrder.findMany({

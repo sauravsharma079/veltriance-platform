@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { Search, FileText, Building2, ShoppingCart, X } from "lucide-react";
+import { Search, FileText, Building2, ShoppingCart, Receipt, X } from "lucide-react";
 
 type Result = { id: string; type: string; title: string; sub: string; status: string; href: string };
 
@@ -10,10 +10,11 @@ const TYPE_ICON: Record<string, React.ReactNode> = {
   requisition: <FileText className="size-4 text-brand" />,
   supplier: <Building2 className="size-4 text-moss" />,
   po: <ShoppingCart className="size-4 text-moss" />,
+  invoice: <Receipt className="size-4 text-moss" />,
 };
 
 const TYPE_LABEL: Record<string, string> = {
-  requisition: "Requisition", supplier: "Supplier", po: "Purchase Order",
+  requisition: "Requisition", supplier: "Supplier", po: "Purchase Order", invoice: "Invoice",
 };
 
 const STATUS_COLOR: Record<string, string> = {
@@ -95,7 +96,7 @@ export function GlobalSearch() {
             value={q}
             onChange={e => setQ(e.target.value)}
             onKeyDown={onKeyDown}
-            placeholder="Search requisitions, suppliers, purchase orders…"
+            placeholder="Search requisitions, suppliers, orders, invoices…"
             className="flex-1 text-sm text-gray-800 outline-none placeholder:text-gray-400"
           />
           {loading && <div className="size-4 border-2 border-gray-200 border-t-brand rounded-full animate-spin shrink-0" />}

@@ -31,14 +31,10 @@ const auditIntegrationId: Record<string, string> = {};
 // exist in the schema, so every logAudit() call silently no-op'd via the catch below.
 async function getAuditIntegration(organizationId: string): Promise<string> {
   if (auditIntegrationId[organizationId]) return auditIntegrationId[organizationId];
-  let existing = await prisma.integration.findFirst({
-    where: { organizationId, key: "audit_log" },
-  });
-  if (!existing) {
-    existing = await prisma.integration.create({
-      data: { organizationId, key: "audit_log", name: "Audit Log", status: "CONNECTED" },
-    });
-  }
+  // Two first events at once must both be kept, so the second finds what the first made.
+  const where = { organizationId_key: { organizationId, key: "audit_log" } };
+  const existing = await prisma.integration.findUnique({ where })
+    ?? await prisma.integration.create({ data: { organizationId, key: "audit_log", name: "Audit Log", status: "CONNECTED" } }).catch(() => prisma.integration.findUniqueOrThrow({ where }));
   auditIntegrationId[organizationId] = existing.id;
   return existing.id;
 }

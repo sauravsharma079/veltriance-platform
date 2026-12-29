@@ -1,118 +1,129 @@
-"use client";
 import Link from "next/link";
-import { useParams } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, AlertTriangle, Info } from "lucide-react";
+import { notFound, redirect } from "next/navigation";
 import { ActivityLog } from "@/components/ActivityLog";
-import { INVOICE_STATUS_STYLE } from "@/lib/contract-ui";
+import { ApproveInvoice, CheckAgain, OverrideInvoice, PayInvoice, RejectInvoice } from "@/components/InvoiceActions";
+import { Heading, Panel, Progress } from "@/components/RecordPage";
+import { InvoiceStatusPill } from "@/components/StatusPill";
+import { day, money } from "@/lib/format";
+import type { MatchResult } from "@/lib/invoice-match";
+import { daysOverdue, invoiceHeadline, invoiceJourney, UNDECIDED } from "@/lib/invoice-rules";
+import { invoiceApprovalVerdict } from "@/lib/invoicing";
+import { hasModule } from "@/lib/licensing";
+import { prisma } from "@/lib/prisma";
+import { getCurrentUser } from "@/lib/supabase/server";
 
-type Issue = { code: string; blocking: boolean; message: string; poLineId?: string };
-type LineM = { poLineId: string | null; description: string; ordered: number | null; received: number | null; invoicedBefore: number; invoicedNow: number; poUnitPrice: number | null; invoiceUnitPrice: number; priceVariancePct: number | null; ok: boolean };
-type Inv = {
-  id: string; internalNumber: string; invoiceNumber: string; status: string; invoiceDate: string; dueDate: string | null; currency: string; subtotal: string; taxAmount: string; totalAmount: string;
-  matchResult: { status: string; issues: Issue[]; lines: LineM[]; checkedAt: string } | null; approvedAt: string | null; approvalNote: string | null; overridden: boolean; rejectionReason: string | null; paidAt: string | null; paymentReference: string | null; notes: string | null;
-  supplier: { id: string; name: string; status: string }; purchaseOrder: { id: string; poNumber: string; status: string } | null; createdBy: { name: string };
-};
-const btn = "text-xs px-3 py-1.5 rounded-lg disabled:opacity-50";
-const primary = `${btn} bg-brand text-white hover:bg-brand-deep`;
-const ghost = `${btn} border border-gray-200 text-gray-600 hover:bg-gray-50`;
-const money = (n: string | number, c: string) => `${c} ${Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+export default async function InvoicePage({ params }: { params: Promise<{ id: string }> }) {
+  const [{ id }, result] = await Promise.all([params, getCurrentUser()]);
+  if (!result?.profile) redirect("/login");
+  const { profile, organization } = result;
+  if ((profile.role !== "PROCUREMENT" && profile.role !== "ADMIN") || !hasModule(organization, "INVOICING")) notFound();
+  const inv = await prisma.invoice.findFirst({
+    where: { id, organizationId: organization.id },
+    include: { lines: true, supplier: { select: { id: true, name: true, status: true, contactEmail: true } }, purchaseOrder: { select: { id: true, poNumber: true } }, createdBy: { select: { name: true } } },
+  });
+  if (!inv) notFound();
+  const [approver, verdict] = await Promise.all([
+    inv.approvedById ? prisma.user.findFirst({ where: { id: inv.approvedById, organizationId: organization.id }, select: { name: true } }) : null,
+    UNDECIDED.includes(inv.status) ? invoiceApprovalVerdict({ organizationId: organization.id, creatorId: inv.source === "SUPPLIER" ? "" : inv.createdById, approver: profile }) : null,
+  ]);
 
-export default function InvoicePage() {
-  const { id } = useParams<{ id: string }>();
-  const [d, setD] = useState<{ invoice: Inv; me: { id: string; role: string }; canApprove: boolean; selfApproval: boolean; approveBlockedReason: string | null } | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null); const [info, setInfo] = useState<string | null>(null);
+  const match = inv.matchResult as unknown as MatchResult | null, admin = profile.role === "ADMIN";
+  const problems = match?.issues.filter(i => i.blocking) ?? [], notes = match?.issues.filter(i => !i.blocking) ?? [], codes = new Set(problems.map(p => p.code));
+  const v = { ...inv, approvedBy: approver?.name ?? null, problems: problems.length };
+  const over = daysOverdue(inv), undecided = UNDECIDED.includes(inv.status), cur = inv.currency, tax = Number(inv.taxAmount);
+  const waitsForGoods = codes.has("NOT_RECEIVED") || codes.has("OVER_INVOICED");
+  const refused = verdict && verdict.allowed === false ? verdict.reason : null;
+  const tells = inv.source === "SUPPLIER" && inv.supplier.contactEmail ? `${inv.supplier.name} is told by email.` : null;
 
-  const load = useCallback(async () => {
-    const res = await fetch(`/api/invoices/${id}`);
-    if (!res.ok) { setError((await res.json().catch(() => null))?.error ?? "Could not load the invoice"); return; }
-    setD(await res.json());
-  }, [id]);
-  useEffect(() => { load(); }, [load]);
-
-  async function act(action: string, extra: { reason?: string; reference?: string } = {}) {
-    setBusy(action); setError(null); setInfo(null);
-    const res = await fetch(`/api/invoices/${id}/action`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...extra }) });
-    const r = await res.json().catch(() => null);
-    setBusy(null);
-    if (!res.ok) { setError(r?.error ?? "That didn't work"); return; }
-    if (r.selfApproval) setInfo("Approved. Because nobody else was available, this is recorded as a self-approval in the audit trail.");
-    if (action === "rematch") setInfo(r.match?.status === "MATCHED" ? "Re-checked: it now matches." : "Re-checked: it still has exceptions.");
-    await load();
-  }
-  const ask = (q: string) => prompt(q)?.trim() || null;
-
-  if (error && !d) return <div className="p-8 text-sm text-red-600">{error}</div>;
-  if (!d) return <div className="p-8 text-sm text-gray-400">Loading…</div>;
-  const { invoice: v } = d;
-  const m = v.matchResult;
-  const blocking = m?.issues.filter(i => i.blocking) ?? [], notes = m?.issues.filter(i => !i.blocking) ?? [];
-  const isAdmin = d.me.role === "ADMIN";
   return (
-    <div className="p-8 max-w-5xl space-y-5">
-      <div>
-        <Link href="/dashboard/invoices" className="text-xs text-gray-400 hover:underline">← Invoices</Link>
-        <div className="flex items-start justify-between gap-4 mt-1">
-          <div><h1 className="text-xl font-semibold text-gray-900">Invoice {v.invoiceNumber}</h1>
-            <p className="text-xs text-gray-400 mt-1">{v.internalNumber} · {v.supplier.name} · {v.purchaseOrder ? <Link href={`/dashboard/purchase-orders/${v.purchaseOrder.id}`} className="hover:underline">{v.purchaseOrder.poNumber}</Link> : "no PO"} · entered by {v.createdBy.name}</p></div>
-          <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${INVOICE_STATUS_STYLE[v.status]}`}>{v.status.toLowerCase()}{v.overridden ? " · overridden" : ""}</span>
+    <div className="max-w-6xl px-4 py-8 md:px-8">
+      <header className="flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
+        <div className="min-w-0 max-w-2xl">
+          <InvoiceStatusPill status={inv.status} />
+          <h1 className="mt-2 break-words text-2xl font-semibold text-gray-900">Invoice {inv.invoiceNumber}</h1>
+          <p className="mt-1 break-words text-sm text-gray-600">{invoiceHeadline(v)}</p>
         </div>
-      </div>
-
-      {error && <div className="bg-red-50 border border-red-200 text-red-700 text-xs px-4 py-3 rounded-xl">{error}</div>}
-      {info && <div className="bg-blue-50 border border-blue-200 text-blue-800 text-xs px-4 py-3 rounded-xl">{info}</div>}
-
-      {v.status === "APPROVED" && <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs px-4 py-3 rounded-xl flex gap-2"><CheckCircle2 className="size-4 shrink-0" /><span>Approved for payment{v.approvedAt ? ` on ${new Date(v.approvedAt).toLocaleDateString()}` : ""}. {v.approvalNote}</span></div>}
-      {v.status === "PAID" && <div className="bg-purple-50 border border-purple-200 text-purple-800 text-xs px-4 py-3 rounded-xl">Paid on {v.paidAt && new Date(v.paidAt).toLocaleDateString()} · reference {v.paymentReference}</div>}
-      {v.status === "REJECTED" && <div className="bg-gray-100 border border-gray-200 text-gray-700 text-xs px-4 py-3 rounded-xl">Rejected: {v.rejectionReason}</div>}
-
-      <div className="flex flex-wrap gap-2">
-        {v.status === "MATCHED" && (d.canApprove
-          ? <button disabled={!!busy} onClick={() => act("approve")} className={primary}>{d.selfApproval ? "Approve (self-approval)" : "Approve for payment"}</button>
-          : <span className="text-xs text-gray-400 self-center">{d.approveBlockedReason}</span>)}
-        {v.status === "EXCEPTION" && isAdmin && <button disabled={!!busy} onClick={() => { const r = ask("Why are you approving this despite the exceptions? (recorded in the audit trail)"); if (r) act("override", { reason: r }); }} className={primary}>Approve despite exceptions</button>}
-        {v.status === "EXCEPTION" && !isAdmin && <span className="text-xs text-gray-400 self-center">An Admin must decide on an invoice with exceptions — or reject it, or wait for the goods to be received.</span>}
-        {["RECEIVED", "MATCHED", "EXCEPTION"].includes(v.status) && <button disabled={!!busy} onClick={() => act("rematch")} className={ghost}>Re-check match</button>}
-        {["RECEIVED", "MATCHED", "EXCEPTION"].includes(v.status) && <button disabled={!!busy} onClick={() => { const r = ask("Why are you rejecting this invoice?"); if (r) act("reject", { reason: r }); }} className={ghost}>Reject</button>}
-        {v.status === "APPROVED" && <button disabled={!!busy} onClick={() => { const r = ask("Payment reference (bank transfer / UTR number)"); if (r) act("mark_paid", { reference: r }); }} className={primary}>Mark as paid</button>}
-      </div>
-
-      {blocking.length > 0 && (
-        <div className="bg-red-50 border border-red-200 rounded-xl p-4 space-y-1.5">
-          <p className="text-sm font-medium text-red-900 flex items-center gap-1.5"><AlertTriangle className="size-4" />{blocking.length} exception{blocking.length > 1 ? "s" : ""} — this can&apos;t be paid until resolved</p>
-          {blocking.map((i, k) => <p key={k} className="text-xs text-red-800">• {i.message}</p>)}
+        <div className="sm:text-right">
+          <p className="text-2xl font-semibold text-gray-900">{money(Number(inv.totalAmount), cur)}</p>
+          <p className="mt-1 text-sm text-gray-500">From <Link href={`/dashboard/suppliers/${inv.supplier.id}`} className="text-brand underline-offset-2 hover:underline">{inv.supplier.name}</Link>{inv.purchaseOrder && <>, for <Link href={`/dashboard/purchase-orders/${inv.purchaseOrder.id}`} className="text-brand underline-offset-2 hover:underline">{inv.purchaseOrder.poNumber}</Link></>}</p>
+          {inv.dueDate && inv.status !== "PAID" && inv.status !== "REJECTED" && <p className={`mt-0.5 text-sm ${over ? "font-medium text-red-700" : "text-gray-500"}`}>{over ? `${over} day${over === 1 ? "" : "s"} overdue` : `Due ${day(inv.dueDate)}`}</p>}
         </div>
-      )}
-      {notes.length > 0 && <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-1">{notes.map((i, k) => <p key={k} className="text-xs text-amber-900 flex gap-1.5"><Info className="size-3.5 shrink-0 mt-0.5" />{i.message}</p>)}</div>}
-      {m && blocking.length === 0 && <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3 text-xs text-emerald-800 flex gap-2"><CheckCircle2 className="size-4 shrink-0" />Three-way match passed: the invoice agrees with the purchase order, what was received, and what has already been billed.</div>}
+      </header>
 
-      <div>
-        <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Three-way match</p>
-        <div className="bg-white border border-gray-200 rounded-xl overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead><tr className="text-left text-xs text-gray-400 border-b border-gray-100"><th className="px-3 py-2">Item</th><th className="px-3 py-2 text-right">Ordered</th><th className="px-3 py-2 text-right">Received</th><th className="px-3 py-2 text-right">Billed before</th><th className="px-3 py-2 text-right">On this invoice</th><th className="px-3 py-2 text-right">PO price</th><th className="px-3 py-2 text-right">Invoice price</th><th className="px-3 py-2 w-8" /></tr></thead>
-            <tbody className="divide-y divide-gray-50">
-              {(m?.lines ?? []).map((l, i) => (
-                <tr key={i} className={l.ok ? "" : "bg-red-50/40"}>
-                  <td className="px-3 py-2 text-gray-800">{l.description}</td>
-                  <td className="px-3 py-2 text-right text-gray-600">{l.ordered ?? "—"}</td>
-                  <td className="px-3 py-2 text-right text-gray-600">{l.received ?? "—"}</td>
-                  <td className="px-3 py-2 text-right text-gray-600">{l.invoicedBefore}</td>
-                  <td className="px-3 py-2 text-right text-gray-800">{l.invoicedNow}</td>
-                  <td className="px-3 py-2 text-right text-gray-600">{l.poUnitPrice ?? "—"}</td>
-                  <td className={`px-3 py-2 text-right ${l.priceVariancePct != null && Math.abs(l.priceVariancePct) > 0.05 ? "text-amber-700" : "text-gray-800"}`}>{l.invoiceUnitPrice}{l.priceVariancePct != null && Math.abs(l.priceVariancePct) > 0.05 ? ` (${l.priceVariancePct > 0 ? "+" : ""}${l.priceVariancePct.toFixed(1)}%)` : ""}</td>
-                  <td className="px-3 py-2">{l.ok ? <CheckCircle2 className="size-4 text-emerald-600" /> : <AlertTriangle className="size-4 text-red-600" />}</td>
-                </tr>
+      <div className="mt-8 grid gap-10 lg:grid-cols-[minmax(0,1fr)_19rem]">
+        <div className="min-w-0 space-y-10">
+          {(inv.status === "EXCEPTION" || inv.status === "RECEIVED") && (
+            <Panel title={problems.length ? "What doesn't match" : "Not checked yet"}>
+              <ul className="mt-3 space-y-2">{problems.map((p, k) => <li key={k} className="break-words text-sm text-gray-900">{p.message}</li>)}</ul>
+              <p className="mt-3 text-sm text-gray-600">
+                {waitsForGoods && inv.purchaseOrder ? <>If the goods have arrived, <Link href={`/dashboard/purchase-orders/${inv.purchaseOrder.id}`} className="text-brand underline underline-offset-2">record the delivery</Link> and this is checked again by itself. </> : null}
+                {codes.has("SUPPLIER_NOT_ACTIVE") && <>It&apos;s checked again by itself if <Link href={`/dashboard/suppliers/${inv.supplier.id}`} className="text-brand underline underline-offset-2">{inv.supplier.name}</Link> is approved. </>}
+                {!admin && "Only an Admin can approve it as it is."}{admin && refused && `${refused}.`}
+              </p>
+              <div className="mt-4 flex flex-wrap items-start gap-2.5">
+                <CheckAgain id={inv.id} />
+                {admin && !refused && inv.status === "EXCEPTION" && <OverrideInvoice id={inv.id} />}
+                <RejectInvoice id={inv.id} number={inv.invoiceNumber} tells={tells} />
+              </div>
+            </Panel>
+          )}
+          {inv.status === "MATCHED" && (
+            <Panel title={refused ? "Waiting for approval" : "Approve for payment?"}>
+              <p className="mt-1 text-sm text-gray-600">{refused ? `${refused}.` : "The price, quantity and total agree with the order and what was delivered."}</p>
+              {verdict?.allowed && verdict.selfApproval && <p className="mt-2 text-sm text-amber-900">You entered this invoice yourself. Nobody else can approve it, so your approval is recorded as a self-approval.</p>}
+              {notes.length > 0 && <ul className="mt-3 space-y-2">{notes.map((n, k) => <li key={k} className="break-words text-sm text-amber-900">{n.message}</li>)}</ul>}
+              <div className="mt-4 flex flex-wrap items-start gap-2.5">
+                {!refused && <ApproveInvoice id={inv.id} />}
+                <RejectInvoice id={inv.id} number={inv.invoiceNumber} tells={tells} />
+              </div>
+            </Panel>
+          )}
+          {inv.status === "APPROVED" && (
+            <Panel title="Has it been paid?">
+              <p className="mt-1 text-sm text-gray-600">Pay it from your bank or accounts system, then record it here. Veltriance doesn&apos;t move money.</p>
+              {inv.supplier.status !== "ACTIVE" && <p className="mt-2 text-sm font-medium text-red-700">{inv.supplier.name} is no longer an approved supplier. Check before paying.</p>}
+              {notes.length > 0 && <ul className="mt-3 space-y-2">{notes.map((n, k) => <li key={k} className="break-words text-sm text-amber-900">{n.message}</li>)}</ul>}
+              <PayInvoice id={inv.id} tells={tells} />
+            </Panel>
+          )}
+
+          <section>
+            <Heading>{inv.lines.length === 1 ? "1 item" : `${inv.lines.length} items`}</Heading>
+            <ul className="mt-3 divide-y divide-gray-200 border-y border-gray-200">
+              {(match?.lines ?? inv.lines.map(l => ({ description: l.description, ordered: null, received: null, invoicedBefore: 0, invoicedNow: Number(l.quantity), poUnitPrice: null, invoiceUnitPrice: Number(l.unitPrice), ok: true }))).map((l, k) => (
+                <li key={k} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-6 py-3.5">
+                  <div className="min-w-0">
+                    <p className="break-words text-sm font-medium text-gray-900">{l.description}</p>
+                    <p className={`mt-0.5 text-sm ${l.ok ? "text-gray-500" : "text-red-700"}`}>{l.ordered === null ? (match ? "Not on the order" : "") : [`Ordered ${l.ordered}`, `delivered ${l.received}`, l.invoicedBefore > 0 && `already billed ${l.invoicedBefore}`].filter(Boolean).join(", ")}</p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-sm font-medium text-gray-900">{money(l.invoicedNow * l.invoiceUnitPrice, cur)}</p>
+                    <p className="mt-0.5 text-sm text-gray-500">{l.invoicedNow} × {money(l.invoiceUnitPrice, cur)}</p>
+                    {l.poUnitPrice !== null && l.poUnitPrice !== l.invoiceUnitPrice && <p className={`mt-0.5 text-sm ${l.ok ? "text-amber-800" : "text-red-700"}`}>Order price {money(l.poUnitPrice, cur)}</p>}
+                  </div>
+                </li>
               ))}
-              {!m && <tr><td colSpan={8} className="px-3 py-6 text-center text-sm text-gray-400">Not matched yet.</td></tr>}
-            </tbody>
-          </table>
+            </ul>
+            <dl className="ml-auto mt-3 grid w-fit grid-cols-[auto_auto] gap-x-8 gap-y-1 text-right text-sm">
+              {tax > 0 && <><dt className="text-gray-500">Before tax</dt><dd className="text-gray-700">{money(Number(inv.subtotal), cur)}</dd><dt className="text-gray-500">Tax</dt><dd className="text-gray-700">{money(tax, cur)}</dd></>}
+              <dt className="font-semibold text-gray-900">Total</dt><dd className="font-semibold text-gray-900">{money(Number(inv.totalAmount), cur)}</dd>
+            </dl>
+          </section>
+
+          <section>
+            <Heading>Details</Heading>
+            <dl className="mt-3 grid gap-x-8 gap-y-4 sm:grid-cols-2">
+              {([["Invoice date", day(inv.invoiceDate)], ["Due", inv.dueDate && day(inv.dueDate)], ["Our reference", inv.internalNumber], ["Approval note", inv.approvedById ? inv.approvalNote : null], ["Notes", inv.notes]] as [string, string | null][]).filter(([, x]) => x).map(([k, x]) => <div key={k} className="min-w-0"><dt className="text-sm text-gray-500">{k}</dt><dd className="mt-0.5 whitespace-pre-line break-words text-sm text-gray-900">{x}</dd></div>)}
+            </dl>
+          </section>
+          {inv.status === "APPROVED" && admin && <RejectInvoice id={inv.id} number={inv.invoiceNumber} tells={tells} approved />}
         </div>
-        <div className="text-right text-sm text-gray-700 mt-3">Subtotal {money(v.subtotal, v.currency)} + tax {money(v.taxAmount, v.currency)} = <strong>{money(v.totalAmount, v.currency)}</strong>{v.dueDate ? ` · due ${new Date(v.dueDate).toLocaleDateString()}` : ""}</div>
+
+        <aside className={`space-y-10 lg:order-none ${undecided || inv.status === "APPROVED" ? "" : "order-first"}`}>
+          <section><Heading>Progress</Heading><Progress items={invoiceJourney(v)} /></section>
+          <div className="hidden lg:block"><ActivityLog entity="INVOICE" entityId={inv.id} title="Activity" /></div>
+        </aside>
       </div>
-      {v.notes && <p className="text-xs text-gray-500">Notes: {v.notes}</p>}
-      <ActivityLog entity="INVOICE" entityId={v.id} title="Activity" />
     </div>
   );
 }

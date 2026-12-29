@@ -6,7 +6,7 @@ import { trialDaysLeft, trialEnd, upgradeNeedsEndDate } from "../lib/trial";
 import { literalMatch, readWorkspaceQuery } from "../lib/workspace-address";
 import { isInternalAddress, sendOutbound } from "../lib/erp/outbound";
 import { readTestAnswer } from "../lib/erp/test-result";
-import { canTestConnection } from "../lib/integrations-catalog";
+import { canConnect } from "../lib/integrations-catalog";
 import { planLabel } from "../lib/license-catalog";
 
 test("a trial lasts 14 days, and other plans aren't trials", () => {
@@ -64,6 +64,6 @@ test("a test only claims what the answer shows", () => {
   for (const s of [200, 204, 405]) assert.equal(readTestAnswer("SAP", s).ok, true, String(s));
   for (const s of [301, 302, 400, 401, 403, 404, 429, 500, 503]) assert.equal(readTestAnswer("SAP", s).ok, false, String(s));
   assert.match(readTestAnswer("SAP", 401).message, /refused these sign-in details/);
-  assert.equal(canTestConnection("sap_s4"), true);
-  for (const k of ["netsuite", "slack", "coupa", "xero", "unknown"]) assert.equal(canTestConnection(k), false, k);
+  assert.equal(canConnect("sap_s4"), true);
+  for (const k of ["netsuite", "slack", "coupa", "xero", "unknown"]) assert.equal(canConnect(k), false, k);
 });
