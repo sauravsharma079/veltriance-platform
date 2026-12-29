@@ -1,149 +1,82 @@
-"use client";
-import CsvUploadModal from "@/components/CsvUploadModal";
-import { useEffect, useState } from "react";
+import type { Prisma, RequisitionStatus } from "@prisma/client";
 import Link from "next/link";
-import { FileText, Upload, Code2 } from "lucide-react";
+import { redirect } from "next/navigation";
+import { RequisitionStatusPill } from "@/components/StatusPill";
+import { UploadRequisitions } from "@/components/UploadRequisitions";
+import { ago, money } from "@/lib/format";
+import { prisma } from "@/lib/prisma";
+import { IN_APPROVAL } from "@/lib/requisition-status";
+import { getCurrentUser } from "@/lib/supabase/server";
 
-type Requisition = {
-  id: string;
-  requisitionNumber: string;
-  title: string;
-  status: string;
-  totalAmount: string;
-  currency: string;
-  createdAt: string;
-  requestor: { name: string };
-};
+const LIMIT = 100;
+const VIEWS: { key: string; label: string; statuses?: RequisitionStatus[] }[] = [
+  { key: "all", label: "All" },
+  { key: "draft", label: "Drafts", statuses: ["DRAFT"] },
+  { key: "approval", label: "In approval", statuses: [...IN_APPROVAL] },
+  { key: "approved", label: "Approved and ordered", statuses: ["APPROVED", "PO_CREATED"] },
+  { key: "closed", label: "Not approved", statuses: ["REJECTED", "CANCELLED"] },
+];
 
-const STATUS_STYLES: Record<string, string> = {
-  DRAFT: "bg-gray-100 text-gray-500 border-gray-200",
-  SUBMITTED: "bg-blue-50 text-blue-700 border-blue-200",
-  MANAGER_APPROVAL: "bg-amber-50 text-amber-700 border-amber-200",
-  DIRECTOR_APPROVAL: "bg-amber-50 text-amber-700 border-amber-200",
-  PROCUREMENT_REVIEW: "bg-purple-50 text-purple-700 border-purple-200",
-  FINANCE_APPROVAL: "bg-purple-50 text-purple-700 border-purple-200",
-  ERP_SYNC_PENDING: "bg-indigo-50 text-indigo-700 border-indigo-200",
-  COMPLETED: "bg-green-50 text-green-700 border-green-200",
-  REJECTED: "bg-red-50 text-red-700 border-red-200",
-  CANCELLED: "bg-gray-100 text-gray-500 border-gray-200",
-};
+export default async function RequisitionsPage({ searchParams }: { searchParams: Promise<{ view?: string; from?: string }> }) {
+  const [q, result] = await Promise.all([searchParams, getCurrentUser()]);
+  if (!result?.profile) redirect("/login");
+  const { profile, organization } = result;
 
-export default function RequisitionsPage() {
-    const [requisitions, setRequisitions] = useState<Requisition[]>([]);
-  const [scope, setScope] = useState<"mine" | "all">("mine");
-  const [loading, setLoading] = useState(true);
-  const [showReqUpload, setShowReqUpload] = useState(false);
+  // Only the buying team sees everyone's; the choice isn't offered to anyone else.
+  const buyer = profile.role === "PROCUREMENT" || profile.role === "ADMIN";
+  const everyone = buyer && q.from !== "me";
+  const view = VIEWS.find(v => v.key === q.view) ?? VIEWS[0];
+  const base: Prisma.RequisitionWhereInput = { organizationId: organization.id, ...(!everyone && { requestorId: profile.id }) };
 
-  useEffect(() => {
-    setLoading(true);
-    fetch(`/api/requisitions?scope=${scope}`)
-      .then((r) => r.json())
-      .then((d) => setRequisitions(d.requisitions ?? []))
-      .finally(() => setLoading(false));
-  }, [scope]);
+  const [rows, counts] = await Promise.all([
+    prisma.requisition.findMany({ where: { ...base, ...(view.statuses && { status: { in: view.statuses } }) }, orderBy: { createdAt: "desc" }, take: LIMIT, select: { id: true, requisitionNumber: true, title: true, status: true, totalAmount: true, currency: true, createdAt: true, submittedAt: true, category: true, requestor: { select: { name: true } } } }),
+    prisma.requisition.groupBy({ by: ["status"], where: base, _count: true }),
+  ]);
+  const count = (v: (typeof VIEWS)[number]) => counts.reduce((s, c) => (!v.statuses || v.statuses.includes(c.status) ? s + c._count : s), 0);
+  const href = (p: { view?: string; from?: string }) => {
+    const s = new URLSearchParams();
+    const v = p.view ?? view.key, f = p.from ?? (everyone ? "everyone" : "me");
+    if (v !== "all") s.set("view", v);
+    if (buyer && f === "me") s.set("from", "me");
+    return `/dashboard/requisitions${s.size ? `?${s}` : ""}`;
+  };
+  const chip = (on: boolean) => `flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 text-sm transition-colors ${on ? "bg-brand font-medium text-white" : "text-gray-600 hover:bg-gray-200/60"}`;
 
   return (
-    <div className="p-8 max-w-5xl">
-      <div className="flex items-center justify-between mb-6">
-        <div>
-          <h1 className="text-xl font-semibold text-gray-900">Requisitions</h1>
-          <p className="text-sm text-gray-500 mt-1">Track requests from draft through to completion.</p>
-        </div>
-        <div className="flex items-center gap-3">
-          <a
-            href="/api/developer/postman?module=requisitions" download
-            className="flex items-center gap-1.5 text-sm font-medium text-gray-500 border border-gray-200 px-3 py-1.5 rounded-lg hover:bg-gray-50"
-          >
-            <Code2 className="size-3.5" />Postman Collection
-          </a>
-          <button
-            onClick={() => setShowReqUpload(true)}
-            className="flex items-center gap-1.5 text-sm font-medium text-brand border border-brand/20 px-3 py-1.5 rounded-lg hover:bg-brand/5"
-          >
-            <Upload className="size-3.5" />Upload CSV
-          </button>
-          <div className="flex bg-gray-100 rounded-lg p-1 text-sm">
-            <button
-              onClick={() => setScope("mine")}
-              className={`px-3 py-1.5 rounded-md transition-colors ${scope === "mine" ? "bg-white shadow-sm font-medium text-gray-900" : "text-gray-500"}`}
-            >
-              Mine
-            </button>
-            <button
-              onClick={() => setScope("all")}
-              className={`px-3 py-1.5 rounded-md transition-colors ${scope === "all" ? "bg-white shadow-sm font-medium text-gray-900" : "text-gray-500"}`}
-            >
-              All
-            </button>
-          </div>
-        </div>
+    <div className="max-w-6xl px-4 py-8 md:px-8">
+      <header className="flex flex-wrap items-center justify-between gap-4">
+        <h1 className="text-2xl font-semibold text-gray-900">Requisitions</h1>
+        <UploadRequisitions />
+      </header>
+
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+        <nav aria-label="Filter by status" className="-mx-4 flex max-w-[100vw] gap-1 overflow-x-auto px-4 md:mx-0 md:px-0">
+          {VIEWS.map(v => <Link key={v.key} href={href({ view: v.key })} aria-current={v === view ? "true" : undefined} className={chip(v === view)}>{v.label}<span className={v === view ? "text-white/75" : "text-gray-500"}>{count(v)}</span></Link>)}
+        </nav>
+        {buyer && <nav aria-label="Whose requests" className="flex gap-1"><Link href={href({ from: "everyone" })} aria-current={everyone ? "true" : undefined} className={chip(everyone)}>Everyone&apos;s</Link><Link href={href({ from: "me" })} aria-current={!everyone ? "true" : undefined} className={chip(!everyone)}>Mine</Link></nav>}
       </div>
 
-      <div className="bg-white border border-gray-200 rounded-xl overflow-hidden">
-        {loading ? (
-          <p className="text-sm text-gray-400 px-5 py-8 text-center">Loading…</p>
-        ) : requisitions.length === 0 ? (
-          <div className="px-5 py-10 text-center">
-            <FileText className="size-8 text-gray-300 mx-auto mb-2" />
-            <p className="text-sm text-gray-400">No requisitions yet.</p>
-            <Link href="/dashboard/intake" className="text-sm text-brand font-medium hover:underline mt-1 inline-block">
-              Submit your first request
-            </Link>
-          </div>
-        ) : (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-gray-100 text-left text-xs text-gray-500 uppercase tracking-wide">
-                <th className="px-5 py-3 font-medium">Number</th>
-                <th className="px-5 py-3 font-medium">Title</th>
-                <th className="px-5 py-3 font-medium">Requestor</th>
-                <th className="px-5 py-3 font-medium">Amount</th>
-                <th className="px-5 py-3 font-medium">Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {requisitions.map((r) => (
-                <tr key={r.id} className="border-b border-gray-50 last:border-0 hover:bg-gray-50/60">
-                  <td className="px-5 py-3.5">
-                    <Link href={`/dashboard/requisitions/${r.id}`} className="font-medium text-brand hover:underline">
-                      {r.requisitionNumber}
-                    </Link>
-                  </td>
-                  <td className="px-5 py-3.5 text-gray-700">{r.title}</td>
-                  <td className="px-5 py-3.5 text-gray-500">{r.requestor.name}</td>
-                  <td className="px-5 py-3.5 text-gray-700">
-                    {r.currency} {Number(r.totalAmount).toLocaleString()}
-                  </td>
-                  <td className="px-5 py-3.5">
-                    <span className={`inline-block text-xs font-medium px-2 py-0.5 rounded-full border ${STATUS_STYLES[r.status] ?? ""}`}>
-                      {r.status.replace(/_/g, " ").toLowerCase()}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
-      {showReqUpload && (
-        <CsvUploadModal
-          config={{
-            title: "Bulk Upload Requisitions",
-            description: "Import purchase requisitions from CSV. All start as DRAFT status.",
-            endpoint: "/api/upload/requisitions",
-            templateName: "veltriance_requisitions_template",
-            headers: ["title","category","amount","priority","department","justification","supplier","glAccount","quantity","deliveryLocation"],
-            requiredHeaders: ["title","amount"],
-            exampleRows: [
-              ["MacBook Pro 14-inch for Engineering","IT Hardware","142000","HIGH","Engineering","Required for new hire","Lenovo India","6100","1","Ace HQ Bengaluru"],
-              ["Adobe Creative Cloud 10 seats","Software & Licenses","180000","MEDIUM","Marketing","Required for design team","Adobe Systems","6200","1",""],
-              ["Ergonomic Chairs 20 units","Facilities & Infra","72000","LOW","HR","New office setup","","6500","20",""],
-            ],
-          }}
-          onClose={() => setShowReqUpload(false)}
-          onSuccess={() => { setShowReqUpload(false); window.location.reload(); }}
-        />
+      {rows.length === 0 ? (
+        <div className="mt-4 rounded-xl border border-gray-200 bg-white px-6 py-12 text-center text-sm text-gray-600">
+          {view.key === "all" ? <>Nothing here yet. <Link href="/dashboard/intake" className="font-medium text-brand underline underline-offset-2">Make the first request</Link></> : "Nothing in this view."}
+        </div>
+      ) : (
+        <ul className="mt-4 divide-y divide-gray-100 overflow-hidden rounded-xl border border-gray-200 bg-white">
+          {rows.map(r => (
+            <li key={r.id}>
+              <Link href={`/dashboard/requisitions/${r.id}`} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-2 px-5 py-3.5 transition-colors hover:bg-brand-soft md:grid-cols-[minmax(0,1fr)_10rem_9rem]">
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-medium text-gray-900">{r.title}</span>
+                  <span className="block truncate text-xs text-gray-500">{[r.requisitionNumber, everyone ? r.requestor.name : null, r.category].filter(Boolean).join(" · ")}</span>
+                </span>
+                <span className="order-last col-span-2 md:order-none md:col-span-1"><RequisitionStatusPill status={r.status} /></span>
+                <span className="text-right"><span className="block text-sm text-gray-900">{money(Number(r.totalAmount), r.currency)}</span><span className="block text-xs text-gray-500">{ago(r.submittedAt ?? r.createdAt)}</span></span>
+              </Link>
+            </li>
+          ))}
+        </ul>
       )}
+      {count(view) > LIMIT && <p className="mt-3 text-xs text-gray-500">Showing the newest {LIMIT} of {count(view)}. Use search to find an older one.</p>}
     </div>
   );
 }

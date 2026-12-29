@@ -8,8 +8,8 @@ import { decideStep } from "@/lib/requisition-approval";
 
 const actionSchema = z.object({
   decision: z.enum(["APPROVE", "REJECT"]),
-  comment: z.string().optional(),
-});
+  comment: z.string().trim().max(1000).optional(),
+}).refine(d => d.decision === "APPROVE" || (d.comment ?? "").length >= 3, { message: "Please say why you're rejecting it" });
 
 /** The rules live in lib/requisition-approval.ts so the app, the email link and agents share them. */
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -26,7 +26,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   { const blocked = moduleGuard(organization, "INTAKE_TO_PO"); if (blocked) return blocked; }
 
   const parsed = actionSchema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.flatten() }, { status: 422 });
+  if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid request" }, { status: 422 });
 
   const r = await decideStep({
     organizationId: organization.id, requisitionId: id, actor: { id: profile.id, name: profile.name, role: profile.role },

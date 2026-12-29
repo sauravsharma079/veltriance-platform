@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
-import { canActOnStep } from "@/lib/approval-matrix";
+import { activeDelegators } from "@/lib/approval-delegation";
+import { canDecide, canSeeRequisition } from "@/lib/requisition-access";
 import { getCurrentOrganization } from "@/lib/tenant";
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -35,7 +36,8 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     },
   });
 
-  if (!requisition || requisition.organizationId !== organization.id) {
+  const covering = await activeDelegators(profile.id);
+  if (!requisition || requisition.organizationId !== organization.id || !canSeeRequisition(requisition, profile, covering)) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
@@ -56,8 +58,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     })),
   };
 
-  const pendingStep = requisition.approvalSteps.find((s) => s.status === "PENDING");
-  const canAct = pendingStep ? canActOnStep(pendingStep, profile) : false;
+  const canAct = canDecide(requisition.approvalSteps, profile, covering);
 
   return NextResponse.json({ requisition: requisitionWithLineCoas, canAct });
 }

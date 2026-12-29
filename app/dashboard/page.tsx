@@ -3,21 +3,10 @@ import { redirect } from "next/navigation";
 import { ArrowRight, Check } from "lucide-react";
 import { getCurrentUser } from "@/lib/supabase/server";
 import { activeModules } from "@/lib/licensing";
+import { age, ago, moneyShort as money } from "@/lib/format";
 import { getToday, type Handled, type NeedsYou, type Spend, type Stage } from "@/lib/today";
 
 const SHOWN = 8;
-
-const money = (n: number, currency: string) => {
-  try { return new Intl.NumberFormat(currency === "INR" ? "en-IN" : "en-GB", { style: "currency", currency, notation: "compact", maximumFractionDigits: 1 }).format(n); }
-  catch { return `${currency} ${Math.round(n).toLocaleString()}`; }
-};
-function age(d: Date) {
-  const h = Math.floor((new Date().getTime() - d.getTime()) / 3_600_000);
-  if (h < 1) return "just now";
-  if (h < 24) return `${h} hour${h === 1 ? "" : "s"}`;
-  const days = Math.floor(h / 24);
-  return `${days} day${days === 1 ? "" : "s"}`;
-}
 
 export default async function TodayPage() {
   const result = await getCurrentUser();
@@ -88,7 +77,7 @@ function HandledList({ items, count }: { items: Handled[]; count: number }) {
           {items.map(i => (
             <li key={i.id} className="flex gap-2.5 text-sm">
               <Check className="mt-0.5 size-4 shrink-0 text-moss" aria-hidden="true" />
-              <span className="min-w-0 break-words text-gray-700">{i.href ? <Link href={i.href} className="hover:text-brand hover:underline">{i.text}</Link> : i.text}<span className="block text-xs text-gray-500">{age(i.at)}{age(i.at) === "just now" ? "" : " ago"}</span></span>
+              <span className="min-w-0 break-words text-gray-700">{i.href ? <Link href={i.href} className="hover:text-brand hover:underline">{i.text}</Link> : i.text}<span className="block text-xs text-gray-500">{ago(i.at)}</span></span>
             </li>
           ))}
         </ul>

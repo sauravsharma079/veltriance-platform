@@ -30,7 +30,7 @@ export async function decideStep(opts: {
 
   // Steps sharing a sequence number are a parallel group; "current" is the lowest sequence with anything pending.
   const pending = requisition.approvalSteps.filter(s => s.status === "PENDING");
-  if (pending.length === 0) return { status: 400, json: { error: "No pending approval step on this requisition" } };
+  if (pending.length === 0) return { status: 400, json: { error: "This request has already been decided. Reload the page to see the outcome." } };
   const currentSequence = Math.min(...pending.map(s => s.sequence));
   const currentGroup = pending.filter(s => s.sequence === currentSequence);
 

@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { activeDelegators } from "@/lib/approval-delegation";
+import { purchaseOrderScope } from "@/lib/permissions";
 import { getCurrentOrganization } from "@/lib/tenant";
 
 export async function GET(req: NextRequest) {
@@ -20,10 +23,20 @@ export async function GET(req: NextRequest) {
 
   const orgId = organization.id;
 
+  // Same visibility as opening the record itself, so search never names something the person can't see.
+  const buyer = profile.role === "PROCUREMENT" || profile.role === "ADMIN";
+  const me = [profile.id, ...(buyer ? [] : await activeDelegators(profile.id))];
+  const mayOpen: Prisma.RequisitionWhereInput = buyer ? {} : { OR: [
+    { requestorId: profile.id }, { approvalSteps: { some: { approverId: { in: me } } } },
+    ...(profile.role === "APPROVER" ? [{ approvalSteps: { some: { approverId: null, stepType: "MANAGER" as const } } }] : []),
+  ] };
+  const orderScope = (await purchaseOrderScope(user.id, orgId)) ?? { id: "" };
+
   const [requisitions, suppliers, purchaseOrders] = await Promise.all([
     prisma.requisition.findMany({
       where: {
         organizationId: orgId,
+        AND: [mayOpen],
         OR: [
           { title: { contains: q, mode: "insensitive" } },
           { requisitionNumber: { contains: q, mode: "insensitive" } },
@@ -49,6 +62,7 @@ export async function GET(req: NextRequest) {
     prisma.purchaseOrder.findMany({
       where: {
         organizationId: orgId,
+        AND: [orderScope],
         OR: [
           { poNumber: { contains: q, mode: "insensitive" } },
           { supplier: { name: { contains: q, mode: "insensitive" } } },
