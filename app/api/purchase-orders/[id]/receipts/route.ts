@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { createClient } from "@/lib/supabase/server";
 import { getMemberOrganization } from "@/lib/tenant";
+import { orderScopeFor } from "@/lib/permissions";
 import { moduleGuard } from "@/lib/licensing";
 import { postReceipt, mayReceive, RECEIVABLE } from "@/lib/receiving";
 
@@ -25,7 +26,7 @@ export async function GET(_req: NextRequest, c: { params: Promise<{ id: string }
   if ("error" in a) return a.error;
   const { id } = await c.params;
   const po = await prisma.purchaseOrder.findFirst({
-    where: { id, organizationId: a.org.id },
+    where: { id, organizationId: a.org.id, ...orderScopeFor(a.profile) },
     include: { lineItems: { orderBy: { createdAt: "asc" } }, receipts: { orderBy: { receivedAt: "desc" }, include: { receivedBy: { select: { name: true } }, lines: true } } },
   });
   if (!po) return NextResponse.json({ error: "Not found" }, { status: 404 });

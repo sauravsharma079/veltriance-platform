@@ -125,7 +125,7 @@ ${po.organization.name}
   const changeOrderNumber = isChangeOrder ? po.changeOrderNumber + 1 : po.changeOrderNumber;
   await prisma.purchaseOrder.update({
     where: { id: poId },
-    data: { status: "SENT", issuedAt: new Date(), routingMethod: method, changeOrderNumber },
+    data: { status: isChangeOrder && po.status === "PARTIALLY_RECEIVED" ? po.status : "SENT", issuedAt: new Date(), routingMethod: method, changeOrderNumber },
   });
 
   await logAudit({

@@ -1,463 +1,137 @@
-"use client";
-
-import { useEffect, useState, useCallback } from "react";
-import { useParams } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, Send, CheckCircle, Mail, Clipboard, Download, FileCode, History } from "lucide-react";
+import { notFound, redirect } from "next/navigation";
 import { ActivityLog } from "@/components/ActivityLog";
-import { PoReceiving } from "@/components/PoReceiving";
+import { ChangeOrder, ReceiveGoods, SendOrder } from "@/components/OrderActions";
+import { Heading, Panel, Progress } from "@/components/RecordPage";
+import { OrderStatusPill } from "@/components/StatusPill";
+import { ago, day, money } from "@/lib/format";
+import { hasModule } from "@/lib/licensing";
+import { orderHeadline, orderJourney } from "@/lib/order-journey";
+import { INVOICE_WORDS, LIVE_ORDER } from "@/lib/order-status";
+import { orderScopeFor } from "@/lib/permissions";
+import { prisma } from "@/lib/prisma";
+import { mayReceive } from "@/lib/receiving";
+import { getCurrentUser } from "@/lib/supabase/server";
 
-type PO = {
-  id: string;
-  poNumber: string;
-  status: string;
-  routingMethod: string;
-  currency: string;
-  subtotal: string;
-  taxAmount: string;
-  totalAmount: string;
-  paymentTerms: string | null;
-  deliveryAddress: string | null;
-  notes: string | null;
-  supplierEmail: string | null;
-  cxmlEndpoint: string | null;
-  issuedAt: string | null;
-  acknowledgedAt: string | null;
-  expectedDelivery: string | null;
-  changeOrderNumber: number;
-  createdAt: string;
-  supplier: { id: string; name: string; contactEmail: string | null; contactName: string | null } | null;
-  requisition: { requisitionNumber: string; title: string } | null;
-  createdBy: { name: string; email: string };
-  chartOfAccount: { name: string; code: string } | null;
-  lineItems: { id: string; description: string; itemType: string; pricingType: string; unit: string | null; quantity: string; unitPrice: string; lineTotal: string; glAccount: string | null }[];
-};
+const isoDay = (d: Date | null) => d?.toISOString().slice(0, 10) ?? "";
 
-const REVISABLE_STATUSES = ["SENT", "ACKNOWLEDGED", "PARTIALLY_RECEIVED"];
+export default async function OrderPage({ params }: { params: Promise<{ id: string }> }) {
+  const [{ id }, result] = await Promise.all([params, getCurrentUser()]);
+  if (!result?.profile) redirect("/login");
+  const { profile, organization } = result;
+  const buyer = profile.role === "PROCUREMENT" || profile.role === "ADMIN", invoicing = buyer && hasModule(organization, "INVOICING");
 
-const STATUS_STYLES: Record<string, string> = {
-  DRAFT: "bg-gray-100 text-gray-600",
-  SENT: "bg-blue-50 text-blue-700",
-  ACKNOWLEDGED: "bg-indigo-50 text-indigo-700",
-  PARTIALLY_RECEIVED: "bg-amber-50 text-amber-700",
-  RECEIVED: "bg-green-50 text-green-700",
-  CANCELLED: "bg-red-50 text-red-700",
-  CLOSED: "bg-gray-100 text-gray-500",
-};
+  const po = await prisma.purchaseOrder.findFirst({
+    where: { id, organizationId: organization.id, ...orderScopeFor(profile) },
+    include: {
+      supplier: { select: { id: true, name: true, contactName: true, contactEmail: true } }, createdBy: { select: { name: true } }, chartOfAccount: { select: { name: true, code: true } },
+      requisition: { select: { id: true, requisitionNumber: true, title: true, requestor: { select: { name: true } } } },
+      lineItems: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
+      receipts: { orderBy: { receivedAt: "desc" }, include: { receivedBy: { select: { name: true } }, lines: true } },
+      invoices: { orderBy: { createdAt: "desc" }, select: { id: true, invoiceNumber: true, status: true, totalAmount: true, currency: true, createdAt: true } },
+    },
+  });
+  if (!po) notFound();
 
-export default function PODetailPage() {
-  const { id } = useParams<{ id: string }>();
-  const [po, setPo] = useState<PO | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [sending, setSending] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [sendError, setSendError] = useState<string | null>(null);
-  const [sendSuccess, setSendSuccess] = useState<string | null>(null);
-  const [overrideEmail, setOverrideEmail] = useState("");
-  const [editNotes, setEditNotes] = useState("");
-  const [editPaymentTerms, setEditPaymentTerms] = useState("");
-  const [editDelivery, setEditDelivery] = useState("");
-  const [editSupplierId, setEditSupplierId] = useState("");
-  const [cxmlEndpointInput, setCxmlEndpointInput] = useState("");
-  const [reviseMode, setReviseMode] = useState(false);
-  const [reviseLines, setReviseLines] = useState<{ id: string; quantity: string; unitPrice: string }[]>([]);
-  const [revisePaymentTerms, setRevisePaymentTerms] = useState("");
-  const [reviseDelivery, setReviseDelivery] = useState("");
-  const [reviseNotes, setReviseNotes] = useState("");
-  const [revising, setRevising] = useState(false);
-  const [reviseError, setReviseError] = useState<string | null>(null);
-  const [reviseSuccess, setReviseSuccess] = useState<string | null>(null);
-
-  const load = useCallback(() => {
-    fetch(`/api/purchase-orders/${id}`)
-      .then(r => r.json())
-      .then(d => {
-        setPo(d.purchaseOrder);
-        setEditNotes(d.purchaseOrder?.notes ?? "");
-        setEditPaymentTerms(d.purchaseOrder?.paymentTerms ?? "");
-        setEditDelivery(d.purchaseOrder?.deliveryAddress ?? "");
-        setEditSupplierId(d.purchaseOrder?.supplierId ?? "");
-        setOverrideEmail(d.purchaseOrder?.supplierEmail ?? d.purchaseOrder?.supplier?.contactEmail ?? "");
-        setCxmlEndpointInput(d.purchaseOrder?.cxmlEndpoint ?? "");
-        setLoading(false);
-      });
-  }, [id]);
-
-  useEffect(() => { load(); }, [load]);
-
-  async function handleSave() {
-    setSaving(true);
-    setSendError(null);
-    const res = await fetch(`/api/purchase-orders/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        supplierId: editSupplierId || undefined,
-        supplierEmail: overrideEmail || undefined,
-        notes: editNotes || undefined,
-        paymentTerms: editPaymentTerms || undefined,
-        deliveryAddress: editDelivery || undefined,
-      }),
-    });
-    if (!res.ok) setSendError((await res.json().catch(() => null))?.error ?? "Could not save changes");
-    setSaving(false);
-    load();
-  }
-
-  async function handleSend(method: "EMAIL" | "CXML" | "MANUAL") {
-    setSending(true);
-    setSendError(null);
-    setSendSuccess(null);
-    const body: Record<string, string> = { method };
-    if (method === "EMAIL" && overrideEmail) body.supplierEmail = overrideEmail;
-    if (method === "CXML" && cxmlEndpointInput) {
-      // cXML endpoint lives on the PO row itself — save it before sending.
-      const saved = await fetch(`/api/purchase-orders/${id}`, {
-        method: "PATCH", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ cxmlEndpoint: cxmlEndpointInput }),
-      });
-      if (!saved.ok) {
-        setSendError((await saved.json().catch(() => null))?.error ?? "Could not save the cXML endpoint");
-        setSending(false);
-        return;
-      }
-    }
-    const res = await fetch(`/api/purchase-orders/${id}/send`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    const data = await res.json();
-    setSending(false);
-    if (!res.ok) { setSendError(data.error ?? "Failed to send"); return; }
-    setSendSuccess(data.detail);
-    load();
-  }
-
-  function startRevise() {
-    if (!po) return;
-    setReviseLines(po.lineItems.map(li => ({ id: li.id, quantity: li.quantity, unitPrice: li.unitPrice })));
-    setRevisePaymentTerms(po.paymentTerms ?? "");
-    setReviseDelivery(po.deliveryAddress ?? "");
-    setReviseNotes(po.notes ?? "");
-    setReviseError(null);
-    setReviseSuccess(null);
-    setReviseMode(true);
-  }
-
-  async function sendChangeOrder() {
-    setRevising(true);
-    setReviseError(null);
-    setReviseSuccess(null);
-    const res = await fetch(`/api/purchase-orders/${id}/revise`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        paymentTerms: revisePaymentTerms || undefined,
-        deliveryAddress: reviseDelivery || undefined,
-        notes: reviseNotes || undefined,
-        lineItems: reviseLines.map(li => ({ id: li.id, quantity: Number(li.quantity), unitPrice: Number(li.unitPrice) })),
-      }),
-    });
-    const data = await res.json();
-    setRevising(false);
-    if (!res.ok) { setReviseError(data.error ?? "Failed to send change order"); return; }
-    setReviseSuccess(`Change order #${data.changeOrderNumber} sent — ${data.detail}`);
-    setReviseMode(false);
-    load();
-  }
-
-  if (loading) return <div className="p-8 text-sm text-gray-400">Loading…</div>;
-  if (!po) return <div className="p-8 text-sm text-gray-400">Purchase order not found.</div>;
-
-  const isDraft = po.status === "DRAFT";
-  const canRevise = REVISABLE_STATUSES.includes(po.status);
-  const defaultEmail = po.supplierEmail ?? po.supplier?.contactEmail ?? "";
+  const draft = po.status === "DRAFT", live = LIVE_ORDER.includes(po.status);
+  const [canReceive, suppliers] = await Promise.all([
+    live ? mayReceive(profile, po) : false,
+    draft && buyer ? prisma.supplier.findMany({ where: { organizationId: organization.id, OR: [{ status: { in: ["ACTIVE", "PENDING_APPROVAL"] } }, { id: po.supplierId ?? "" }] }, orderBy: { name: "asc" }, select: { id: true, name: true, status: true, contactEmail: true, paymentTerms: true, cxmlEndpoint: true } }) : [],
+  ]);
+  const lines = po.lineItems.map(l => ({ ...l, ordered: Number(l.quantity), received: Number(l.receivedQty), remaining: Math.max(0, Math.round((Number(l.quantity) - Number(l.receivedQty)) * 100) / 100) }));
+  const started = lines.some(l => l.received > 0);
+  const total = Number(po.totalAmount), tax = Number(po.taxAmount), subtotal = Number(po.subtotal);
+  const j = { ...po, receipts: po.receipts.map(r => ({ ...r, rejected: r.lines.reduce((s, l) => s + Number(l.quantityRejected), 0) })) };
+  const problems = po.receipts.flatMap(r => r.lines.filter(l => Number(l.quantityRejected) > 0).map(l => ({ id: l.id, text: `${Number(l.quantityRejected)} × ${lines.find(x => x.id === l.poLineId)?.description ?? "item"} rejected: ${l.rejectionReason ?? "no reason given"}`, when: r.receivedAt })));
+  const details = ([
+    ["Supplier contact", [po.supplier?.contactName, po.supplierEmail ?? po.supplier?.contactEmail].filter(Boolean).join(", ")], ["Payment terms", po.paymentTerms], ["Due", po.expectedDelivery && day(po.expectedDelivery)],
+    ["Deliver to", po.deliveryAddress], ["Account", po.chartOfAccount && `${po.chartOfAccount.name} (${po.chartOfAccount.code})`], ["Sent by", po.issuedAt && { EMAIL: "Email", CXML: "cXML", MANUAL: "Outside the platform" }[po.routingMethod]],
+  ] as [string, string | null | undefined][]).filter(([, v]) => v);
+  const actionFirst = (draft && buyer) || canReceive;
 
   return (
-    <div className="p-8 max-w-3xl">
-      <Link href="/dashboard/purchase-orders" className="inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-700 mb-5">
-        <ArrowLeft className="size-3.5" /> Back to purchase orders
-      </Link>
+    <div className="max-w-6xl px-4 py-8 md:px-8">
+      <header className="flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
+        <div className="min-w-0 max-w-2xl">
+          <OrderStatusPill status={po.status} />
+          <h1 className="mt-2 text-2xl font-semibold text-gray-900">{po.poNumber}</h1>
+          <p className="mt-1 text-sm text-gray-600">{orderHeadline(j)}</p>
+        </div>
+        <div className="sm:text-right">
+          <p className="text-2xl font-semibold text-gray-900">{money(total, po.currency)}</p>
+          {po.requisition && <p className="mt-1 text-sm text-gray-500">For {po.requisition.requestor.name}, <Link href={`/dashboard/requisitions/${po.requisition.id}`} className="text-brand underline-offset-2 hover:underline">{po.requisition.requisitionNumber}</Link></p>}
+        </div>
+      </header>
 
-      <div className="flex items-start justify-between mb-1">
-        <h1 className="text-xl font-semibold text-gray-900">{po.poNumber}</h1>
-        <div className="flex items-center gap-2">
-          <a href={`/api/purchase-orders/${id}/download`} target="_blank" rel="noopener noreferrer"
-            className="flex items-center gap-1.5 bg-white border border-gray-200 text-gray-700 text-sm font-medium px-3.5 py-1.5 rounded-lg hover:bg-gray-50 transition-colors">
-            <Download className="size-3.5" /> Download PDF
-          </a>
-          {canRevise && !reviseMode && (
-            <button onClick={startRevise}
-              className="flex items-center gap-1.5 bg-white border border-moss/40 text-moss text-sm font-medium px-3.5 py-1.5 rounded-lg hover:bg-moss/5 transition-colors">
-              <History className="size-3.5" /> Revise / Change Order
-            </button>
+      <div className="mt-8 grid gap-10 lg:grid-cols-[minmax(0,1fr)_19rem]">
+        <div className="min-w-0 space-y-10">
+          {draft && buyer && (
+            <Panel title="Send this order">
+              <SendOrder suppliers={suppliers.map(s => ({ id: s.id, name: s.name, email: s.contactEmail, terms: s.paymentTerms, endpoint: s.cxmlEndpoint, ready: s.status === "ACTIVE" }))}
+                po={{ id: po.id, supplierId: po.supplierId, supplierEmail: po.supplierEmail, paymentTerms: po.paymentTerms, deliveryAddress: po.deliveryAddress, notes: po.notes, expectedDelivery: isoDay(po.expectedDelivery), cxmlEndpoint: po.cxmlEndpoint, routingMethod: po.routingMethod }} />
+            </Panel>
           )}
-          <span className={`text-xs font-medium px-2.5 py-1 rounded-full ${STATUS_STYLES[po.status] ?? ""}`}>
-            {po.status.replace(/_/g, " ").toLowerCase()}
-          </span>
-        </div>
-      </div>
-      <p className="text-sm text-gray-500 mb-6">
-        Created by {po.createdBy.name}
-        {po.requisition && <> · from requisition <Link href={`/dashboard/requisitions`} className="text-brand hover:underline">{po.requisition.requisitionNumber}</Link></>}
-        {po.changeOrderNumber > 0 && <> · <span className="text-moss font-medium">change order #{po.changeOrderNumber}</span></>}
-      </p>
+          {canReceive && <Panel title={started ? "Has the rest arrived?" : "Has it arrived?"}><ReceiveGoods poId={po.id} started={started} lines={lines.filter(l => l.remaining > 0).map(l => ({ id: l.id, description: l.description, unit: l.unit, remaining: l.remaining }))} /></Panel>}
 
-      {/* Info cards — all pre-filled from requisition */}
-      <div className="grid sm:grid-cols-2 gap-4 mb-6">
-        <InfoCard label="Supplier" value={po.supplier?.name ?? "—"} />
-        <InfoCard label="Total amount" value={`${po.currency} ${Number(po.totalAmount).toLocaleString()}`} />
-        <InfoCard label="Payment terms" value={po.paymentTerms ?? "—"} />
-        <InfoCard label="Delivery address" value={po.deliveryAddress ?? "—"} />
-        {po.issuedAt && <InfoCard label="Issued" value={new Date(po.issuedAt).toLocaleDateString()} />}
-        {po.expectedDelivery && <InfoCard label="Expected delivery" value={new Date(po.expectedDelivery).toLocaleDateString()} />}
-      </div>
+          <section>
+            <Heading>{lines.length === 1 ? "1 item" : `${lines.length} items`}</Heading>
+            <ul className="mt-3 divide-y divide-gray-200 border-y border-gray-200">
+              {lines.map(l => (
+                <li key={l.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-6 py-3.5">
+                  <div className="min-w-0">
+                    <p className="break-words text-sm font-medium text-gray-900">{l.description}</p>
+                    {!draft && po.status !== "CANCELLED" && <p className={`mt-0.5 text-sm ${l.received > 0 && l.remaining > 0 ? "text-amber-800" : "text-gray-500"}`}>{l.remaining === 0 ? "All delivered" : l.received > 0 ? `${l.received} of ${l.ordered} delivered` : "Not delivered yet"}</p>}
+                    {l.glAccount && <p className="mt-0.5 break-words font-mono text-xs text-gray-500">{l.glAccount}</p>}
+                  </div>
+                  <div className="text-right">
+                    <p className="text-sm font-medium text-gray-900">{money(Number(l.lineTotal), po.currency)}</p>
+                    <p className="mt-0.5 text-sm text-gray-500">{l.pricingType === "AMOUNT" ? "Fixed amount" : `${l.ordered}${l.unit ? ` ${l.unit}` : ""} × ${money(Number(l.unitPrice), po.currency)}`}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <dl className="ml-auto mt-3 grid w-fit grid-cols-[auto_auto] gap-x-8 gap-y-1 text-right text-sm">
+              {tax > 0 && <><dt className="text-gray-500">Before tax</dt><dd className="text-gray-700">{money(subtotal, po.currency)}</dd><dt className="text-gray-500">Tax</dt><dd className="text-gray-700">{money(tax, po.currency)}</dd></>}
+              <dt className="font-semibold text-gray-900">Total</dt><dd className="font-semibold text-gray-900">{money(total, po.currency)}</dd>
+            </dl>
+          </section>
 
-      {/* For DRAFT POs: only allow editing routing details, not re-entering what came from the requisition */}
-      {isDraft && (
-        <div className="mb-6 bg-amber-50 border border-amber-200 rounded-xl p-5 space-y-3">
-          <div>
-            <p className="text-sm font-semibold text-gray-900 mb-0.5">Review before sending</p>
-            <p className="text-xs text-gray-500">All details have been copied from the approved requisition. Adjust only if needed, then route to the supplier below.</p>
-          </div>
-          <div className="grid sm:grid-cols-2 gap-3 pt-1">
-            <div>
-              <label className="block text-xs font-medium text-gray-600 mb-1">Override supplier email</label>
-              <input value={overrideEmail} onChange={e => setOverrideEmail(e.target.value)}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-brand bg-white"
-                placeholder={po.supplier?.contactEmail ?? "supplier@company.com"} />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-gray-600 mb-1">Override payment terms</label>
-              <input value={editPaymentTerms} onChange={e => setEditPaymentTerms(e.target.value)}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-brand bg-white"
-                placeholder={po.paymentTerms ?? "Net 30"} />
-            </div>
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">Additional notes to supplier</label>
-            <textarea rows={2} value={editNotes} onChange={e => setEditNotes(e.target.value)}
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-brand resize-none bg-white"
-              placeholder={po.notes ?? "Any special instructions for this order…"} />
-          </div>
-          {(overrideEmail !== (po.supplierEmail ?? "") || editPaymentTerms !== (po.paymentTerms ?? "") || editNotes !== (po.notes ?? "")) && (
-            <button onClick={handleSave} disabled={saving}
-              className="bg-brand text-white text-sm font-medium px-4 py-2 rounded-lg hover:bg-brand-hover transition-colors disabled:opacity-50">
-              {saving ? "Saving…" : "Save changes"}
-            </button>
+          {problems.length > 0 && <section><Heading>Delivery problems</Heading><ul className="mt-2 space-y-1.5">{problems.map(p => <li key={p.id} className="break-words text-sm text-gray-700">{p.text} <span className="text-gray-500">({ago(p.when)})</span></li>)}</ul></section>}
+
+          {invoicing && po.invoices.length > 0 && (
+            <section>
+              <Heading>Invoices</Heading>
+              <ul className="mt-3 divide-y divide-gray-200 border-y border-gray-200">
+                {po.invoices.map(i => (
+                  <li key={i.id}><Link href={`/dashboard/invoices/${i.id}`} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-6 py-3 text-sm hover:text-brand">
+                    <span className="min-w-0"><span className="block truncate font-medium text-gray-900">{i.invoiceNumber}</span><span className={i.status === "EXCEPTION" ? "text-red-700" : "text-gray-500"}>{INVOICE_WORDS[i.status] ?? i.status}</span></span>
+                    <span className="text-gray-900">{money(Number(i.totalAmount), i.currency)}</span>
+                  </Link></li>
+                ))}
+              </ul>
+            </section>
           )}
-        </div>
-      )}
 
-      {/* Line items */}
-      <div className="mb-6">
-        <p className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">Line items</p>
-        <div className="bg-white border border-gray-200 rounded-xl overflow-hidden">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-gray-100 text-left text-xs text-gray-500">
-                <th className="px-4 py-2.5 font-medium">Description</th>
-                <th className="px-4 py-2.5 font-medium">Type</th>
-                <th className="px-4 py-2.5 font-medium">Chart of accounts</th>
-                <th className="px-4 py-2.5 font-medium">Billing</th>
-                <th className="px-4 py-2.5 font-medium text-right">Qty / Unit</th>
-                <th className="px-4 py-2.5 font-medium text-right">Unit price</th>
-                <th className="px-4 py-2.5 font-medium text-right">Total</th>
-              </tr>
-            </thead>
-            <tbody>
-              {po.lineItems.map(li => {
-                const rl = reviseLines.find(r => r.id === li.id);
-                return (
-                  <tr key={li.id} className="border-b border-gray-50 last:border-0">
-                    <td className="px-4 py-2.5 text-gray-700">{li.description}</td>
-                    <td className="px-4 py-2.5 text-xs">
-                      <span className={`font-semibold px-1.5 py-0.5 rounded-full ${li.itemType === "SERVICES" ? "bg-purple-50 text-purple-700" : "bg-blue-50 text-blue-700"}`}>
-                        {li.itemType === "SERVICES" ? "Service" : "Goods"}
-                      </span>
-                    </td>
-                    <td className="px-4 py-2.5 text-gray-500 text-xs">{po.chartOfAccount ? `${po.chartOfAccount.name} (${po.chartOfAccount.code})` : "—"}</td>
-                    <td className="px-4 py-2.5 text-gray-400 text-xs">{li.glAccount ?? "—"}</td>
-                    {reviseMode && rl ? (
-                      <>
-                        <td className="px-4 py-2 text-right">
-                          <input type="number" min="0.01" step="0.01" value={rl.quantity}
-                            onChange={e => setReviseLines(rows => rows.map(r => r.id === li.id ? { ...r, quantity: e.target.value } : r))}
-                            className="w-20 border border-gray-300 rounded-lg px-2 py-1 text-sm text-right outline-none focus:border-brand" />
-                        </td>
-                        <td className="px-4 py-2 text-right">
-                          <input type="number" min="0" step="0.01" value={rl.unitPrice}
-                            onChange={e => setReviseLines(rows => rows.map(r => r.id === li.id ? { ...r, unitPrice: e.target.value } : r))}
-                            className="w-24 border border-gray-300 rounded-lg px-2 py-1 text-sm text-right outline-none focus:border-brand" />
-                        </td>
-                        <td className="px-4 py-2.5 text-gray-700 text-right font-medium">
-                          {(Number(rl.quantity || 0) * Number(rl.unitPrice || 0)).toLocaleString()}
-                        </td>
-                      </>
-                    ) : (
-                      <>
-                        <td className="px-4 py-2.5 text-gray-500 text-right">
-                          {li.pricingType === "AMOUNT" ? "Fixed amount" : `${li.quantity}${li.unit ? ` ${li.unit}` : ""}`}
-                        </td>
-                        <td className="px-4 py-2.5 text-gray-500 text-right">{li.pricingType === "AMOUNT" ? "—" : Number(li.unitPrice).toLocaleString()}</td>
-                        <td className="px-4 py-2.5 text-gray-700 text-right font-medium">{Number(li.lineTotal).toLocaleString()}</td>
-                      </>
-                    )}
-                  </tr>
-                );
-              })}
-            </tbody>
-            <tfoot>
-              <tr className="border-t border-gray-100">
-                <td colSpan={5} className="px-4 py-2.5 text-right text-sm font-semibold text-gray-800">Total</td>
-                <td className="px-4 py-2.5 text-right text-sm font-semibold text-gray-800">
-                  {po.currency} {Number(po.totalAmount).toLocaleString()}
-                </td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-      </div>
-
-      {/* Send routing panel — only shown for DRAFT POs */}
-      {isDraft && (
-        <div className="bg-white border border-moss/30 rounded-xl p-5">
-          <p className="text-sm font-medium text-gray-800 mb-4">Route this PO to supplier</p>
-
-          <div className="grid sm:grid-cols-3 gap-3">
-            {/* Email */}
-            <div className="border border-gray-200 rounded-xl p-4">
-              <div className="flex items-center gap-2 mb-3">
-                <Mail className="size-4 text-brand" />
-                <span className="text-sm font-medium text-gray-800">Send by email</span>
-              </div>
-              <input
-                value={overrideEmail || defaultEmail}
-                onChange={e => setOverrideEmail(e.target.value)}
-                placeholder={defaultEmail || "supplier@example.com"}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-brand mb-3"
-              />
-              <button
-                onClick={() => handleSend("EMAIL")}
-                disabled={sending}
-                className="w-full flex items-center justify-center gap-1.5 bg-brand text-white text-sm font-medium py-2 rounded-lg hover:bg-brand-hover transition-colors disabled:opacity-50"
-              >
-                <Send className="size-3.5" /> Send email
-              </button>
-            </div>
-
-            {/* cXML */}
-            <div className="border border-gray-200 rounded-xl p-4">
-              <div className="flex items-center gap-2 mb-3">
-                <FileCode className="size-4 text-brand" />
-                <span className="text-sm font-medium text-gray-800">Send via cXML</span>
-              </div>
-              <input
-                value={cxmlEndpointInput}
-                onChange={e => setCxmlEndpointInput(e.target.value)}
-                placeholder="https://supplier.example.com/cxml"
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-brand mb-3"
-              />
-              <button
-                onClick={() => handleSend("CXML")}
-                disabled={sending || !cxmlEndpointInput}
-                className="w-full flex items-center justify-center gap-1.5 bg-brand text-white text-sm font-medium py-2 rounded-lg hover:bg-brand-hover transition-colors disabled:opacity-50"
-              >
-                <Send className="size-3.5" /> Send cXML
-              </button>
-            </div>
-
-            {/* Manual */}
-            <div className="border border-gray-200 rounded-xl p-4">
-              <div className="flex items-center gap-2 mb-3">
-                <Clipboard className="size-4 text-gray-500" />
-                <span className="text-sm font-medium text-gray-800">Mark as sent manually</span>
-              </div>
-              <p className="text-xs text-gray-500 mb-3">
-                Use this if you sent the PO as a PDF outside the system — this updates the status so it can be tracked.
-              </p>
-              <button
-                onClick={() => handleSend("MANUAL")}
-                disabled={sending}
-                className="w-full flex items-center justify-center gap-1.5 bg-white border border-gray-300 text-gray-700 text-sm font-medium py-2 rounded-lg hover:bg-gray-50 transition-colors disabled:opacity-50"
-              >
-                <Clipboard className="size-3.5" /> Mark as sent
-              </button>
-            </div>
-          </div>
-
-          {sendError && <p className="text-xs text-red-600 mt-3">{sendError}</p>}
-          {sendSuccess && (
-            <div className="flex items-center gap-2 text-green-700 bg-green-50 border border-green-200 rounded-lg px-4 py-2.5 mt-3 text-sm">
-              <CheckCircle className="size-4" /> {sendSuccess}
-            </div>
+          {(!draft || !buyer) && details.length > 0 && (
+            <section>
+              <Heading>Details</Heading>
+              <dl className="mt-3 grid gap-x-8 gap-y-4 sm:grid-cols-2">{details.map(([k, v]) => <div key={k} className="min-w-0"><dt className="text-sm text-gray-500">{k}</dt><dd className="mt-0.5 break-words text-sm text-gray-900">{v}</dd></div>)}</dl>
+              {po.notes && <div className="mt-4"><p className="text-sm text-gray-500">Note to the supplier</p><p className="mt-0.5 max-w-[68ch] whitespace-pre-line break-words text-sm text-gray-900">{po.notes}</p></div>}
+            </section>
           )}
-        </div>
-      )}
 
-      {reviseMode && (
-        <div className="mb-6 bg-moss/5 border border-moss/30 rounded-xl p-5 space-y-3">
-          <div>
-            <p className="text-sm font-semibold text-gray-900 mb-0.5">Revise this PO — Change Order #{po.changeOrderNumber + 1}</p>
-            <p className="text-xs text-gray-500">Adjust quantities/prices above and any of the fields below, then send — the supplier gets the updated PO re-transmitted via {po.routingMethod}.</p>
-          </div>
-          <div className="grid sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-medium text-gray-600 mb-1">Payment terms</label>
-              <input value={revisePaymentTerms} onChange={e => setRevisePaymentTerms(e.target.value)}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-brand bg-white" />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-gray-600 mb-1">Delivery address</label>
-              <input value={reviseDelivery} onChange={e => setReviseDelivery(e.target.value)}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-brand bg-white" />
-            </div>
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">Notes to supplier</label>
-            <textarea rows={2} value={reviseNotes} onChange={e => setReviseNotes(e.target.value)}
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-brand resize-none bg-white" />
-          </div>
-          {reviseError && <p className="text-xs text-red-600">{reviseError}</p>}
-          <div className="flex gap-3">
-            <button onClick={sendChangeOrder} disabled={revising}
-              className="flex items-center gap-1.5 bg-brand text-white text-sm font-medium px-4 py-2 rounded-lg hover:bg-brand-hover transition-colors disabled:opacity-50">
-              <Send className="size-3.5" /> {revising ? "Sending…" : "Send change order"}
-            </button>
-            <button onClick={() => setReviseMode(false)} disabled={revising}
-              className="text-sm text-gray-500 px-4 py-2 rounded-lg hover:bg-gray-50 transition-colors">
-              Cancel
-            </button>
+          <div className="flex flex-wrap items-start gap-2.5">
+            <a href={`/api/purchase-orders/${po.id}/download`} target="_blank" rel="noopener noreferrer" className="inline-flex h-10 items-center rounded-lg border border-gray-300 bg-white px-4 text-sm font-medium text-gray-700 transition-colors hover:border-gray-400">Open printable copy</a>
+            {live && buyer && <ChangeOrder po={{ id: po.id, currency: po.currency, subtotal, supplier: po.supplier?.name ?? "The supplier", paymentTerms: po.paymentTerms ?? "", deliveryAddress: po.deliveryAddress ?? "", notes: po.notes ?? "", expectedDelivery: isoDay(po.expectedDelivery) }}
+              lines={lines.map(l => ({ id: l.id, description: l.description, unit: l.unit, quantity: l.ordered, unitPrice: Number(l.unitPrice), received: l.received, fixed: l.pricingType === "AMOUNT" }))} />}
           </div>
         </div>
-      )}
 
-      {reviseSuccess && (
-        <div className="flex items-center gap-2 text-green-700 bg-green-50 border border-green-200 rounded-lg px-4 py-3 text-sm mb-6">
-          <CheckCircle className="size-4" /> {reviseSuccess}
-        </div>
-      )}
-
-      {!isDraft && po.issuedAt && (
-        <div className="flex items-center gap-2 text-green-700 bg-green-50 border border-green-200 rounded-lg px-4 py-3 text-sm mb-6">
-          <CheckCircle className="size-4" />
-          PO {po.changeOrderNumber > 0 ? `re-sent (change order #${po.changeOrderNumber})` : "sent"} via {po.routingMethod.toLowerCase()} on {new Date(po.issuedAt).toLocaleDateString()}
-        </div>
-      )}
-
-      <PoReceiving poId={id} onReceived={load} />
-
-      <ActivityLog entity="PURCHASE_ORDER" entityId={id} title="Activity" />
-    </div>
-  );
-}
-
-function InfoCard({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="bg-white border border-gray-200 rounded-lg px-4 py-3">
-      <p className="text-xs text-gray-400 mb-0.5">{label}</p>
-      <p className="text-sm font-medium text-gray-800">{value}</p>
+        <aside className={`space-y-10 lg:order-none ${actionFirst ? "" : "order-first"}`}>
+          <section><Heading>Progress</Heading><Progress items={orderJourney(j, invoicing)} /></section>
+          {buyer && <div className="hidden lg:block"><ActivityLog entity="PURCHASE_ORDER" entityId={po.id} title="Activity" /></div>}
+        </aside>
+      </div>
     </div>
   );
 }

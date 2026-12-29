@@ -38,6 +38,10 @@ export async function canEditSupplier(
 export async function purchaseOrderScope(authId: string, organizationId: string): Promise<Prisma.PurchaseOrderWhereInput | null> {
   const profile = await prisma.user.findFirst({ where: { authId, organizationId }, select: { id: true, role: true } });
   if (!profile) return null;
+  return orderScopeFor(profile);
+}
+
+export function orderScopeFor(profile: { id: string; role: string }): Prisma.PurchaseOrderWhereInput {
   if (profile.role !== "REQUESTOR") return {};
   return { OR: [{ createdById: profile.id }, { requisition: { requestorId: profile.id } }] };
 }

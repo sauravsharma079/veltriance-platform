@@ -1,0 +1,141 @@
+"use client";
+
+import { useState, type ReactNode } from "react";
+import { useAction } from "@/components/useAction";
+import { money } from "@/lib/format";
+
+const field = "mt-1.5 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-brand focus:ring-1 focus:ring-brand";
+const primary = "h-10 rounded-lg bg-brand px-5 text-sm font-semibold text-white transition-colors hover:bg-brand-hover disabled:opacity-50";
+const secondary = "h-10 rounded-lg border border-gray-300 bg-white px-4 text-sm font-medium text-gray-700 transition-colors hover:border-gray-400 disabled:opacity-50";
+const Field = ({ label, children, wide }: { label: string; children: ReactNode; wide?: boolean }) => <label className={`block min-w-0 text-sm text-gray-600 ${wide ? "sm:col-span-2" : ""}`}>{label}{children}</label>;
+const Err = ({ children }: { children: ReactNode }) => (children ? <p role="alert" className="mt-3 text-sm text-red-700">{children}</p> : null);
+
+export type SupplierOption = { id: string; name: string; email: string | null; terms: string | null; endpoint: string | null; ready: boolean };
+type Draft = { id: string; supplierId: string | null; supplierEmail: string | null; paymentTerms: string | null; deliveryAddress: string | null; notes: string | null; expectedDelivery: string | null; cxmlEndpoint: string | null; routingMethod: string };
+
+/** Everything needed to get a draft out of the door. What's typed is always saved before it's sent. */
+export function SendOrder({ po, suppliers }: { po: Draft; suppliers: SupplierOption[] }) {
+  const { run, error, busy, sending } = useAction();
+  const [supplierId, setSupplierId] = useState(po.supplierId ?? "");
+  const [f, setF] = useState({ email: po.supplierEmail ?? suppliers.find(s => s.id === po.supplierId)?.email ?? "", terms: po.paymentTerms ?? "", address: po.deliveryAddress ?? "", date: po.expectedDelivery ?? "", notes: po.notes ?? "", endpoint: po.cxmlEndpoint ?? "" });
+  const [method, setMethod] = useState(po.routingMethod);
+  const [saved, setSaved] = useState(false);
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => { setSaved(false); setF({ ...f, [k]: e.target.value }); };
+  const chosen = suppliers.find(s => s.id === supplierId);
+
+  function choose(id: string) {
+    const s = suppliers.find(x => x.id === id); setSaved(false); setSupplierId(id);
+    if (s) setF({ ...f, email: s.email ?? "", terms: s.terms ?? f.terms, endpoint: s.endpoint ?? "" });
+  }
+  const save = { url: `/api/purchase-orders/${po.id}`, method: "PATCH", body: { ...(supplierId && { supplierId }), supplierEmail: f.email.trim() || null, paymentTerms: f.terms.trim() || null, deliveryAddress: f.address.trim() || null, notes: f.notes.trim() || null, expectedDelivery: f.date || null, cxmlEndpoint: f.endpoint.trim() || null } };
+  const missing = !supplierId ? "Choose a supplier to send this order." : method === "EMAIL" && !f.email.trim() ? "Add the supplier's email address to send it." : method === "CXML" && !f.endpoint.trim() ? "Add the supplier's cXML address to send it." : chosen && !chosen.ready ? `${chosen.name} hasn't finished onboarding, so the order can be saved but not sent yet.` : null;
+
+  return (
+    <div className="mt-4">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Supplier"><select value={supplierId} onChange={e => choose(e.target.value)} className={field}><option value="" disabled>Choose a supplier</option>{suppliers.map(s => <option key={s.id} value={s.id}>{s.name}{s.ready ? "" : " (onboarding)"}</option>)}</select></Field>
+        <Field label="How to send it"><select value={method} onChange={e => setMethod(e.target.value)} className={field}><option value="EMAIL">Email</option><option value="CXML">cXML, straight to their system</option><option value="MANUAL">I&apos;ve already sent it myself</option></select></Field>
+        {method === "EMAIL" && <Field label="Supplier's email" wide><input type="email" value={f.email} onChange={set("email")} className={field} /></Field>}
+        {method === "CXML" && <Field label="Supplier's cXML address" wide><input type="url" value={f.endpoint} onChange={set("endpoint")} placeholder="https://" className={field} /></Field>}
+        <Field label="Payment terms"><input value={f.terms} onChange={set("terms")} className={field} /></Field>
+        <Field label="Needed by"><input type="date" value={f.date} onChange={set("date")} className={field} /></Field>
+        <Field label="Deliver to" wide><input value={f.address} onChange={set("address")} className={field} /></Field>
+        <Field label="Note to the supplier" wide><textarea rows={2} value={f.notes} onChange={set("notes")} className={field} /></Field>
+      </div>
+      <Err>{error}</Err>
+      {missing && <p className="mt-4 text-sm text-gray-600">{missing}</p>}
+      <div className="mt-4 flex flex-wrap items-center gap-2.5">
+        <button disabled={busy || !!missing} onClick={() => run("send", save, { url: `/api/purchase-orders/${po.id}/send`, body: { method, ...(method === "EMAIL" && { supplierEmail: f.email.trim() }) } })} className={primary}>{sending === "send" ? "Sending…" : method === "MANUAL" ? "Mark as sent" : chosen ? `Send to ${chosen.name}` : "Send order"}</button>
+        <button disabled={busy} onClick={async () => setSaved(!!(await run("save", save)))} className={secondary}>{sending === "save" ? "Saving…" : "Save for later"}</button>
+        {saved && !error && <span role="status" className="text-sm text-moss">Saved</span>}
+      </div>
+    </div>
+  );
+}
+
+type RLine = { id: string; description: string; unit: string | null; remaining: number };
+
+/** Records a delivery. The usual case, everything arrived, is one click. */
+export function ReceiveGoods({ poId, lines, started }: { poId: string; lines: RLine[]; started: boolean }) {
+  const { run, error, busy, sending } = useAction();
+  const [detail, setDetail] = useState(false);
+  const [v, setV] = useState<Record<string, { ok: string; bad: string; why: string }>>({});
+  const [note, setNote] = useState("");
+  const at = (id: string) => v[id] ?? { ok: "", bad: "", why: "" };
+  const set = (id: string, k: "ok" | "bad" | "why", x: string) => setV({ ...v, [id]: { ...at(id), [k]: x } });
+  const url = `/api/purchase-orders/${poId}/receipts`;
+  const done = () => { setV({}); setNote(""); setDetail(false); };
+  const some = lines.some(l => Number(at(l.id).ok) > 0 || Number(at(l.id).bad) > 0);
+
+  return (
+    <div className="mt-1">
+      <p className="text-sm text-gray-600">Only what you accept can be invoiced, so nothing missing or damaged gets paid for.</p>
+      {detail && (
+        <ul className="mt-4 space-y-5">
+          {lines.map(l => (
+            <li key={l.id}>
+              <p className="text-sm font-medium text-gray-900">{l.description} <span className="font-normal text-gray-500">{l.remaining}{l.unit ? ` ${l.unit}` : ""} still to come</span></p>
+              <div className="mt-1 grid grid-cols-2 gap-3 sm:max-w-md">
+                <Field label="Accepted"><input type="number" inputMode="decimal" min="0" max={l.remaining} step="0.01" value={at(l.id).ok} onChange={e => set(l.id, "ok", e.target.value)} className={field} /></Field>
+                <Field label="Rejected"><input type="number" inputMode="decimal" min="0" step="0.01" value={at(l.id).bad} onChange={e => set(l.id, "bad", e.target.value)} className={field} /></Field>
+                {Number(at(l.id).bad) > 0 && <div className="col-span-2"><Field label="What was wrong?"><input value={at(l.id).why} onChange={e => set(l.id, "why", e.target.value)} className={field} /></Field></div>}
+              </div>
+            </li>
+          ))}
+          <li className="sm:max-w-md"><Field label="Delivery note number (optional)"><input value={note} onChange={e => setNote(e.target.value)} className={field} /></Field></li>
+        </ul>
+      )}
+      <Err>{error}</Err>
+      <div className="mt-4 flex flex-wrap gap-2.5">
+        {detail ? <>
+          <button disabled={busy || !some} onClick={async () => { if (await run("part", { url, body: { deliveryNote: note.trim() || undefined, lines: lines.map(l => ({ poLineId: l.id, accepted: Number(at(l.id).ok) || 0, rejected: Number(at(l.id).bad) || 0, reason: at(l.id).why.trim() || undefined })).filter(l => l.accepted > 0 || l.rejected > 0) } })) done(); }} className={primary}>{sending ? "Recording…" : "Record delivery"}</button>
+          <button disabled={busy} onClick={done} className={secondary}>Cancel</button>
+        </> : <>
+          <button disabled={busy} onClick={() => run("all", { url, body: { lines: lines.map(l => ({ poLineId: l.id, accepted: l.remaining })) } })} className={primary}>{sending ? "Recording…" : started ? "The rest arrived" : "Everything arrived"}</button>
+          <button disabled={busy} onClick={() => setDetail(true)} className={secondary}>Something&apos;s missing or damaged</button>
+        </>}
+      </div>
+    </div>
+  );
+}
+
+type CLine = { id: string; description: string; unit: string | null; quantity: number; unitPrice: number; received: number; fixed: boolean };
+
+/** Changes an order the supplier already has. They're told in the same step. */
+export function ChangeOrder({ po, lines }: { po: { id: string; currency: string; subtotal: number; supplier: string; paymentTerms: string; deliveryAddress: string; notes: string; expectedDelivery: string }; lines: CLine[] }) {
+  const { run, error, busy, sending } = useAction();
+  const [open, setOpen] = useState(false);
+  const start = () => ({ l: Object.fromEntries(lines.map(l => [l.id, { q: String(l.quantity), p: String(l.unitPrice) }])), terms: po.paymentTerms, address: po.deliveryAddress, notes: po.notes, date: po.expectedDelivery });
+  const [f, setF] = useState(start);
+  if (!open) return <button onClick={() => { setF(start()); setOpen(true); }} className={secondary}>Change this order</button>;
+
+  const now = lines.reduce((s, l) => s + Math.round(Number(f.l[l.id].q || 0) * Number(f.l[l.id].p || 0) * 100) / 100, 0), diff = Math.round((now - po.subtotal) * 100) / 100;
+  const line = (id: string, k: "q" | "p", x: string) => setF({ ...f, l: { ...f.l, [id]: { ...f.l[id], [k]: x } } });
+  return (
+    <section className="w-full rounded-xl border border-brand/25 bg-white p-5">
+      <h2 className="text-base font-semibold text-gray-900">Change this order</h2>
+      <p className="mt-1 text-sm text-gray-600">{po.supplier} gets the new version as soon as you send it. If it can&apos;t be sent, the order stays as it is.</p>
+      <ul className="mt-4 space-y-4">
+        {lines.map(l => (
+          <li key={l.id} className="grid grid-cols-2 gap-3 sm:grid-cols-[minmax(0,1fr)_7rem_9rem]">
+            <p className="col-span-2 self-center text-sm font-medium text-gray-900 sm:col-span-1">{l.description}{l.received > 0 && <span className="block font-normal text-gray-500">{l.received} already arrived</span>}</p>
+            {l.fixed ? <span className="hidden sm:block" /> : <Field label={`Quantity${l.unit ? ` (${l.unit})` : ""}`}><input type="number" inputMode="decimal" min={l.received || 0.01} step="0.01" value={f.l[l.id].q} onChange={e => line(l.id, "q", e.target.value)} className={field} /></Field>}
+            <Field label={l.fixed ? "Amount" : "Unit price"}><input type="number" inputMode="decimal" min="0" step="0.01" value={f.l[l.id].p} onChange={e => line(l.id, "p", e.target.value)} className={field} /></Field>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-4 grid gap-4 sm:grid-cols-2">
+        <Field label="Payment terms"><input value={f.terms} onChange={e => setF({ ...f, terms: e.target.value })} className={field} /></Field>
+        <Field label="Due date"><input type="date" value={f.date} onChange={e => setF({ ...f, date: e.target.value })} className={field} /></Field>
+        <Field label="Deliver to" wide><input value={f.address} onChange={e => setF({ ...f, address: e.target.value })} className={field} /></Field>
+        <Field label="Note to the supplier" wide><textarea rows={2} value={f.notes} onChange={e => setF({ ...f, notes: e.target.value })} className={field} /></Field>
+      </div>
+      {diff !== 0 && <p className={`mt-4 text-sm ${diff > 0 ? "text-amber-800" : "text-gray-600"}`}>{diff > 0 ? `This adds ${money(diff, po.currency)} before tax, on top of what was approved.` : `This takes off ${money(-diff, po.currency)} before tax.`} Tax changes in proportion.</p>}
+      <Err>{error}</Err>
+      <div className="mt-4 flex flex-wrap gap-2.5">
+        <button disabled={busy} className={primary} onClick={async () => { if (await run("change", { url: `/api/purchase-orders/${po.id}/revise`, body: { paymentTerms: f.terms, deliveryAddress: f.address, notes: f.notes, ...(f.date !== po.expectedDelivery && { expectedDelivery: f.date || null }), lineItems: lines.map(l => ({ id: l.id, quantity: Number(f.l[l.id].q), unitPrice: Number(f.l[l.id].p) })) } })) setOpen(false); }}>{sending ? "Sending…" : "Send the change"}</button>
+        <button disabled={busy} onClick={() => setOpen(false)} className={secondary}>Cancel</button>
+      </div>
+    </section>
+  );
+}

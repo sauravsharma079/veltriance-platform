@@ -1,8 +1,8 @@
-import type { ReactNode } from "react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { AlertTriangle, Check, X } from "lucide-react";
+import { AlertTriangle, Check } from "lucide-react";
 import { ActivityLog } from "@/components/ActivityLog";
+import { Heading, Panel, Progress } from "@/components/RecordPage";
 import { DecisionForm, SubmitDraft } from "@/components/RequisitionActions";
 import { RequisitionStatusPill } from "@/components/StatusPill";
 import { activeDelegators } from "@/lib/approval-delegation";
@@ -11,7 +11,7 @@ import { ago, day, money, moneyShort } from "@/lib/format";
 import { hasModule } from "@/lib/licensing";
 import { prisma } from "@/lib/prisma";
 import { canDecide, canSeeRequisition } from "@/lib/requisition-access";
-import { headline, journey, type JourneyItem } from "@/lib/requisition-journey";
+import { headline, journey } from "@/lib/requisition-journey";
 import { IN_APPROVAL } from "@/lib/requisition-status";
 import { getCurrentUser } from "@/lib/supabase/server";
 
@@ -25,7 +25,7 @@ export default async function RequisitionPage({ params }: { params: Promise<{ id
       where: { id, organizationId: organization.id },
       include: {
         requestor: { select: { name: true, department: true } },
-        lineItems: { include: { supplier: { select: { id: true, name: true, status: true, riskLevel: true } } }, orderBy: { createdAt: "asc" } },
+        lineItems: { include: { supplier: { select: { id: true, name: true, status: true, riskLevel: true } } }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
         approvalSteps: { include: { approver: { select: { name: true } } }, orderBy: { sequence: "asc" } },
         purchaseOrders: { select: { id: true, poNumber: true, status: true, expectedDelivery: true, supplier: { select: { name: true } } }, orderBy: { createdAt: "asc" } },
       },
@@ -150,8 +150,6 @@ export default async function RequisitionPage({ params }: { params: Promise<{ id
 }
 
 const sentence = (key: string) => { const s = key.replace(/_/g, " ").toLowerCase(); return s.charAt(0).toUpperCase() + s.slice(1); };
-const Heading = ({ children }: { children: ReactNode }) => <h2 className="text-base font-semibold text-gray-900">{children}</h2>;
-const Panel = ({ title, children }: { title: string; children: ReactNode }) => <section className="rounded-xl border border-brand/25 bg-white p-5"><Heading>{title}</Heading>{children}</section>;
 
 function Facts({ facts }: { facts: { text: string; warn: boolean }[] }) {
   return (
@@ -163,25 +161,5 @@ function Facts({ facts }: { facts: { text: string; warn: boolean }[] }) {
         </li>
       ))}
     </ul>
-  );
-}
-
-function Progress({ items }: { items: JourneyItem[] }) {
-  return (
-    <ol className="mt-4">
-      {items.map((s, i) => (
-        <li key={s.key} aria-current={s.state === "now" ? "step" : undefined} className="relative flex gap-3 pb-5 last:pb-0">
-          {i < items.length - 1 && <span aria-hidden="true" className={`absolute bottom-0 left-[9px] top-5 w-0.5 ${s.state === "done" ? "bg-brand" : "bg-gray-200"}`} />}
-          <span aria-hidden="true" className={`relative mt-px flex size-5 shrink-0 items-center justify-center rounded-full ${s.state === "done" ? "bg-brand text-white" : s.state === "now" ? "border-[5px] border-brand bg-white" : s.state === "stopped" ? "bg-red-600 text-white" : "border-2 border-gray-300 bg-white"}`}>
-            {s.state === "done" && <Check className="size-3" strokeWidth={3} />}{s.state === "stopped" && <X className="size-3" strokeWidth={3} />}
-          </span>
-          <div className="min-w-0 text-sm">
-            <p className={s.state === "next" ? "text-gray-500" : "font-medium text-gray-900"}>{s.href ? <Link href={s.href} className="text-brand underline-offset-2 hover:underline">{s.title}</Link> : s.title}</p>
-            {s.detail && <p className="break-words text-gray-500">{s.detail}</p>}
-            {s.quote && <p className="mt-1 break-words text-gray-700">“{s.quote}”</p>}
-          </div>
-        </li>
-      ))}
-    </ol>
   );
 }

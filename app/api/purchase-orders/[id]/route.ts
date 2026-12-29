@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import type { Prisma } from "@prisma/client";
 import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
 import { moduleGuard } from "@/lib/licensing";
@@ -63,6 +64,7 @@ const patchSchema = z.object({
   notes: z.string().nullable().optional(),
   paymentTerms: z.string().nullable().optional(),
   deliveryAddress: z.string().nullable().optional(),
+  expectedDelivery: z.string().date().nullable().optional(),
   // Where cXML orders are POSTed; the page saves this right before a cXML send.
   cxmlEndpoint: z.string().url().refine(u => /^https?:\/\//i.test(u), "Must be an http(s) URL").nullable().optional(),
 });
@@ -91,19 +93,26 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid request" }, { status: 422 });
     const data = parsed.data;
 
-    const existing = await prisma.purchaseOrder.findFirst({ where: { id, organizationId: org.id }, select: { id: true, poNumber: true, status: true } });
+    const existing = await prisma.purchaseOrder.findFirst({ where: { id, organizationId: org.id }, select: { id: true, poNumber: true, status: true, supplierId: true } });
     if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
     if (existing.status !== "DRAFT")
       return NextResponse.json({ error: `A ${existing.status} PO can't be edited directly — use a change order instead` }, { status: 422 });
 
+    // What a newly chosen supplier brings with them; anything typed in the same request wins.
+    let carried: Prisma.PurchaseOrderUncheckedUpdateInput = {};
     if (data.supplierId) {
-      const supplier = await prisma.supplier.findFirst({ where: { id: data.supplierId, organizationId: org.id }, select: { id: true } });
+      const supplier = await prisma.supplier.findFirst({ where: { id: data.supplierId, organizationId: org.id } });
       if (!supplier) return NextResponse.json({ error: "Supplier not found" }, { status: 422 });
+      if (supplier.status === "BLOCKED" || supplier.status === "INACTIVE") return NextResponse.json({ error: `${supplier.name} is ${supplier.status.toLowerCase()} and can't be ordered from` }, { status: 422 });
+      if (supplier.id !== existing.supplierId) carried = {
+        supplierEmail: supplier.contactEmail, routingMethod: supplier.poTransmissionMethod ?? "EMAIL", cxmlEndpoint: supplier.cxmlEndpoint,
+        ...(supplier.paymentTerms && { paymentTerms: supplier.paymentTerms }), lineItems: { updateMany: { where: {}, data: { supplierId: supplier.id } } },
+      };
     }
 
     const purchaseOrder = await prisma.purchaseOrder.update({
       where: { id },
-      data,
+      data: { ...carried, ...data, ...(data.expectedDelivery !== undefined && { expectedDelivery: data.expectedDelivery ? new Date(data.expectedDelivery) : null }) },
       include: {
         supplier: { select: { id: true, name: true, contactEmail: true, contactName: true } },
         requisition: { select: { requisitionNumber: true, title: true } },
