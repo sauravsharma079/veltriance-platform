@@ -194,20 +194,20 @@ const CONNECTORS: Connector[] = [
   },
 ];
 
-// CATEGORIES loaded from /api/admin/lookups?type=CATEGORY
-const CATEGORIES: string[] = [];
+const CATEGORIES = ["All", ...new Set(CONNECTORS.map(c => c.category))];
 
 type Live = { id: string; status: string; lastSyncAt: string | null };
 
 // ─── Configure panel ──────────────────────────────────────────────────────────
 
 function ConfigPanel({
-  connector, live, onClose, onSave, onDisconnect,
+  connector, live, onClose, onSave, onDisconnect, canEdit,
 }: {
   connector: Connector; live: Live | null;
   onClose: () => void;
   onSave: (key: string, config: Record<string, string>) => Promise<{ ok: boolean; error?: string }>;
-  onDisconnect: (id: string) => Promise<void>;
+  onDisconnect: (id: string) => Promise<string | null>;
+  canEdit: boolean;
 }) {
   const [config, setConfig] = useState<Record<string, string>>({});
   const [show, setShow] = useState<Record<string, boolean>>({});
@@ -274,7 +274,7 @@ function ConfigPanel({
             <div className="space-y-4">
               <p className="text-sm text-gray-600 leading-relaxed">{connector.about}</p>
 
-              {connector.fields.map(f => (
+              {canEdit && connector.fields.map(f => (
                 <div key={f.key}>
                   <label className="block text-xs font-medium text-gray-700 mb-1.5">
                     {f.label}{f.required && <span className="text-red-400 ml-0.5">*</span>}
@@ -299,7 +299,7 @@ function ConfigPanel({
               ))}
 
               {/* Test connection */}
-              <button onClick={handleTest} disabled={testing}
+              <button onClick={handleTest} disabled={testing} hidden={!canEdit}
                 className="w-full flex items-center justify-center gap-2 border border-gray-200 rounded-xl py-2.5 text-sm font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-50 transition-colors">
                 {testing ? <><Loader2 className="size-4 animate-spin" /> Testing connection…</> : <><Wifi className="size-4" /> Test connection</>}
               </button>
@@ -326,18 +326,19 @@ function ConfigPanel({
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-4 border-t border-gray-100 flex items-center gap-3 bg-gray-50/50">
+        {!canEdit && <p className="border-t border-gray-100 bg-gray-50/50 px-6 py-4 text-sm text-gray-600">Only an Admin can connect, change or disconnect a system.</p>}
+        {canEdit && <div className="px-6 py-4 border-t border-gray-100 flex items-center gap-3 bg-gray-50/50">
           <button onClick={handleSave} disabled={saving}
             className="flex-1 bg-brand text-white text-sm font-semibold py-2.5 rounded-xl hover:bg-brand-hover disabled:opacity-50 flex items-center justify-center gap-2">
             {saving ? <><Loader2 className="size-4 animate-spin" /> Saving…</> : isConnected ? "Update connection" : "Connect"}
           </button>
           {isConnected && live && (
-            <button onClick={() => onDisconnect(live.id)}
+            <button onClick={async () => setError(await onDisconnect(live.id))}
               className="px-4 py-2.5 text-sm font-medium text-red-500 border border-red-200 rounded-xl hover:bg-red-50">
               Disconnect
             </button>
           )}
-        </div>
+        </div>}
       </div>
     </div>
   );
@@ -381,6 +382,7 @@ export default function ConnectionsPage() {
   const [category, setCategory] = useState("All");
   const [search, setSearch] = useState("");
   const [configuring, setConfiguring] = useState<Connector | null>(null);
+  const [canEdit, setCanEdit] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -391,7 +393,7 @@ export default function ConnectionsPage() {
       for (const i of d.integrations ?? []) {
         if (i.id) map[i.key] = { id: i.id, status: i.status, lastSyncAt: i.lastSyncAt };
       }
-      setLiveMap(map);
+      setLiveMap(map); setCanEdit(!!d.canEdit);
     }
     setLoading(false);
   }, []);
@@ -417,8 +419,10 @@ export default function ConnectionsPage() {
   }
 
   async function handleDisconnect(id: string) {
-    await fetch(`/api/integrations/${id}`, { method: "DELETE" });
+    const res = await fetch(`/api/integrations/${id}`, { method: "DELETE" });
+    if (!res.ok) return ((await res.json().catch(() => null))?.error as string) ?? "Couldn't disconnect it. Try again.";
     load(); setConfiguring(null);
+    return null;
   }
 
   const groupedByCategory = CATEGORIES.slice(1).reduce((acc, cat) => {
@@ -522,6 +526,7 @@ export default function ConnectionsPage() {
           onClose={() => setConfiguring(null)}
           onSave={handleSave}
           onDisconnect={handleDisconnect}
+          canEdit={canEdit}
         />
       )}
     </div>

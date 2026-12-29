@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { outsideWorkspace } from "@/lib/workspace-refs";
 import { logAudit } from "@/lib/audit";
 import { orgAccess } from "@/lib/org-access";
 
@@ -20,6 +21,8 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   const parsed = schema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid request" }, { status: 422 });
   const d = parsed.data;
+  const outside = await outsideWorkspace(a.org.id, { users: [d.ownerId] });
+  if (outside) return NextResponse.json({ error: outside }, { status: 422 });
   const finding = await prisma.riskFinding.update({
     where: { id: findingId },
     data: { ...(d.status && { status: d.status, ...(d.status === "CLOSED" && { closedAt: new Date() }) }), ...(d.evidenceNote !== undefined && { evidenceNote: d.evidenceNote }), ...(d.ownerId !== undefined && { ownerId: d.ownerId }), ...(d.dueDate !== undefined && { dueDate: d.dueDate ? new Date(d.dueDate) : null }) },

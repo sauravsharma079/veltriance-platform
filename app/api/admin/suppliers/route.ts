@@ -1,16 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { orgAccess } from "@/lib/org-access";
 import { prisma } from "@/lib/prisma";
-import { getMemberOrganization } from "@/lib/tenant";
 import { PRIVATE_FIELDS } from "@/lib/supplier-change";
 import { errorMessage } from "@/lib/errors";
 export async function GET(req: NextRequest) {
   try {
-    const sb = await createClient();
-    const { data: { user } } = await sb.auth.getUser();
-    if (!user) return NextResponse.json({ suppliers: [] });
-    const org = await getMemberOrganization(user.id);
-    if (!org) return NextResponse.json({ suppliers: [] });
+    const a = await orgAccess({ roles: ["PROCUREMENT", "ADMIN"] });
+    if ("error" in a) return a.error;
+    const { org } = a;
     const limit = Math.min(Math.max(parseInt(req.nextUrl.searchParams.get("limit") ?? "200") || 200, 1), 500);
     const suppliers = await prisma.supplier.findMany({
       where: { organizationId: org.id },

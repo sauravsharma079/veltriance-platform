@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
+import { outsideWorkspace } from "@/lib/workspace-refs";
 import { getCurrentOrganization } from "@/lib/tenant";
 import { errorMessage } from "@/lib/errors";
 
@@ -54,6 +55,8 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     const parsed = updateSchema.safeParse(body);
     if (!parsed.success) return NextResponse.json({ error: zodErrorMessage(parsed.error) }, { status: 422 });
 
+    const outside = await outsideWorkspace(adminCtx.organization.id, { suppliers: [parsed.data.supplierId] });
+    if (outside) return NextResponse.json({ error: outside }, { status: 422 });
     const item = await prisma.catalogItem.update({ where: { id: itemId }, data: parsed.data });
     return NextResponse.json({ item });
   } catch (e) { return NextResponse.json({ error: errorMessage(e) }, { status: 500 }); }

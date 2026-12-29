@@ -105,6 +105,8 @@ export async function POST(req: NextRequest) {
   if (body.type === "value") {
     const parsed = valueSchema.safeParse(body);
     if (!parsed.success) return NextResponse.json({ error: parsed.error.flatten() }, { status: 422 });
+    const segment = await prisma.coaSegment.findFirst({ where: { id: parsed.data.segmentId, chartOfAccount: { organizationId: ctx.organization.id } }, select: { id: true } });
+    if (!segment) return NextResponse.json({ error: "Segment not found" }, { status: 404 });
     try {
       const value = await prisma.coaSegmentValue.create({
         data: { segmentId: parsed.data.segmentId, code: parsed.data.code, description: parsed.data.description },

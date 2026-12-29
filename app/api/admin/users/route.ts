@@ -6,36 +6,26 @@ import { getCurrentOrganization } from "@/lib/tenant";
 import { requireAdmin } from "@/lib/api-auth";
 import { logAudit } from "@/lib/audit";
 import { errorMessage } from "@/lib/errors";
-import { sendUserInvite, type InviteOutcome } from "@/lib/user-invite";
+import { z } from "zod";
+import { outsideWorkspace } from "@/lib/workspace-refs";
+import { emailTaken, sendUserInvite, type InviteOutcome } from "@/lib/user-invite";
 
-async function getCtx() {
-  const sb = await createClient();
-  const { data: { user } } = await sb.auth.getUser();
-  if (!user) return null;
-  const [profile, org] = await Promise.all([
-    prisma.user.findUnique({ where: { authId: user.id } }),
-    getCurrentOrganization(),
-  ]);
-  if (!profile || !org || profile.organizationId !== org.id) return null;
-  return { profile, org };
-}
+// The invitation token and sign-in id are credentials, not profile details.
+const HIDE = { inviteToken: true, authId: true } as const;
 
 export async function GET() {
-  try {
-    const ctx = await getCtx();
-    if (!ctx) return NextResponse.json({ users: [] });
-    const users = await prisma.user.findMany({
-      where: { organizationId: ctx.org.id },
-      orderBy: { name: 'asc' },
-      include: {
-        manager: { select: { id: true, name: true } },
-        userRoles: { include: { role: { select: { id: true, name: true } } } },
-        contentGroupMembers: { include: { contentGroup: { select: { id: true, name: true } } } },
-        chartOfAccountAccess: { include: { chartOfAccount: { select: { id: true, code: true } } } },
-      },
-    });
-    return NextResponse.json({ users });
-  } catch { return NextResponse.json({ users: [] }); }
+  const admin = await requireAdmin();
+  if (!admin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  const users = await prisma.user.findMany({
+    where: { organizationId: admin.organizationId }, orderBy: { name: "asc" }, omit: HIDE,
+    include: {
+      manager: { select: { id: true, name: true } },
+      userRoles: { include: { role: { select: { id: true, name: true } } } },
+      contentGroupMembers: { include: { contentGroup: { select: { id: true, name: true } } } },
+      chartOfAccountAccess: { include: { chartOfAccount: { select: { id: true, code: true } } } },
+    },
+  });
+  return NextResponse.json({ users });
 }
 
 export async function POST(req: NextRequest) {
@@ -45,10 +35,18 @@ export async function POST(req: NextRequest) {
     const seatBlocked = await seatGuard(admin.organizationId);
     if (seatBlocked) return seatBlocked;
     const body = await req.json();
+    const ids = (x: unknown): string[] => (Array.isArray(x) ? x.filter((v): v is string => typeof v === "string") : []);
+    const workspaceRoleIds = ids(body.workspaceRoleIds), contentGroupIds = ids(body.contentGroupIds), chartOfAccountIds = ids(body.chartOfAccountIds);
+    const email = z.string().trim().toLowerCase().email().safeParse(body.email);
+    if (!email.success || typeof body.name !== "string" || !body.name.trim()) return NextResponse.json({ error: "A name and a valid email address are required" }, { status: 422 });
+    const outside = await outsideWorkspace(admin.organizationId, { users: [body.managerId], roles: workspaceRoleIds, groups: contentGroupIds, charts: chartOfAccountIds });
+    if (outside) return NextResponse.json({ error: outside }, { status: 422 });
+    if (await emailTaken(email.data)) return NextResponse.json({ error: "That email address already belongs to a Veltriance account" }, { status: 409 });
     const user = await prisma.user.create({
+      omit: HIDE,
       data: {
         organizationId: admin.organizationId,
-        email: body.email, name: body.name,
+        email: email.data, name: body.name.trim(),
         role: body.role || 'REQUESTOR',
         jobTitle: body.jobTitle || null,
         department: body.department || null,
@@ -70,9 +68,6 @@ export async function POST(req: NextRequest) {
     // typed names to IDs client-side) expecting them to be applied at creation —
     // this route never read them, so bot-created users never actually got their
     // roles/groups/COA access despite the bot reporting success.
-    const workspaceRoleIds: string[] = Array.isArray(body.workspaceRoleIds) ? body.workspaceRoleIds : [];
-    const contentGroupIds: string[] = Array.isArray(body.contentGroupIds) ? body.contentGroupIds : [];
-    const chartOfAccountIds: string[] = Array.isArray(body.chartOfAccountIds) ? body.chartOfAccountIds : [];
     await Promise.all([
       ...workspaceRoleIds.map(roleId => prisma.workspaceRoleMember.upsert({
         where: { userId_roleId: { userId: user.id, roleId } }, create: { userId: user.id, roleId }, update: {},

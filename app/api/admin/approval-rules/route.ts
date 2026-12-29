@@ -3,32 +3,15 @@ import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentOrganization } from "@/lib/tenant";
 import { requireAdmin } from "@/lib/api-auth";
+import { outsideWorkspace } from "@/lib/workspace-refs";
 import { logAudit } from "@/lib/audit";
 import { errorMessage } from "@/lib/errors";
 
-async function getCtx() {
-  const sb = await createClient();
-  const { data: { user } } = await sb.auth.getUser();
-  if (!user) return null;
-  const [profile, org] = await Promise.all([
-    prisma.user.findUnique({ where: { authId: user.id } }),
-    getCurrentOrganization(),
-  ]);
-  if (!profile || !org) return null;
-  return { profile, org };
-}
-
 export async function GET() {
-  try {
-    const ctx = await getCtx();
-    if (!ctx) return NextResponse.json({ rules: [] });
-    const rules = await prisma.approvalRule.findMany({
-      where: { organizationId: ctx.org.id },
-      include: { steps: { orderBy: { sequence: 'asc' } } },
-      orderBy: { priority: 'asc' },
-    });
-    return NextResponse.json({ rules });
-  } catch { return NextResponse.json({ rules: [] }); }
+  const admin = await requireAdmin();
+  if (!admin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  const rules = await prisma.approvalRule.findMany({ where: { organizationId: admin.organizationId }, include: { steps: { orderBy: { sequence: "asc" } } }, orderBy: { priority: "asc" } });
+  return NextResponse.json({ rules });
 }
 
 export async function POST(req: NextRequest) {
@@ -36,6 +19,8 @@ export async function POST(req: NextRequest) {
     const admin = await requireAdmin();
     if (!admin) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     const body = await req.json();
+    const outside = await outsideWorkspace(admin.organizationId, { users: (body.steps ?? []).flatMap((s: { assignedUserId?: string; approverUserIds?: string[] }) => [s.assignedUserId, ...(s.approverUserIds ?? [])]) });
+    if (outside) return NextResponse.json({ error: outside }, { status: 422 });
     const rule = await prisma.approvalRule.create({
       data: {
         organizationId: admin.organizationId,

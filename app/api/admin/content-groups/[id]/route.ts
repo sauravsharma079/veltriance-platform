@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
+import { outsideWorkspace } from "@/lib/workspace-refs";
 import { getCurrentOrganization } from "@/lib/tenant";
 
 async function requireAdmin() {
@@ -23,6 +24,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (!group || group.organizationId !== ctx.organization.id) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const body = await req.json();
   if (body.addUserId) {
+    const outside = await outsideWorkspace(ctx.organization.id, { users: [body.addUserId] });
+    if (outside) return NextResponse.json({ error: outside }, { status: 422 });
     await prisma.contentGroupMember.upsert({
       where: { contentGroupId_userId: { contentGroupId: id, userId: body.addUserId } },
       create: { contentGroupId: id, userId: body.addUserId },

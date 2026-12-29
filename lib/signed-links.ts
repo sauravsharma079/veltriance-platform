@@ -6,7 +6,11 @@ import { createHmac, createHash, timingSafeEqual } from "crypto";
 // replayed for another. Whether a link still has authority is decided by the caller from live state
 // (is the approval still open? has the delivery already been confirmed?), not by the link itself.
 
-const key = () => createHash("sha256").update(`veltriance-signed-link:${process.env.SUPABASE_SERVICE_ROLE_KEY ?? ""}`).digest();
+const key = () => {
+  const secret = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!secret) throw new Error("SUPABASE_SERVICE_ROLE_KEY isn't set, so links can't be signed or checked"); // never fall back to a key anyone could guess
+  return createHash("sha256").update(`veltriance-signed-link:${secret}`).digest();
+};
 const b64 = (b: Buffer | string) => Buffer.from(b).toString("base64url");
 
 export function signLink<T extends Record<string, unknown>>(kind: string, claims: T, ttlDays: number, now = Date.now()): string {

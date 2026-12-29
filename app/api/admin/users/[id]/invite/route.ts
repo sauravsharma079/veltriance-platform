@@ -12,6 +12,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   const { id } = await ctx.params;
   const user = await prisma.user.findFirst({ where: { id, organizationId: admin.organizationId } });
   if (!user) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (user.inviteStatus === "INACTIVE") return NextResponse.json({ error: "They're inactive. Make them active again first" }, { status: 422 });
   if (user.authId && !user.authId.startsWith("pending_")) return NextResponse.json({ error: "They've already accepted their invitation" }, { status: 422 });
   try {
     const org = await prisma.organization.findUniqueOrThrow({ where: { id: admin.organizationId }, select: { slug: true, name: true } });

@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
+import { logAudit } from "@/lib/audit";
+import { outsideWorkspace } from "@/lib/workspace-refs";
 import { getCurrentOrganization } from "@/lib/tenant";
 
 async function requireAdmin() {
@@ -49,6 +51,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (!parsed.success) return NextResponse.json({ error: parsed.error.flatten() }, { status: 422 });
 
   const { steps, ...ruleData } = parsed.data;
+  const outside = await outsideWorkspace(ctx.organization.id, { users: (steps ?? []).flatMap(s => [s.assignedUserId, ...(s.approverUserIds ?? [])]) });
+  if (outside) return NextResponse.json({ error: outside }, { status: 422 });
 
   const rule = await prisma.$transaction(async (tx) => {
     if (steps) {
@@ -58,6 +62,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     return tx.approvalRule.update({ where: { id }, data: ruleData, include: { steps: true } });
   });
 
+  await logAudit({ organizationId: ctx.organization.id, userId: ctx.profile.id, userName: ctx.profile.name, action: "UPDATED", entity: "APPROVAL_RULE", entityId: id, entityLabel: rule.name, details: { fields: Object.keys(parsed.data) } });
   return NextResponse.json({ rule });
 }
 
@@ -71,5 +76,6 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
     return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   await prisma.approvalRule.delete({ where: { id } });
+  await logAudit({ organizationId: ctx.organization.id, userId: ctx.profile.id, userName: ctx.profile.name, action: "DELETED", entity: "APPROVAL_RULE", entityId: id, entityLabel: existing.name });
   return NextResponse.json({ deleted: true });
 }

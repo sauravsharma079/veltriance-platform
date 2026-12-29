@@ -47,7 +47,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   // for the whole requisition.
   const coaIds = Array.from(new Set(requisition.lineItems.map(li => li.glCoaId).filter((v): v is string => !!v)));
   const lineCoas = coaIds.length > 0
-    ? await prisma.chartOfAccount.findMany({ where: { id: { in: coaIds } }, select: { id: true, name: true, code: true } })
+    ? await prisma.chartOfAccount.findMany({ where: { id: { in: coaIds }, organizationId: organization.id }, select: { id: true, name: true, code: true } })
     : [];
   const lineCoaMap = new Map(lineCoas.map(c => [c.id, c]));
   const requisitionWithLineCoas = {

@@ -3,6 +3,7 @@ import { errorMessage } from "@/lib/errors";
 import { randomUUID } from "crypto";
 import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
+import { moduleGuard } from "@/lib/licensing";
 import { getCurrentOrganization } from "@/lib/tenant";
 import { buildPunchOutSetupRequest, parsePunchOutSetupResponse } from "@/lib/cxml";
 
@@ -28,6 +29,9 @@ export async function POST(_req: NextRequest, ctx: { params: Promise<{ catalogId
     ]);
     if (!profile || !organization || profile.organizationId !== organization.id)
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+    const blocked = moduleGuard(organization, "INTAKE_TO_PO");
+    if (blocked) return blocked;
 
     const catalog = await prisma.catalog.findFirst({ where: { id: catalogId, organizationId: organization.id } });
     if (!catalog) return NextResponse.json({ error: "Catalog not found" }, { status: 404 });

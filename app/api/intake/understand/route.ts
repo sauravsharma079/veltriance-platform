@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
+import { moduleGuard } from "@/lib/licensing";
+import { rateLimit } from "@/lib/rate-limit";
 import { getCurrentOrganization } from "@/lib/tenant";
 import { extractRequirement } from "@/lib/ai/nlu";
 import { decideIntakeRoute, significantWords } from "@/lib/ai/intake-decision";
@@ -18,9 +20,13 @@ export async function POST(req: NextRequest) {
     ]);
     if (!profile || !organization || profile.organizationId !== organization.id)
       return NextResponse.json({ error: "Profile not found" }, { status: 404 });
+    const blocked = moduleGuard(organization, "INTAKE_TO_PO");
+    if (blocked) return blocked;
+    if (!rateLimit(`understand:${profile.id}`, 20, 60_000).ok) return NextResponse.json({ error: "That's a lot of requests at once. Wait a minute and try again." }, { status: 429 });
 
     const { text } = await req.json() as { text?: string };
     if (!text?.trim()) return NextResponse.json({ error: "text is required" }, { status: 400 });
+    if (text.length > 6000) return NextResponse.json({ error: "That's too long to read in one go. Keep it under 6,000 characters." }, { status: 422 });
 
     const categoryLookups = await prisma.lookup.findMany({
       where: { organizationId: organization.id, type: "CATEGORY" },

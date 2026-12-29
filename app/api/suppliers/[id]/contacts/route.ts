@@ -1,70 +1,41 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
-import { getCurrentOrganization } from "@/lib/tenant";
+import { logAudit } from "@/lib/audit";
+import { supplierAccess } from "@/lib/supplier-access";
+
+type Ctx = { params: Promise<{ id: string }> };
 
 const contactSchema = z.object({
-  name: z.string().min(1),
-  title: z.string().optional(),
-  email: z.string().email(),
-  phone: z.string().optional(),
-  department: z.string().optional(),
+  name: z.string().trim().min(1).max(200),
+  title: z.string().max(200).optional(),
+  email: z.string().trim().toLowerCase().email(),
+  phone: z.string().max(50).optional(),
+  department: z.string().max(200).optional(),
   isPrimary: z.boolean().default(false),
 });
 
-export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
-  const [profile, organization] = await Promise.all([
-    prisma.user.findUnique({ where: { authId: user.id } }),
-    getCurrentOrganization(),
-  ]);
-  if (!profile || !organization || profile.organizationId !== organization.id)
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (profile.role !== "PROCUREMENT" && profile.role !== "ADMIN")
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-
-  const existing = await prisma.supplier.findUnique({ where: { id } });
-  if (!existing || existing.organizationId !== organization.id)
-    return NextResponse.json({ error: "Supplier not found" }, { status: 404 });
-
-  const body = await req.json();
-  const parsed = contactSchema.safeParse(body);
+// A contact can sign in to the supplier portal, so adding or removing one changes who has access and is recorded.
+export async function POST(req: NextRequest, ctx: Ctx) {
+  const { id } = await ctx.params;
+  const a = await supplierAccess(id, "manage", null);
+  if ("error" in a) return a.error;
+  const parsed = contactSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: parsed.error.flatten() }, { status: 422 });
-
-  if (parsed.data.isPrimary) {
-    await prisma.supplierContact.updateMany({ where: { supplierId: id }, data: { isPrimary: false } });
-  }
-
+  if (parsed.data.isPrimary) await prisma.supplierContact.updateMany({ where: { supplierId: id }, data: { isPrimary: false } });
   const contact = await prisma.supplierContact.create({ data: { ...parsed.data, supplierId: id } });
+  await logAudit({ organizationId: a.org.id, userId: a.profile.id, userName: a.profile.name, action: "UPDATED", entity: "SUPPLIER", entityId: id, entityLabel: a.supplier.name, details: { contactAdded: contact.email } });
   return NextResponse.json({ contact }, { status: 201 });
 }
 
-export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const { id: supplierId } = await params;
-  const { contactId } = await req.json();
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
-  const [profile, organization] = await Promise.all([
-    prisma.user.findUnique({ where: { authId: user.id } }),
-    getCurrentOrganization(),
-  ]);
-  if (!profile || !organization || profile.organizationId !== organization.id)
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (profile.role !== "PROCUREMENT" && profile.role !== "ADMIN")
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-
-  const existing = await prisma.supplier.findUnique({ where: { id: supplierId } });
-  if (!existing || existing.organizationId !== organization.id)
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
-
-  const removed = await prisma.supplierContact.deleteMany({ where: { id: contactId, supplierId } });
-  if (removed.count === 0) return NextResponse.json({ error: "Not found" }, { status: 404 });
+export async function DELETE(req: NextRequest, ctx: Ctx) {
+  const { id } = await ctx.params;
+  const a = await supplierAccess(id, "manage", null);
+  if ("error" in a) return a.error;
+  const contactId = (await req.json().catch(() => null))?.contactId;
+  const contact = typeof contactId === "string" ? await prisma.supplierContact.findFirst({ where: { id: contactId, supplierId: id } }) : null;
+  if (!contact) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  await prisma.supplierContact.deleteMany({ where: { id: contact.id, supplierId: id } });
+  await logAudit({ organizationId: a.org.id, userId: a.profile.id, userName: a.profile.name, action: "UPDATED", entity: "SUPPLIER", entityId: id, entityLabel: a.supplier.name, details: { contactRemoved: contact.email } });
   return NextResponse.json({ success: true });
 }

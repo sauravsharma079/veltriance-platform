@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { NOT_DEACTIVATED } from "@/lib/user-status";
 import { verifyLink } from "@/lib/signed-links";
 import { hasModule } from "@/lib/licensing";
 import { submitDraft } from "@/lib/requisition-submit";
@@ -7,7 +8,7 @@ import { submitDraft } from "@/lib/requisition-submit";
 async function load(token: string) {
   const c = verifyLink<{ r: string; u: string }>(token, "intake-confirm");
   if (!c) return null;
-  const req = await prisma.requisition.findFirst({ where: { id: c.r, requestorId: c.u }, include: { lineItems: { orderBy: { createdAt: "asc" } }, organization: true, requestor: true } });
+  const req = await prisma.requisition.findFirst({ where: { id: c.r, requestorId: c.u, requestor: NOT_DEACTIVATED }, include: { lineItems: { orderBy: { createdAt: "asc" } }, organization: true, requestor: true } });
   return req && hasModule(req.organization, "INTAKE_TO_PO") ? req : null;
 }
 

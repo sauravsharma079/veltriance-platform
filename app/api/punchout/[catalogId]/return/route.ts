@@ -56,6 +56,10 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ catalogId:
       return fallback("Supplier returned an empty cart");
     }
 
+    // Claimed before anything is created, so a cart posted twice at once still makes one request.
+    const claimed = await prisma.punchoutSession.updateMany({ where: { id: session.id, status: "PENDING" }, data: { status: "RETURNED", returnedCartXml: cxml } });
+    if (claimed.count === 0) return fallback("This punchout session was already used");
+
     const lineItems = order.items.map(it => {
       const lineTotal = it.quantity * it.unitPrice;
       return { ...it, lineTotal };
@@ -92,7 +96,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ catalogId:
 
     await prisma.punchoutSession.update({
       where: { id: session.id },
-      data: { status: "RETURNED", returnedCartXml: cxml, requisitionId: requisition.id },
+      data: { requisitionId: requisition.id },
     });
 
     return NextResponse.redirect(`${baseUrl}/dashboard/requisitions/${requisition.id}`, 303);

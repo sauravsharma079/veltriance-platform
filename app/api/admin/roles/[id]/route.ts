@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
+import { outsideWorkspace } from "@/lib/workspace-refs";
 import { getCurrentOrganization } from "@/lib/tenant";
 
 async function requireAdmin() {
@@ -24,6 +25,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const body = await req.json();
   // Handle assigning a user to this role
   if (body.addUserId) {
+    const outside = await outsideWorkspace(ctx.organization.id, { users: [body.addUserId] });
+    if (outside) return NextResponse.json({ error: outside }, { status: 422 });
     await prisma.workspaceRoleMember.upsert({
       where: { userId_roleId: { userId: body.addUserId, roleId: id } },
       create: { userId: body.addUserId, roleId: id },

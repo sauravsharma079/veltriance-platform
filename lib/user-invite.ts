@@ -4,7 +4,13 @@ import { prisma } from "@/lib/prisma";
 import { sendEmail } from "@/lib/email";
 import { publicBaseUrl } from "@/lib/contracts";
 
-export type InviteOutcome = { emailed: boolean; link: string; emailNote?: string };
+/** `link` is only present when the email didn't go out: it signs in whoever opens it, so nobody else sees it otherwise. */
+export type InviteOutcome = { emailed: boolean; link?: string; emailNote?: string };
+
+/** Addresses are compared without case: "Ana@x.com" and "ana@x.com" are one mailbox and one sign-in. */
+export async function emailTaken(email: string): Promise<boolean> {
+  return !!(await prisma.user.findFirst({ where: { email: { equals: email.trim(), mode: "insensitive" } }, select: { id: true } }));
+}
 
 /**
  * The invitation link must open on the workspace's own address, because the session cookie
@@ -24,7 +30,7 @@ export function workspaceOrigin(origin: string): string {
  * configuration. Instead we ask Supabase only for a one-time token (generateLink, which
  * sends nothing) and put it in our own link, which /auth/accept-invite verifies server-side.
  *
- * The link is always returned as well, so an admin can pass it on if email fails.
+ * If the email can't be sent, the link is returned so an admin can pass it on.
  */
 export async function sendUserInvite(opts: {
   user: { id: string; email: string; name: string };
@@ -43,6 +49,14 @@ export async function sendUserInvite(opts: {
   if (res.error && /already|registered|exists/i.test(res.error.message)) {
     type = "magiclink";
     res = await admin.auth.admin.generateLink({ type: "magiclink", email });
+    const authId = res.data?.user?.id;
+    if (res.error || !authId) throw new Error(res.error?.message ?? "Could not create the invitation link");
+    // This link signs in as whoever owns that sign-in, so it must never be made for somebody else's account.
+    if (await prisma.user.findFirst({ where: { OR: [{ authId }, { authId: { endsWith: authId } }], id: { not: opts.user.id } }, select: { id: true } })) throw new Error("That email address already belongs to a Veltriance account. Use a different one.");
+    // A leftover sign-in nobody uses: whoever set its password must not keep it once the invited person joins.
+    const reset = await admin.auth.admin.updateUserById(authId, { password: randomBytes(24).toString("base64url") });
+    if (reset.error) throw new Error(reset.error.message);
+    res = await admin.auth.admin.generateLink({ type: "magiclink", email });
   }
   const hashed = res.data?.properties?.hashed_token;
   if (res.error || !hashed) throw new Error(res.error?.message ?? "Could not create the invitation link");
@@ -53,5 +67,5 @@ export async function sendUserInvite(opts: {
     subject: `${opts.invitedBy} invited you to ${opts.organization.name} on Veltriance`,
     text: `Hello ${opts.user.name},\n\n${opts.invitedBy} has invited you to join ${opts.organization.name} on Veltriance.\n\nAccept your invitation and set up your account here:\n${link}\n\nThis link can be used once and expires soon. If it stops working, ask ${opts.invitedBy} to send a new invitation.\n\n${opts.organization.name}`,
   });
-  return { emailed: sent.sent, link, ...(sent.sent === false && { emailNote: sent.reason }) };
+  return sent.sent === false ? { emailed: false, link, emailNote: sent.reason } : { emailed: true };
 }

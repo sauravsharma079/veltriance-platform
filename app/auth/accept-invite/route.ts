@@ -30,6 +30,11 @@ export async function GET(request: NextRequest) {
       return NextResponse.redirect(`${origin}/login?error=invite_invalid`);
     }
     if (stub && (!stub.authId || stub.authId.startsWith("pending_"))) {
+      // One sign-in belongs to one person's record, and someone who has been deactivated can't let themselves back in.
+      if (stub.inviteStatus === "INACTIVE" || await prisma.user.findUnique({ where: { authId: data.user.id }, select: { id: true } })) {
+        await supabase.auth.signOut();
+        return NextResponse.redirect(`${origin}/login?error=invite_invalid`);
+      }
       await prisma.user.update({ where: { id: stub.id }, data: { authId: data.user.id, inviteToken: null, inviteStatus: "ACTIVE", onboardingComplete: false } });
       // Same host: the session cookie was just set here, so this is where they stay signed in.
       // Invited users have no password yet, so they choose one first, then complete their profile.

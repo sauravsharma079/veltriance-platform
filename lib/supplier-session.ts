@@ -15,6 +15,15 @@ export function sessionCookie(supplierId: string, email: string) {
   return { name: SESSION_COOKIE, value: signLink("supplier-session", { s: supplierId, m: email }, SESSION_DAYS), options: { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax" as const, path: "/", maxAge: SESSION_DAYS * 86_400 } };
 }
 
+/** The supplier, if it's active and this address is still one of its contacts: removing someone ends their access. */
+export function supplierForContact(supplierId: string, email: string) {
+  const is = { equals: email, mode: "insensitive" as const };
+  return prisma.supplier.findFirst({
+    where: { id: supplierId, status: "ACTIVE", OR: [{ contactEmail: is }, { contacts: { some: { email: is } } }] },
+    select: { id: true, name: true, organizationId: true, organization: { select: { id: true, name: true } } },
+  });
+}
+
 export type SupplierSession = { supplier: { id: string; name: string; organizationId: string }; organization: { id: string; name: string }; email: string };
 
 /** The signed-in supplier, or null. Re-checks the supplier is still active, so blocking a vendor cuts access at once. */
@@ -23,7 +32,7 @@ export async function getSupplierSession(): Promise<SupplierSession | null> {
   if (!token) return null;
   const c = verifyLink<{ s: string; m: string }>(token, "supplier-session");
   if (!c) return null;
-  const supplier = await prisma.supplier.findFirst({ where: { id: c.s, status: "ACTIVE" }, select: { id: true, name: true, organizationId: true, organization: { select: { id: true, name: true } } } });
+  const supplier = await supplierForContact(c.s, c.m);
   if (!supplier) return null;
   return { supplier: { id: supplier.id, name: supplier.name, organizationId: supplier.organizationId }, organization: supplier.organization, email: c.m };
 }

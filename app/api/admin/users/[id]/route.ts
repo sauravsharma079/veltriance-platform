@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/api-auth";
+import { logAudit } from "@/lib/audit";
+import { outsideWorkspace } from "@/lib/workspace-refs";
+import { authIdFor } from "@/lib/user-status";
 
 // AdminAgent's edit flow (and now the manual Users UI) has been sending
 // addWorkspaceRoleId/removeWorkspaceRoleId, addContentGroupId/removeContentGroupId,
@@ -58,16 +61,25 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
     return NextResponse.json({ success: true });
   }
 
+  if (body.role !== undefined && !["REQUESTOR", "APPROVER", "PROCUREMENT", "ADMIN"].includes(body.role)) return NextResponse.json({ error: "Unknown role" }, { status: 422 });
+  if (id === admin.profile.id && (body.inviteStatus === "INACTIVE" || (body.role !== undefined && body.role !== "ADMIN")))
+    return NextResponse.json({ error: "You can't deactivate yourself or remove your own Admin role. Ask another Admin to do it." }, { status: 422 });
+  if (body.managerId) {
+    const outside = body.managerId === id ? "Someone can't be their own manager" : await outsideWorkspace(admin.organizationId, { users: [body.managerId] });
+    if (outside) return NextResponse.json({ error: outside }, { status: 422 });
+  }
+
   const user = await prisma.user.update({
-    where: { id },
+    where: { id }, omit: { inviteToken: true, authId: true },
     data: {
+      ...(body.inviteStatus !== undefined && { authId: authIdFor(body.inviteStatus, existing.authId) }),
       name: body.name,
       role: body.role,
       jobTitle: body.jobTitle,
       department: body.department,
       inviteStatus: body.inviteStatus,
       employeeId: body.employeeId,
-      managerId: body.managerId || null,
+      managerId: body.managerId === undefined ? undefined : body.managerId || null, // leaving it out keeps it
       businessUnit: body.businessUnit,
       costCenter: body.costCenter,
       addressLine1: body.addressLine1,
@@ -78,6 +90,9 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
       country: body.country,
     },
   });
+  // Who changed someone's access, and from what, is the first thing asked after an incident.
+  const changed = Object.fromEntries((["role", "inviteStatus", "managerId"] as const).filter(k => user[k] !== existing[k]).map(k => [k, { from: existing[k], to: user[k] }]));
+  await logAudit({ organizationId: admin.organizationId, userId: admin.profile.id, userName: admin.profile.name, action: "UPDATED", entity: "USER", entityId: id, entityLabel: user.name, details: changed });
   return NextResponse.json({ user });
 }
 
@@ -88,6 +103,8 @@ export async function DELETE(_req: NextRequest, context: { params: Promise<{ id:
   const existing = await prisma.user.findFirst({ where: { id, organizationId: admin.organizationId } });
   if (!existing) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   if (id === admin.profile.id) return NextResponse.json({ error: "You can't delete your own account." }, { status: 400 });
-  await prisma.user.delete({ where: { id } });
+  try { await prisma.user.delete({ where: { id } }); }
+  catch { return NextResponse.json({ error: `${existing.name} has requests or other records, so they can't be deleted. Set their status to Inactive instead: they lose access straight away.` }, { status: 409 }); }
+  await logAudit({ organizationId: admin.organizationId, userId: admin.profile.id, userName: admin.profile.name, action: "DELETED", entity: "USER", entityId: id, entityLabel: existing.name });
   return NextResponse.json({ success: true });
 }

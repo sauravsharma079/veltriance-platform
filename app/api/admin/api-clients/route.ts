@@ -1,43 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
-import { getMemberOrganization } from "@/lib/tenant";
 import { requireAdmin } from "@/lib/api-auth";
 import { logAudit } from "@/lib/audit";
 import crypto from "crypto";
 import { errorMessage } from "@/lib/errors";
 
+/** The stored hash of a client's secret never leaves the server. */
+const HIDE = { clientSecretHash: true } as const;
+
 export async function GET() {
-  try {
-    const sb = await createClient();
-    const { data: { user } } = await sb.auth.getUser();
-    if (!user) return NextResponse.json({ clients: [] });
-    const org = await getMemberOrganization(user.id);
-    if (!org) return NextResponse.json({ clients: [] });
-
-    // Try with _count first, fall back without it
-    let clients: any[] = [];
-    try {
-      clients = await (prisma.apiClient.findMany as any)({
-        where: { organizationId: org.id },
-        orderBy: { createdAt: "desc" },
-        include: { _count: { select: { tokens: true } } },
-      });
-    } catch {
-      // tokens relation may not exist — fetch without _count
-      clients = await prisma.apiClient.findMany({
-        where: { organizationId: org.id },
-        orderBy: { createdAt: "desc" },
-      });
-      // Add fake _count so page doesn't crash
-      clients = clients.map(c => ({ ...c, _count: { tokens: 0 } }));
-    }
-
-    return NextResponse.json({ clients });
-  } catch (e) {
-    console.error("[api-clients GET]", errorMessage(e));
-    return NextResponse.json({ clients: [] });
-  }
+  const admin = await requireAdmin();
+  if (!admin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  const clients = await prisma.apiClient.findMany({ where: { organizationId: admin.organizationId }, orderBy: { createdAt: "desc" }, omit: HIDE, include: { _count: { select: { tokens: true } } } });
+  return NextResponse.json({ clients });
 }
 
 export async function POST(req: NextRequest) {
@@ -52,30 +27,10 @@ export async function POST(req: NextRequest) {
     const rawSecret   = "vlt_secret_"  + crypto.randomBytes(20).toString("hex");
     const secretHash  = crypto.createHash("sha256").update(rawSecret).digest("hex");
 
-    let client: any;
-    // Try clientSecretHash first (hashed), then clientSecret (plain)
-    try {
-      client = await (prisma.apiClient.create as any)({
-        data: {
-          organizationId: admin.organizationId, name: name.trim(),
-          description: description || null, clientId: rawClientId,
-          clientSecretHash: secretHash,
-          scopes: Array.isArray(scopes) ? scopes : [], active: true,
-        },
-      });
-    } catch {
-      client = await (prisma.apiClient.create as any)({
-        data: {
-          organizationId: admin.organizationId, name: name.trim(),
-          description: description || null, clientId: rawClientId,
-          clientSecret: rawSecret,
-          scopes: Array.isArray(scopes) ? scopes : [], active: true,
-        },
-      });
-    }
-
-    // Attach _count so page renders correctly
-    client._count = { tokens: 0 };
+    const client = await prisma.apiClient.create({
+      omit: HIDE, include: { _count: { select: { tokens: true } } },
+      data: { organizationId: admin.organizationId, name: name.trim(), description: description || null, clientId: rawClientId, clientSecretHash: secretHash, scopes: Array.isArray(scopes) ? scopes : [], active: true },
+    });
 
     await logAudit({
       organizationId: admin.organizationId, userId: admin.profile.id, userName: admin.profile.name,

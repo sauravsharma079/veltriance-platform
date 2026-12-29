@@ -14,6 +14,9 @@ export function rateLimit(key: string, limit: number, windowMs: number, now = Da
 /** Limits per route group. Public endpoints are token-gated but unauthenticated, so they get the tightest caps. */
 export function limitFor(pathname: string, method: string): { name: string; limit: number; windowMs: number } | null {
   if (pathname.startsWith("/api/auth/") || pathname === "/api/supplier/login") return { name: "auth", limit: 10, windowMs: 60_000 };
+  if (pathname === "/api/oauth2/token") return { name: "token", limit: 30, windowMs: 60_000 };
+  if (pathname === "/api/organizations") return { name: "new-workspace", limit: 5, windowMs: 10 * 60_000 };
+  if (pathname === "/api/orgs") return { name: "workspace-search", limit: 30, windowMs: 60_000 };
   if (pathname.startsWith("/api/public/")) return { name: method === "GET" ? "public-read" : "public-write", limit: method === "GET" ? 60 : 20, windowMs: 60_000 };
   return null;
 }

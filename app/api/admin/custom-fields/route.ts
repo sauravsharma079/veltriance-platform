@@ -3,7 +3,7 @@ import { z } from "zod";
 import { CustomFieldEntity } from "@prisma/client";
 import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
-import { getCurrentOrganization } from "@/lib/tenant";
+import { getCurrentOrganization, getMemberOrganization } from "@/lib/tenant";
 import { errorMessage } from "@/lib/errors";
 
 async function requireAdmin() {
@@ -28,7 +28,7 @@ export async function GET(req: NextRequest) {
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return NextResponse.json({ fields: [] });
-    const org = await getCurrentOrganization();
+    const org = await getMemberOrganization(user.id);
     if (!org) return NextResponse.json({ fields: [] });
 
     const entityParam = req.nextUrl.searchParams.get("entity");

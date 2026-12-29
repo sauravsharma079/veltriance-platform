@@ -7,21 +7,13 @@ import { logAudit } from "@/lib/audit";
 import { errorMessage } from "@/lib/errors";
 
 export async function GET() {
-  try {
-    const sb = await createClient();
-    const { data: { user } } = await sb.auth.getUser();
-    if (!user) return NextResponse.json({ roles: [] });
-    const [profile, org] = await Promise.all([
-      prisma.user.findUnique({ where: { authId: user.id } }),
-      getCurrentOrganization(),
-    ]);
-    if (!profile || !org) return NextResponse.json({ roles: [] });
-    const roles = await prisma.workspaceRole.findMany({
-      where: { organizationId: org.id }, orderBy: { name: 'asc' },
-      include: { userRoles: { include: { user: { select: { id: true, name: true } } } } },
-    });
-    return NextResponse.json({ roles });
-  } catch { return NextResponse.json({ roles: [] }); }
+  const admin = await requireAdmin();
+  if (!admin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  const roles = await prisma.workspaceRole.findMany({
+    where: { organizationId: admin.organizationId }, orderBy: { name: "asc" },
+    include: { userRoles: { include: { user: { select: { id: true, name: true } } } } },
+  });
+  return NextResponse.json({ roles });
 }
 
 // Was missing entirely — AdminAgent's "Create a role" chat flow (and the Roles

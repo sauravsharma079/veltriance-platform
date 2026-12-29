@@ -5,10 +5,10 @@ import { prisma } from "@/lib/prisma";
 import { seatGuard } from "@/lib/licensing";
 import { getCurrentOrganization } from "@/lib/tenant";
 import { errorMessage } from "@/lib/errors";
-import { sendUserInvite } from "@/lib/user-invite";
+import { emailTaken, sendUserInvite } from "@/lib/user-invite";
 
 const inviteSchema = z.object({
-  email: z.string().email(),
+  email: z.string().trim().toLowerCase().email(),
   name: z.string().min(1),
   role: z.enum(["REQUESTOR", "APPROVER", "PROCUREMENT", "ADMIN"]).default("REQUESTOR"),
   department: z.string().optional(),
@@ -34,8 +34,7 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) return NextResponse.json({ error: parsed.error.flatten() }, { status: 422 });
   const { email, name, role, department } = parsed.data;
 
-  const existing = await prisma.user.findFirst({ where: { organizationId: organization.id, email } });
-  if (existing) return NextResponse.json({ error: "A user with this email already exists." }, { status: 409 });
+  if (await emailTaken(email)) return NextResponse.json({ error: "A user with this email already exists." }, { status: 409 });
 
   const invited = await prisma.user.create({ data: { organizationId: organization.id, email, name, role, department, invitedAt: new Date(), inviteStatus: "PENDING" } });
   try {

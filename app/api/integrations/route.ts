@@ -1,86 +1,49 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { getCurrentOrganization } from "@/lib/tenant";
+import { orgAccess } from "@/lib/org-access";
+import { logAudit } from "@/lib/audit";
 import { INTEGRATION_CATALOG } from "@/lib/integrations-catalog";
 
-async function getContext() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return null;
-  const [profile, organization] = await Promise.all([
-    prisma.user.findUnique({ where: { authId: user.id } }),
-    getCurrentOrganization(),
-  ]);
-  if (!profile || !organization || profile.organizationId !== organization.id) return null;
-  return { profile, organization };
-}
-
+/** What's connected and how it's doing. The stored credentials are never sent back, to anyone. */
 export async function GET() {
-  const ctx = await getContext();
-  if (!ctx) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
+  const a = await orgAccess({ roles: ["PROCUREMENT", "ADMIN"] });
+  if ("error" in a) return a.error;
   const connected = await prisma.integration.findMany({
-    where: { organizationId: ctx.organization.id },
+    where: { organizationId: a.org.id, key: { in: INTEGRATION_CATALOG.map(d => d.key) } }, omit: { config: true },
     include: { logs: { orderBy: { createdAt: "desc" }, take: 5 } },
   });
-
-  const connectedMap = Object.fromEntries(connected.map(c => [c.key, c]));
-
-  const integrations = INTEGRATION_CATALOG.map(def => ({
-    ...def,
-    id: connectedMap[def.key]?.id ?? null,
-    status: connectedMap[def.key]?.status ?? "DISCONNECTED",
-    lastSyncAt: connectedMap[def.key]?.lastSyncAt ?? null,
-    connectedAt: connectedMap[def.key]?.createdAt ?? null,
-    lastError: connectedMap[def.key]?.lastError ?? null,
-    syncCount: connectedMap[def.key]?.syncCount ?? 0,
-    errorCount: connectedMap[def.key]?.errorCount ?? 0,
-    logs: connectedMap[def.key]?.logs ?? [],
-  }));
-
-  return NextResponse.json({ integrations });
+  const byKey = new Map(connected.map(c => [c.key, c]));
+  const integrations = INTEGRATION_CATALOG.map(def => {
+    const c = byKey.get(def.key);
+    return {
+      ...def, id: c?.id ?? null, status: c?.status ?? "DISCONNECTED", lastSyncAt: c?.lastSyncAt ?? null, connectedAt: c?.createdAt ?? null,
+      lastError: c?.lastError ?? null, syncCount: c?.syncCount ?? 0, errorCount: c?.errorCount ?? 0, logs: c?.logs ?? [],
+    };
+  });
+  return NextResponse.json({ integrations, canEdit: a.profile.role === "ADMIN" });
 }
 
+const schema = z.object({ key: z.string(), config: z.record(z.string(), z.string().max(4000)).default({}) });
+
+/** Connects a system, or replaces its credentials. Supplier records, bank details included, are sent to the address given here, so it's for Admins. */
 export async function POST(req: NextRequest) {
-  const ctx = await getContext();
-  if (!ctx) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
-  const body = await req.json();
-  const { key, config } = body as { key: string; config: Record<string, string> };
-
+  const a = await orgAccess({ roles: ["ADMIN"] });
+  if ("error" in a) return a.error;
+  const parsed = schema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ error: "Invalid request" }, { status: 422 });
+  const { key, config } = parsed.data;
   const def = INTEGRATION_CATALOG.find(d => d.key === key);
   if (!def) return NextResponse.json({ error: "Unknown integration" }, { status: 400 });
-
-  const missing = def.fields.filter(f => f.required && !config?.[f.key]?.trim());
-  if (missing.length > 0)
-    return NextResponse.json({ error: `Missing required fields: ${missing.map(f => f.label).join(", ")}` }, { status: 422 });
+  const missing = def.fields.filter(f => f.required && !config[f.key]?.trim());
+  if (missing.length > 0) return NextResponse.json({ error: `Missing required fields: ${missing.map(f => f.label).join(", ")}` }, { status: 422 });
 
   const integration = await prisma.integration.upsert({
-    where: { organizationId_key: { organizationId: ctx.organization.id, key } },
-    create: {
-      key, name: def.name,
-      organizationId: ctx.organization.id,
-      status: "CONNECTED",
-      config: config ?? {},
-    },
-    update: {
-      status: "CONNECTED",
-      config: config ?? {},
-      lastError: null,
-      updatedAt: new Date(),
-    },
+    where: { organizationId_key: { organizationId: a.org.id, key } }, omit: { config: true },
+    create: { key, name: def.name, organizationId: a.org.id, status: "CONNECTED", config },
+    update: { status: "CONNECTED", config, lastError: null },
   });
-
-  // Log the connection event
-  await prisma.integrationLog.create({
-    data: {
-      integrationId: integration.id,
-      level: "INFO",
-      event: "CONNECTED",
-      message: `Successfully connected to ${def.name}`,
-    },
-  });
-
+  await prisma.integrationLog.create({ data: { integrationId: integration.id, level: "INFO", event: "CONNECTED", message: `Successfully connected to ${def.name}` } });
+  await logAudit({ organizationId: a.org.id, userId: a.profile.id, userName: a.profile.name, action: "UPDATED", entity: "INTEGRATION", entityId: integration.id, entityLabel: def.name, details: { connected: true } });
   return NextResponse.json({ integration }, { status: 201 });
 }

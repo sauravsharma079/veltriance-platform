@@ -1,68 +1,35 @@
 import { NextRequest, NextResponse } from "next/server";
+import { createHash, randomBytes, timingSafeEqual } from "crypto";
 import { prisma } from "@/lib/prisma";
-import crypto from "crypto";
 import { errorMessage } from "@/lib/errors";
 
+const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
+const LIFETIME_SEC = 3600;
+
+/** OAuth 2.0 client credentials: swaps a client's id and secret for a token that lasts an hour. Only the token's hash is stored. */
 export async function POST(req: NextRequest) {
   try {
-    let body: Record<string,string> = {};
-    const ct = req.headers.get("content-type") || "";
-    if (ct.includes("application/json")) {
-      body = await req.json();
-    } else {
-      const text = await req.text();
-      text.split("&").forEach(p => {
-        const [k,v] = p.split("=");
-        body[decodeURIComponent(k)] = decodeURIComponent(v||"");
-      });
-    }
-    const { grant_type, client_id, client_secret, scope } = body;
-    if (grant_type !== "client_credentials")
-      return NextResponse.json({ error: "unsupported_grant_type" }, { status: 400 });
-    if (!client_id || !client_secret)
+    const raw = await req.text();
+    let body: Record<string, unknown>;
+    try { body = (req.headers.get("content-type") ?? "").includes("application/json") ? JSON.parse(raw) : Object.fromEntries(new URLSearchParams(raw)); }
+    catch { return NextResponse.json({ error: "invalid_request" }, { status: 400 }); }
+    const { grant_type, client_id, client_secret, scope } = body ?? {};
+    if (grant_type !== "client_credentials") return NextResponse.json({ error: "unsupported_grant_type" }, { status: 400 });
+    if (typeof client_id !== "string" || typeof client_secret !== "string" || !client_id || !client_secret)
       return NextResponse.json({ error: "invalid_request", error_description: "client_id and client_secret required" }, { status: 400 });
 
     const client = await prisma.apiClient.findFirst({ where: { clientId: client_id, active: true } });
-    if (!client) return NextResponse.json({ error: "invalid_client" }, { status: 401 });
+    const good = client && timingSafeEqual(Buffer.from(sha256(client_secret)), Buffer.from(client.clientSecretHash.padEnd(64).slice(0, 64)));
+    if (!client || !good) return NextResponse.json({ error: "invalid_client", error_description: "Invalid client credentials" }, { status: 401 });
 
-    // Verify secret — try hash first, then plain
-    const secretHash = crypto.createHash("sha256").update(client_secret).digest("hex");
-    const c = client as any;
-    const validHash  = c.clientSecretHash && c.clientSecretHash === secretHash;
-    const validPlain = c.clientSecret     && c.clientSecret     === client_secret;
-    if (!validHash && !validPlain)
-      return NextResponse.json({ error: "invalid_client", error_description: "Invalid client credentials" }, { status: 401 });
+    const requested = typeof scope === "string" && scope.trim() ? scope.trim().split(/\s+/) : client.scopes;
+    const scopes = requested.filter(s => client.scopes.includes(s));
+    if (scopes.length === 0) return NextResponse.json({ error: "invalid_scope" }, { status: 400 });
 
-    // Validate scopes
-    const requestedScopes = scope ? scope.split(" ") : (c.scopes || []);
-    const grantedScopes   = requestedScopes.filter((s: string) => (c.scopes || []).includes(s));
-    if (grantedScopes.length === 0 && requestedScopes.length > 0)
-      return NextResponse.json({ error: "invalid_scope" }, { status: 400 });
-
-    // Generate token
-    const token = "vlt_" + crypto.randomBytes(32).toString("hex");
-    const expiresAt = new Date(Date.now() + 3600 * 1000); // 1 hour
-
-    try {
-      await (prisma.apiToken.create as any)({
-        data: {
-          apiClientId: client.id,
-          organizationId: c.organizationId,
-          token: crypto.createHash("sha256").update(token).digest("hex"),
-          scopes: grantedScopes,
-          expiresAt,
-        },
-      });
-    } catch { /* token table may not exist, still return token */ }
-
-    await (prisma.apiClient.update as any)({ where: { id: client.id }, data: { lastUsedAt: new Date() } }).catch(() => {});
-
-    return NextResponse.json({
-      access_token: token,
-      token_type:   "Bearer",
-      expires_in:   3600,
-      scope:        grantedScopes.join(" "),
-    });
+    const token = `vlt_${randomBytes(32).toString("hex")}`;
+    await prisma.apiToken.create({ data: { apiClientId: client.id, tokenHash: sha256(token), scopes, expiresAt: new Date(Date.now() + LIFETIME_SEC * 1000) } });
+    await prisma.apiClient.update({ where: { id: client.id }, data: { lastUsedAt: new Date() } }).catch(() => {});
+    return NextResponse.json({ access_token: token, token_type: "Bearer", expires_in: LIFETIME_SEC, scope: scopes.join(" ") }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     console.error("[oauth2/token]", errorMessage(e));
     return NextResponse.json({ error: "server_error" }, { status: 500 });

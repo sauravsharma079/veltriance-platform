@@ -6,20 +6,9 @@ import { requireAdmin } from "@/lib/api-auth";
 import { errorMessage } from "@/lib/errors";
 
 export async function GET() {
-  try {
-    const sb = await createClient();
-    const { data: { user } } = await sb.auth.getUser();
-    if (!user) return NextResponse.json({ groups: [] });
-    const [profile, org] = await Promise.all([
-      prisma.user.findUnique({ where: { authId: user.id } }),
-      getCurrentOrganization(),
-    ]);
-    if (!profile || !org) return NextResponse.json({ groups: [] });
-    const groups = await prisma.contentGroup.findMany({
-      where: { organizationId: org.id }, orderBy: { name: 'asc' },
-    });
-    return NextResponse.json({ groups });
-  } catch { return NextResponse.json({ groups: [] }); }
+  const admin = await requireAdmin();
+  if (!admin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  return NextResponse.json({ groups: await prisma.contentGroup.findMany({ where: { organizationId: admin.organizationId }, orderBy: { name: "asc" } }) });
 }
 
 // Was missing entirely, same as roles/route.ts — AdminAgent's "Create content group"

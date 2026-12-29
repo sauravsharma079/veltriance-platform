@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
+import { logAudit } from "@/lib/audit";
 import { getCurrentOrganization } from "@/lib/tenant";
 
 const IMPERSONATION_COOKIE = "vt_impersonate";
@@ -31,6 +32,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "You can't impersonate yourself" }, { status: 400 });
   }
 
+  await logAudit({ organizationId: organization.id, userId: admin.id, userName: admin.name, action: "UPDATED", entity: "USER", entityId: target.id, entityLabel: target.name, details: { viewedAs: true } });
   const response = NextResponse.json({
     success: true,
     target: { name: target.name, email: target.email, role: target.role },
@@ -39,6 +41,7 @@ export async function POST(req: NextRequest) {
   // Store: targetUserId|adminUserId so we can validate and restore on exit
   response.cookies.set(IMPERSONATION_COOKIE, `${target.id}|${admin.id}`, {
     httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
     path: "/",
     maxAge: 60 * 60, // 1 hour max

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
+import { safePath } from "@/lib/safe-path";
 
 type Stage = "checking" | "form" | "expired";
 
@@ -26,7 +27,7 @@ export default function SetPasswordPage() {
       const q = new URLSearchParams(window.location.search);
       const target = q.get("next");
       // Only ever send people somewhere inside this app.
-      if (target && target.startsWith("/") && !target.startsWith("//")) setNext(target);
+      setNext(safePath(target));
       setWelcome(target === "/onboarding");
       const supabase = createClient();
       const tokenHash = q.get("token_hash");
@@ -46,9 +47,11 @@ export default function SetPasswordPage() {
     if (password.length < 8) { setError("Choose a password of at least 8 characters."); return; }
     if (password !== confirm) { setError("The two passwords don't match."); return; }
     setLoading(true);
-    const { error } = await createClient().auth.updateUser({ password });
+    const supabase = createClient();
+    const { error } = await supabase.auth.updateUser({ password });
+    if (error) { setLoading(false); setError(error.message); return; }
+    await supabase.auth.signOut({ scope: "others" }); // anyone still signed in with the old password is out
     setLoading(false);
-    if (error) { setError(error.message); return; }
     router.push(next);
     router.refresh();
   }

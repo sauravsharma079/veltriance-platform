@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
+import { moduleGuard } from "@/lib/licensing";
 import { getCurrentOrganization } from "@/lib/tenant";
 import { decideIntakeRoute } from "@/lib/ai/intake-decision";
 import type { ExtractedRequirement } from "@/lib/ai/nlu";
@@ -21,6 +22,8 @@ export async function POST(req: NextRequest) {
     ]);
     if (!profile || !organization || profile.organizationId !== organization.id)
       return NextResponse.json({ error: "Profile not found" }, { status: 404 });
+    const blocked = moduleGuard(organization, "INTAKE_TO_PO");
+    if (blocked) return blocked;
 
     const body = await req.json() as { category?: string; quantity?: number | null; title?: string };
     if (!body.category) return NextResponse.json({ error: "category is required" }, { status: 400 });

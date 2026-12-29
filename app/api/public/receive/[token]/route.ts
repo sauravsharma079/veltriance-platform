@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { NOT_DEACTIVATED } from "@/lib/user-status";
 import { verifyLink } from "@/lib/signed-links";
 import { postReceipt, mayReceive, RECEIVABLE } from "@/lib/receiving";
 
@@ -11,7 +12,7 @@ import { postReceipt, mayReceive, RECEIVABLE } from "@/lib/receiving";
 async function load(token: string) {
   const link = verifyLink<{ p: string; u: string }>(token, "receive");
   if (!link) return null;
-  const user = await prisma.user.findUnique({ where: { id: link.u }, select: { id: true, name: true, role: true, organizationId: true } });
+  const user = await prisma.user.findFirst({ where: { id: link.u, ...NOT_DEACTIVATED }, select: { id: true, name: true, role: true, organizationId: true } });
   const po = user ? await prisma.purchaseOrder.findFirst({ where: { id: link.p, organizationId: user.organizationId }, include: { lineItems: { orderBy: { createdAt: "asc" } }, supplier: { select: { name: true } }, organization: { select: { name: true } } } }) : null;
   if (!user || !po) return null;
   const outstanding = po.lineItems.map(l => ({ id: l.id, description: l.description, unit: l.unit, remaining: Math.round((Number(l.quantity) - Number(l.receivedQty)) * 100) / 100 })).filter(l => l.remaining > 0);

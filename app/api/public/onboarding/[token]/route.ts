@@ -27,11 +27,13 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ token: str
   const reqs = requirementsFor(supplier.country);
   const answers = (supplier.customFieldAnswers ?? {}) as Record<string, unknown>;
   const decl = (profile?.riskDeclarations ?? {}) as Record<string, unknown>;
-  const p = (profile ?? {}) as Record<string, unknown>;
+  // The link outlives onboarding (it then just says where things stand), so once it's closed, tax and bank details stay out of it.
+  const open = supplier.status === "PENDING_APPROVAL";
+  const p = (open ? profile ?? {} : {}) as Record<string, unknown>;
 
   return NextResponse.json({
     organization: sup.organization.name,
-    supplier: { name: supplier.name, country: supplier.country ?? "Other", status: supplier.status, canEdit: supplier.status === "PENDING_APPROVAL", submittedAt: supplier.portalSubmittedAt },
+    supplier: { name: supplier.name, country: supplier.country ?? "Other", status: supplier.status, canEdit: open, submittedAt: supplier.portalSubmittedAt },
     countries: SUPPORTED_COUNTRIES,
     requirements: {
       taxFields: reqs.taxFields, bankFields: reqs.bankFields,
@@ -40,7 +42,7 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ token: str
     profile: Object.fromEntries(PROFILE_KEYS.map(k => [k, p[k] ?? (k === "womenOwned" || k === "minorityOwned" || k === "smallBusiness" ? false : "")])),
     documents: documents.map(d => ({ id: d.id, type: d.type, label: DOC_TYPE_LABELS[d.type] ?? d.type, name: d.name, status: d.status, rejectedNote: d.rejectedNote, uploadedAt: d.createdAt, expiryDate: d.expiryDate })),
     declarations: { defs: DECLARATIONS, values: Object.fromEntries(DECLARATIONS.map(d => [d.key, typeof decl[d.key] === "boolean" ? decl[d.key] : null])) },
-    questions: questions.map(q => ({ fieldKey: q.fieldKey, name: q.name, fieldType: q.fieldType, required: q.required, options: q.options, helpText: q.helpText, value: answers[q.fieldKey] ?? "" })),
+    questions: questions.map(q => ({ fieldKey: q.fieldKey, name: q.name, fieldType: q.fieldType, required: q.required, options: q.options, helpText: q.helpText, value: open ? answers[q.fieldKey] ?? "" : "" })),
     checklist,
   });
 }

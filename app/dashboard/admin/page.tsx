@@ -268,7 +268,7 @@ export default function AdminPage() {
   }
 
   // Tell the admin what really happened with the invitation — and hand them the link if email didn't go.
-  function reportInvite(invite: { emailed: boolean; link: string; emailNote?: string } | null | undefined, inviteError?: string | null) {
+  function reportInvite(invite: { emailed: boolean; link?: string; emailNote?: string } | null | undefined, inviteError?: string | null) {
     if (inviteError) alert(`The user was created, but the invitation could not be prepared: ${inviteError}\n\nUse \"Resend invite\" on their row once this is fixed.`);
     else if (invite && !invite.emailed) window.prompt(`The user was created, but the invitation email could not be sent (${invite.emailNote ?? "unknown reason"}).\n\nCopy this link and send it to them yourself:`, invite.link);
     else if (invite) alert("Invitation emailed.");

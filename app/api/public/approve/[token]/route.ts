@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { NOT_DEACTIVATED } from "@/lib/user-status";
 import { canActOnStep } from "@/lib/approval-matrix";
 import { verifyApprovalToken } from "@/lib/approval-notify";
 import { activeDelegators } from "@/lib/approval-delegation";
@@ -13,7 +14,7 @@ import { decideStep } from "@/lib/requisition-approval";
 async function load(token: string) {
   const link = verifyApprovalToken(token);
   if (!link) return null;
-  const user = await prisma.user.findUnique({ where: { id: link.u }, select: { id: true, name: true, role: true, organizationId: true } });
+  const user = await prisma.user.findFirst({ where: { id: link.u, ...NOT_DEACTIVATED }, select: { id: true, name: true, role: true, organizationId: true } });
   const req = await prisma.requisition.findFirst({
     where: { id: link.r, organizationId: user?.organizationId ?? "-" },
     include: { requestor: { select: { name: true } }, organization: { select: { name: true } }, approvalSteps: { orderBy: { sequence: "asc" } }, lineItems: { select: { description: true, quantity: true, unitPrice: true, lineTotal: true, supplier: { select: { name: true } } }, take: 15 } },

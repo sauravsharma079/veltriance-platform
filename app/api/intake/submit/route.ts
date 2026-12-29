@@ -3,6 +3,7 @@ import { z } from "zod";
 import { RequisitionStatus, ApprovalStepType, RequisitionPriority, Prisma } from "@prisma/client";
 import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
+import { outsideWorkspace } from "@/lib/workspace-refs";
 import { moduleGuard } from "@/lib/licensing";
 import { generateRequisitionNumber } from "@/lib/requisition-number";
 import { STATUS_FOR_STEP } from "@/lib/approval-matrix";
@@ -121,6 +122,9 @@ export async function POST(req: NextRequest) {
         glCoding: d.glCoding,
       }];
     }
+
+    const outside = await outsideWorkspace(organization.id, { suppliers: lineItems.map(l => l.supplierId), charts: [d.chartOfAccountId, ...lineItems.map(l => l.glCoaId)] });
+    if (outside) return NextResponse.json({ error: outside }, { status: 422 });
 
     // Calculate totals
     const lineItemsWithTotals = lineItems.map(li => {

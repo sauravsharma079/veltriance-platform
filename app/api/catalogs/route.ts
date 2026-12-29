@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
+import { outsideWorkspace } from "@/lib/workspace-refs";
 import { getCurrentOrganization } from "@/lib/tenant";
 import { resolveReadActor } from "@/lib/api-auth";
 import { logAudit } from "@/lib/audit";
@@ -94,6 +95,8 @@ export async function POST(req: NextRequest) {
     if (!parsed.success) return NextResponse.json({ error: zodErrorMessage(parsed.error) }, { status: 422 });
     const d = parsed.data;
 
+    const outside = await outsideWorkspace(ctx.organization.id, { suppliers: [d.supplierId] });
+    if (outside) return NextResponse.json({ error: outside }, { status: 422 });
     const catalog = await prisma.catalog.create({
       data: { organizationId: ctx.organization.id, ...d },
       select: CATALOG_SELECT,

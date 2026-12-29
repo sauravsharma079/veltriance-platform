@@ -344,7 +344,7 @@ async function addLookupValues(typeName: string, raw: string): Promise<{ ok: boo
 // Create dispatchers
 // ─────────────────────────────────────────────────────────────────────────────
 
-async function createUser(data: Record<string,string>, sendInvite: boolean): Promise<{ ok: boolean; error?: string; invite?: { emailed: boolean; link: string; emailNote?: string } | null; inviteError?: string | null }> {
+async function createUser(data: Record<string,string>, sendInvite: boolean): Promise<{ ok: boolean; error?: string; invite?: { emailed: boolean; link?: string; emailNote?: string } | null; inviteError?: string | null }> {
   const [rolesRes, groupsRes, coasRes, usersRes] = await Promise.all([
     fetch("/api/admin/roles").then(r => r.json()),
     fetch("/api/admin/content-groups").then(r => r.json()),
