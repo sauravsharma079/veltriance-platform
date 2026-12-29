@@ -1,6 +1,7 @@
 import type { Prisma, Supplier } from "@prisma/client";
 import { z } from "zod";
 import { logAudit } from "@/lib/audit";
+import { supplierSideProblem } from "@/lib/contract-invites";
 import { sendEmail } from "@/lib/email";
 import { rematchInvoicesForSupplier } from "@/lib/invoicing";
 import { hasModule } from "@/lib/licensing";
@@ -44,7 +45,14 @@ export async function editSupplier(opts: { organizationId: string; actor: Actor;
   if (!opts.mayEditBank && BANK.some(k => d[k] !== undefined)) return fail(403, "Only Procurement or an Admin can change bank details");
   if (d.assignedUserId && !(await prisma.user.findFirst({ where: { id: d.assignedUserId, organizationId: opts.organizationId }, select: { id: true } }))) return fail(422, "That person isn't in this workspace");
   const changed = (Object.keys(d) as (keyof typeof d)[]).filter(k => d[k] !== undefined && d[k] !== supplier[k]);
-  const data = Object.fromEntries(changed.map(k => [k, d[k]])) as Prisma.SupplierUncheckedUpdateInput;
+  const moved = changed.includes("contactEmail") && (d.contactEmail ?? "") !== (supplier.contactEmail ?? "").toLowerCase();
+  const wrong = moved && d.contactEmail ? await supplierSideProblem(opts.organizationId, [d.contactEmail]) : null;
+  if (wrong) return fail(422, wrong);
+  const data: Prisma.SupplierUncheckedUpdateInput = {
+    ...Object.fromEntries(changed.map(k => [k, d[k]])),
+    // The onboarding link belongs to the old mailbox, so it stops working, and the new one hasn't been invited yet.
+    ...(moved && { portalTokenHash: null, ...(supplier.status === "PENDING_APPROVAL" && !supplier.portalSubmittedAt && { portalInvitedAt: null, onboardingReminders: 0, lastOnboardingReminderAt: null }) }),
+  };
   const updated = await prisma.supplier.update({ where: { id: supplier.id }, data, omit: PRIVATE_FIELDS });
   if (changed.length === 0) return { ok: true, supplier: updated };
   // Where orders and sign-in links go is worth seeing exactly. Bank numbers are named but never copied into the log.
@@ -62,6 +70,8 @@ export async function createSupplier(opts: { organizationId: string; actor: Acto
   const parsed = createSchema.safeParse(opts.body);
   if (!parsed.success) return fail(422, problem(parsed.error));
   const d = parsed.data, { organizationId, actor } = opts;
+  const wrong = d.contactEmail ? await supplierSideProblem(organizationId, [d.contactEmail]) : null;
+  if (wrong) return fail(422, wrong);
   const same = await prisma.supplier.findFirst({ where: { organizationId, OR: [{ name: { equals: d.name, mode: "insensitive" } }, ...(d.taxId ? [{ taxId: d.taxId }] : [])] }, select: { name: true, code: true } });
   if (same) return fail(409, `${same.name}${same.code ? ` (${same.code})` : ""} is already on file`);
   const supplier = await withNumber("SUPPLIER", organizationId, code => prisma.supplier.create({ data: { ...d, organizationId, code, status: "PENDING_APPROVAL", onboardingStage: "REGISTRATION", currency: d.currency ?? "INR", requestedById: actor.id ?? null }, omit: PRIVATE_FIELDS }));

@@ -90,7 +90,7 @@ export default async function SupplierPage({ params }: { params: Promise<{ id: s
               {advice && missing.length === 0 && <div className="mt-3 border-l-2 border-brand pl-4 text-sm"><p className="font-medium text-gray-900">{ADVICE[advice.decision]}</p><p className="mt-1 whitespace-pre-line break-words text-gray-700">{advice.reasoning}</p></div>}
               {missing.length > 0 && <Missing items={missing} />}
               {manage && missing.length > 0 && !s.contactEmail && <p className="mt-4 text-sm text-amber-800">There&apos;s no contact email, so they can&apos;t be invited. Add one under Edit details.</p>}
-              {manage && <OnboardingDecision id={s.id} name={s.name} email={s.contactEmail} invited={!!s.portalInvitedAt} submitted={!!s.portalSubmittedAt} missing={missing.length} onboarding={risk} />}
+              {manage && <OnboardingDecision id={s.id} name={s.name} email={s.contactEmail} invited={!!s.portalInvitedAt} missing={missing.length} onboarding={risk} />}
             </Panel>
           )}
 

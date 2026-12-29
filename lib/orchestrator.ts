@@ -94,13 +94,14 @@ export async function startSourcing(opts: { requisitionId: string; organizationI
   await logAudit({ organizationId: opts.organizationId, userName: "Orchestrator", action: "CREATED", entity: "SOURCING", entityId: event.id, entityLabel: `${event.eventNumber} ${event.title}`, details: { fromRequisition: req.requisitionNumber, invited: shortlist.length } });
 
   // Publish straight away only when the org has let agents act, and only if there's a real field to invite.
-  let published = false;
+  let published = false, missed = 0;
   if (req.organization.agentAutonomy !== "SUGGEST" && shortlist.length >= 2) {
     const r = await transitionEvent({ org: { id: opts.organizationId, name: req.organization.name }, profile: { id: owner.id, name: owner.name }, id: event.id, action: "publish", origin: publicBaseUrl() });
     published = r.status === 200;
+    missed = ((r.json as { invites?: { emailed: boolean }[] }).invites ?? []).filter(i => !i.emailed).length;
   }
   const link = `${publicBaseUrl()}/dashboard/sourcing/${event.id}`;
-  const why = shortlist.length < 2 ? "There aren't enough suitable suppliers to invite yet — add some." : published ? "Invitations have been sent." : "Review it and publish when you're ready.";
+  const why = shortlist.length < 2 ? "There aren't enough suitable suppliers to invite yet — add some." : published ? missed ? `${missed} of the ${shortlist.length} invitations couldn't be emailed. Open the request, check the addresses under Suppliers and send them again.` : "Invitations have been sent." : "Review it and publish when you're ready.";
   await Promise.all(staff.map(u => sendEmail({ to: u.email, subject: `Sourcing started: ${req.title}`, text: `Hello ${u.name},\n\n${req.requisitionNumber} (${req.title}, ${req.currency} ${Number(req.totalAmount).toLocaleString()}) was approved and, by policy, is going out for competitive quotes. A request for quotation was created automatically with ${shortlist.length} supplier(s) shortlisted. ${why}\n\n${link}\n\n${req.organization.name}` }).catch(() => {})));
   return { id: event.id, published, invited: shortlist.length };
 }

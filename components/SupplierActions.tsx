@@ -5,23 +5,35 @@ import { AskReason, Err, Field, field, primary, secondary, textButton } from "@/
 import { useAction } from "@/components/useAction";
 
 /** Invite, approve or turn down a supplier that's still onboarding. */
-export function OnboardingDecision({ id, name, email, invited, submitted, missing, onboarding }: { id: string; name: string; email: string | null; invited: boolean; submitted: boolean; missing: number; onboarding: boolean }) {
+export function OnboardingDecision({ id, name, email, invited, missing, onboarding }: { id: string; name: string; email: string | null; invited: boolean; missing: number; onboarding: boolean }) {
   const { run, error, busy, sending } = useAction();
-  const [invite, setInvite] = useState<{ link: string; emailed: boolean; emailNote?: string } | null>(null);
-  const [copied, setCopied] = useState(false);
-  const ready = missing === 0;
+  const [sent, setSent] = useState<{ email: string; emailed: boolean; emailNote?: string } | null>(null);
+  const [fixing, setFixing] = useState<string | null>(null);
+  const ready = missing === 0, canSend = onboarding && !ready && !!email;
+  const send = async (to?: string) => {
+    setSent(null);
+    const r = await run("invite", { url: `/api/suppliers/${id}/onboarding-invite`, body: { email: to } });
+    if (r) { setSent(r.invite as never); setFixing(null); }
+  };
   return (
     <div className="mt-4">
-      {invite && (
-        <div role="status" className="mb-4 rounded-lg bg-brand-soft px-4 py-3 text-sm text-gray-700">
-          <p>{invite.emailed ? `Sent to ${email}. ` : `The email didn't go out (${invite.emailNote ?? "no reason given"}), so please pass on this link yourself. `}Earlier links have stopped working, and this one is only shown now.</p>
-          <div className="mt-2 flex items-center gap-3"><input readOnly aria-label="Onboarding link" value={invite.link} className="min-w-0 flex-1 rounded border border-gray-300 bg-white px-2 py-1 font-mono text-xs" /><button onClick={() => navigator.clipboard.writeText(invite.link).then(() => setCopied(true), () => {})} className={textButton}>{copied ? "Copied" : "Copy"}</button></div>
-        </div>
+      {sent && (
+        <p role="status" className={`mb-4 rounded-lg px-4 py-3 text-sm ${sent.emailed ? "bg-brand-soft text-gray-700" : "bg-amber-50 text-amber-900"}`}>
+          {sent.emailed ? `Onboarding link emailed to ${sent.email}. Any earlier link has stopped working.` : `The email to ${sent.email} didn't go out: ${sent.emailNote ?? "no reason given"}. Check the address and send it again.`}
+        </p>
+      )}
+      {canSend && fixing === null && <p className="mb-3 break-words text-sm text-gray-600">Their onboarding link goes to {email}. <button disabled={busy} onClick={() => setFixing(email)} className={textButton}>Change email</button></p>}
+      {canSend && fixing !== null && (
+        <form onSubmit={e => { e.preventDefault(); send(fixing); }} className="mb-4 rounded-xl border border-brand/25 bg-white p-5">
+          <Field label={`New email for ${name}`}><input required autoFocus type="email" value={fixing} onChange={e => setFixing(e.target.value)} className={field} /></Field>
+          <p className="mt-2 text-sm text-gray-500">The link sent to the old address stops working. The change is kept in the supplier&apos;s history.</p>
+          <div className="mt-4 flex flex-wrap gap-2.5"><button disabled={busy} className={primary}>{sending === "invite" ? "Sending…" : "Save and send"}</button><button type="button" disabled={busy} onClick={() => setFixing(null)} className={secondary}>Cancel</button></div>
+        </form>
       )}
       <Err>{error}</Err>
       <div className="flex flex-wrap items-start gap-2.5">
         {ready && <button disabled={busy} onClick={() => run("approve", { url: `/api/suppliers/${id}/status`, body: { to: "ACTIVE" } })} className={primary}>{sending === "approve" ? "Approving…" : "Approve"}</button>}
-        {onboarding && !ready && !submitted && email && <button disabled={busy} onClick={async () => { const r = await run("invite", { url: `/api/suppliers/${id}/onboarding-invite` }); if (r) { setCopied(false); setInvite(r.invite as never); } }} className={primary}>{sending === "invite" ? "Sending…" : invited ? "Send a reminder" : "Send them the onboarding link"}</button>}
+        {canSend && fixing === null && <button disabled={busy} onClick={() => send()} className={primary}>{sending === "invite" ? "Sending…" : invited ? "Send again" : "Send them the onboarding link"}</button>}
         <AskReason label="Turn down" red title={`Turn down ${name}?`} note="They can't be ordered from. Whoever asked for them is told why. You can bring them back into review later." submit="Turn down" call={{ url: `/api/suppliers/${id}/status`, body: { to: "INACTIVE" } }} />
       </div>
     </div>

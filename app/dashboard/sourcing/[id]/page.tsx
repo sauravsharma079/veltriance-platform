@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Sparkles, Copy, Check, Loader2, Trash2, Plus, Trophy } from "lucide-react";
+import { Sparkles, Loader2, Trash2, Plus, Trophy } from "lucide-react";
 import { ActivityLog } from "@/components/ActivityLog";
 import { SOURCING_STATUS_STYLE } from "@/lib/contract-ui";
 import { request } from "@/lib/request";
@@ -11,12 +11,12 @@ type Item = { id?: string; description: string; quantity: number; unit: string |
 type Question = { id: string; text: string; required: boolean };
 type Line = { itemId: string; unitPrice: string; leadTimeDays: number | null };
 type Bid = { totalAmount: string; leadTimeDays: number | null; paymentTerms: string | null; validityDays: number | null; notes: string | null; revision: number; submittedAt: string; lines: Line[]; answers: Record<string, string> | null };
-type Invite = { id: string; name: string; email: string; status: string; supplierId: string | null; declineReason: string | null; supplier: { id?: string; status?: string; onboardingStage?: string | null; riskLevel: string | null; rating: number | null } | null; bid: Bid | null };
+type Invite = { id: string; name: string; email: string; status: string; invitedAt: string | null; supplierId: string | null; declineReason: string | null; supplier: { id?: string; status?: string; onboardingStage?: string | null; riskLevel: string | null; rating: number | null } | null; bid: Bid | null };
 type Score = { inviteId: string; score: number; rank: number; isLowest: boolean; priceScore: number };
 type Evaluation = { summary: string; recommendedInviteId: string; notes: { inviteId: string; note: string }[]; by: string };
 type EventT = { id: string; eventNumber: string; title: string; type: string; status: string; description: string | null; category: string | null; currency: string; deadline: string | null; requiredDate: string | null; deliveryLocation: string | null; terms: string | null; questions: Question[] | null; evaluation: Evaluation | null; owner: { name: string }; items: Item[]; invites: Invite[]; awardedInviteId: string | null; awardReason: string | null; awardedContractId: string | null; awardedPoId: string | null };
 type Proposal = { id: string; tool: string; input: Record<string, unknown>; rationale: string | null };
-type BidLink = { inviteId: string; name: string; email: string; link: string; emailed: boolean; emailNote?: string };
+type Sent = { inviteId: string; name: string; email: string; emailed: boolean; emailNote?: string };
 
 const TABS = ["Request", "Suppliers", "Bids", "Activity"] as const;
 const input = "w-full text-sm border border-gray-200 rounded-lg px-3 py-2 bg-white";
@@ -37,8 +37,8 @@ export default function SourcingEventPage() {
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null); const [info, setInfo] = useState<string | null>(null);
-  const [links, setLinks] = useState<BidLink[]>([]);
-  const [copied, setCopied] = useState<string | null>(null);
+  const [sent, setSent] = useState<Sent[]>([]);
+  const [fixing, setFixing] = useState<{ id: string; email: string } | null>(null);
   const [suppliers, setSuppliers] = useState<{ id: string; name: string }[]>([]);
   const [pick, setPick] = useState(""); const [ext, setExt] = useState({ name: "", email: "" });
   const [aiText, setAiText] = useState("");
@@ -78,7 +78,7 @@ export default function SourcingEventPage() {
     items: form.items.filter(i => i.description.trim().length >= 2 && Number(i.quantity) > 0).map(i => ({ description: i.description, quantity: Number(i.quantity), unit: i.unit || null, specification: i.specification || null, targetPrice: i.targetPrice === "" || i.targetPrice == null ? null : Number(i.targetPrice) })),
   }, () => setInfo("Saved."));
 
-  const transition = (action: string, extra?: object) => call(action, `/api/sourcing/${id}/transition`, "POST", { action, ...extra }, d => { if (d.invites?.length) { setLinks(d.invites); setTab("Suppliers"); } if (d.warnings?.length) setInfo(`Awarded. Note: ${d.warnings.join(" ")}`); });
+  const transition = (action: string, extra?: object) => call(action, `/api/sourcing/${id}/transition`, "POST", { action, ...extra }, d => { if (d.invites?.length) { setSent(d.invites); setTab("Suppliers"); } if (d.warnings?.length) setInfo(`Awarded. Note: ${d.warnings.join(" ")}`); });
 
   async function runAgent(key: string, instruction?: string) {
     setBusy(`ai-${key}`); setError(null); setInfo(null);
@@ -97,7 +97,7 @@ export default function SourcingEventPage() {
     if (!res.ok) setError(d?.error ?? "Could not record your decision"); else if (d.action?.status === "FAILED") setError(`It couldn't be applied: ${d.action.error}`); else setInfo(decision === "approve" ? "Applied." : "Proposal rejected.");
     await load();
   }
-  const copy = (link: string, k: string) => { navigator.clipboard.writeText(link); setCopied(k); setTimeout(() => setCopied(null), 1500); };
+  const sendLink = (iid: string, email?: string) => { setSent([]); return call(`s-${iid}`, `/api/sourcing/${id}/invites/${iid}/send`, "POST", { email }, d => { setSent([d.invite]); setFixing(null); }); };
 
   useEffect(() => {
     if (ev && search.get("setup") === "1" && !autoSetup.current && ev.status === "DRAFT" && ev.items.length === 0) { autoSetup.current = true; runAgent("rfq-assistant", "Set up this request from its description."); }
@@ -108,6 +108,7 @@ export default function SourcingEventPage() {
   if (!ev || !form) return <div className="p-8 text-sm text-gray-400">Loading…</div>;
 
   const bidders = ev.invites.filter(i => i.bid);
+  const canSend = (i: Invite) => ev.status === "OPEN" && i.status !== "DECLINED";
   const lowest = bidders.length ? Math.min(...bidders.map(i => Number(i.bid!.totalAmount))) : 0;
   const scoreOf = (iid: string) => scores.find(s => s.inviteId === iid);
   const ranked = [...bidders].sort((a, b) => (scoreOf(a.id)?.rank ?? 99) - (scoreOf(b.id)?.rank ?? 99));
@@ -142,20 +143,15 @@ export default function SourcingEventPage() {
       {ev.status === "AWARDED" && (() => { const w = ev.invites.find(i => i.id === ev.awardedInviteId); return w?.supplier && w.supplier.status !== "ACTIVE" ? (
         <div className="bg-amber-50 border border-amber-200 text-amber-900 text-xs px-4 py-3 rounded-xl"><strong>{w.name}</strong> is a new vendor and hasn&apos;t completed supplier onboarding ({(w.supplier.onboardingStage ?? "registration").toLowerCase().replace(/_/g, " ")}). You can draft the contract, but it can&apos;t be signed and no purchase order can be placed until they&apos;re approved. <Link href={`/dashboard/suppliers/${w.supplier.id}`} className="underline">Open their onboarding</Link>.</div>) : null; })()}
 
-      {links.length > 0 && (
-        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 space-y-2">
-          <p className="text-xs font-medium text-emerald-800">Bid links issued. Copy any that weren&apos;t emailed — they aren&apos;t shown again (you can re-issue one anytime).</p>
-          {links.map(i => (
-            <div key={i.inviteId} className="flex items-center gap-2 text-xs">
-              <span className="w-40 truncate text-gray-700">{i.name}</span>
-              <span className={i.emailed ? "text-emerald-700" : "text-amber-700"}>{i.emailed ? "emailed" : "not emailed"}</span>
-              <input readOnly value={i.link} className="flex-1 min-w-0 text-xs border border-gray-200 rounded px-2 py-1 bg-white font-mono" />
-              <button onClick={() => copy(i.link, i.inviteId)} className={ghost}>{copied === i.inviteId ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}</button>
-            </div>
-          ))}
-          {links.some(i => !i.emailed) && <p className="text-xs text-emerald-700">Not every email went out ({links.find(i => !i.emailed)?.emailNote}).</p>}
-        </div>
-      )}
+      {sent.length > 0 && (() => {
+        const missed = sent.filter(i => !i.emailed), list = (x: Sent[]) => x.map(i => `${i.name} (${i.email})`).join(", ");
+        return (
+          <div role="status" className={`rounded-xl border px-4 py-3 text-sm space-y-1 ${missed.length ? "border-amber-200 bg-amber-50 text-amber-900" : "border-emerald-200 bg-emerald-50 text-emerald-800"}`}>
+            {missed.length < sent.length && <p>Bid link emailed to {list(sent.filter(i => i.emailed))}.</p>}
+            {[...new Set(missed.map(i => i.emailNote))].map(note => <p key={note}>The email to {list(missed.filter(i => i.emailNote === note))} didn&apos;t go out: {note}. Check the address under Suppliers and send it again.</p>)}
+          </div>
+        );
+      })()}
 
       {shown.map(p => (
         <div key={p.id} className="bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-2">
@@ -244,13 +240,25 @@ export default function SourcingEventPage() {
           <div className="bg-white border border-gray-200 rounded-xl divide-y divide-gray-100">
             {ev.invites.length === 0 && <p className="p-6 text-center text-sm text-gray-400">No suppliers invited yet.</p>}
             {ev.invites.map(i => (
-              <div key={i.id} className="p-4 flex items-start justify-between gap-3">
+              <div key={i.id} className="p-4 flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0"><p className="text-sm font-medium text-gray-900">{i.name}{i.supplier?.riskLevel && <span className="ml-2 text-[11px] text-gray-400">risk {i.supplier.riskLevel.toLowerCase()}</span>}{i.supplier && i.supplier.status !== "ACTIVE" && <span className="ml-2 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700" title="New vendor — must finish supplier onboarding before a contract can be signed or an order placed">new vendor · onboarding</span>}</p>
                   <p className="text-xs text-gray-400">{i.email}</p>
+                  {canSend(i) && <p className={`mt-1 text-xs ${i.invitedAt ? "text-gray-500" : "text-amber-700"}`}>{i.invitedAt ? `Link emailed ${new Date(i.invitedAt).toLocaleString()}` : "Hasn't been sent their link yet"}</p>}
+                  {canSend(i) && fixing?.id === i.id && (
+                    <form onSubmit={e => { e.preventDefault(); sendLink(i.id, fixing.email); }} className="mt-2 flex flex-wrap items-center gap-2">
+                      <input required type="email" autoFocus aria-label={`New email for ${i.name}`} value={fixing.email} onChange={e => setFixing({ id: i.id, email: e.target.value })} className="w-64 max-w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+                      <button disabled={!!busy} className={primary}>{busy === `s-${i.id}` ? "Sending…" : "Save and send"}</button>
+                      <button type="button" onClick={() => setFixing(null)} className={ghost}>Cancel</button>
+                      <p className="basis-full text-xs text-gray-500">The link sent to the old address stops working. The change is kept in this request&apos;s activity.</p>
+                    </form>
+                  )}
                   {i.declineReason && <p className="text-xs text-red-600 mt-1">Declined: {i.declineReason}</p>}</div>
                 <div className="flex items-center gap-2 shrink-0">
                   <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${i.status === "SUBMITTED" ? "bg-emerald-50 text-emerald-700" : i.status === "DECLINED" ? "bg-red-50 text-red-600" : "bg-gray-100 text-gray-500"}`}>{i.status === "SUBMITTED" ? "bid in" : i.status.toLowerCase()}</span>
-                  {ev.status === "OPEN" && i.status !== "DECLINED" && <button disabled={!!busy} onClick={() => call(`s-${i.id}`, `/api/sourcing/${id}/invites/${i.id}/send`, "POST", undefined, d => setLinks([d.invite]))} className={ghost}>Re-issue link</button>}
+                  {canSend(i) && fixing?.id !== i.id && <>
+                    {i.status !== "SUBMITTED" && <button disabled={!!busy} onClick={() => setFixing({ id: i.id, email: i.email })} className={ghost}>Change email</button>}
+                    <button disabled={!!busy} onClick={() => sendLink(i.id)} className={ghost}>{busy === `s-${i.id}` ? "Sending…" : i.invitedAt ? "Send again" : "Send link"}</button>
+                  </>}
                   {editable && <button onClick={() => call(`d-${i.id}`, `/api/sourcing/${id}/invites/${i.id}`, "DELETE")} className="p-1.5 text-gray-400 hover:text-red-600"><Trash2 className="size-3.5" /></button>}
                 </div>
               </div>

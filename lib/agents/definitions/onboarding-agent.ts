@@ -75,8 +75,8 @@ const sendLink = defineTool({
       if (since < REMIND_EVERY_DAYS) throw new Error(`${s.name} was contacted ${since} day(s) ago — too soon to remind`);
     }
     const invite = await sendVendorPortalInvite({ supplierId: s.id, orgName: s.organization.name, requestedBy: AGENT_NAME, note: input.note });
-    // The old link is replaced as soon as a new one is issued, so an undelivered email must not pass silently.
-    if (!invite.emailed) throw new Error(`The email to ${s.name} could not be delivered (${invite.emailNote ?? "unknown reason"}). A person should re-send their link from the supplier page.`);
+    // An undelivered email must not pass silently.
+    if (!invite.emailed) throw new Error(`The email to ${s.name} could not be delivered (${invite.emailNote ?? "unknown reason"}). A person should check the address on the supplier page and send it again.`);
     return { supplier: s.name, sent: s.portalInvitedAt ? "reminder" : "invitation", stillMissing: invite.missing.length };
   },
 });

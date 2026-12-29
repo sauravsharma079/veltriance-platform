@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { sourcingAccess } from "@/lib/sourcing-access";
+import { supplierSideProblem } from "@/lib/contract-invites";
 import { newSigningToken } from "@/lib/contracts";
 import { registerNewVendor } from "@/lib/vendors";
 import { problem } from "@/lib/errors";
@@ -34,6 +35,8 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     name = sup.name; email = email ?? sup.contactEmail ?? undefined; contactName = contactName ?? sup.contactName ?? undefined;
   }
   if (!email) return NextResponse.json({ error: "This supplier has no contact email on file — add one" }, { status: 422 });
+  const wrong = await supplierSideProblem(a.org.id, [email]);
+  if (wrong) return NextResponse.json({ error: wrong }, { status: 422 });
 
   // Someone who isn't on your supplier list yet is registered as a new vendor, so they go through
   // onboarding — they can bid, but can't be contracted or ordered from until they're approved.

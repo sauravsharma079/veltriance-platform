@@ -26,7 +26,7 @@ export function NewSupplier({ canInvite, countries, categories }: { canInvite: b
     router.push(`/dashboard/suppliers/${id}`);
   }
 
-  if (made) return <div role="alert" className="mt-6 max-w-2xl rounded-xl border border-amber-300 bg-white p-5 text-sm text-gray-700"><p>{f.name} was added, but the invitation didn&apos;t reach them: {made.note}</p><button onClick={() => router.push(`/dashboard/suppliers/${made.id}`)} className={`mt-4 ${primary}`}>Open {f.name}</button></div>;
+  if (made) return <div role="alert" className="mt-6 max-w-2xl rounded-xl border border-amber-300 bg-white p-5 text-sm text-gray-700"><p>{f.name} was added, but the invitation didn&apos;t go out: {made.note}. Open the supplier to check the address and send it again.</p><button onClick={() => router.push(`/dashboard/suppliers/${made.id}`)} className={`mt-4 ${primary}`}>Open {f.name}</button></div>;
   return (
     <form onSubmit={save} className="mt-6 max-w-2xl rounded-xl border border-gray-200 bg-white p-5">
       <div className="grid gap-4 sm:grid-cols-2">
