@@ -60,6 +60,7 @@ export function NotificationCenter() {
   return (
     <div ref={ref} className="relative">
       <button
+        aria-label="Notifications"
         onClick={() => setOpen(v => !v)}
         className="relative flex items-center justify-center size-9 rounded-xl text-white/60 hover:bg-white/10 hover:text-white transition-colors"
       >
@@ -72,7 +73,7 @@ export function NotificationCenter() {
       </button>
 
       {open && (
-        <div className="fixed left-60 top-16 w-80 bg-white border border-gray-200 rounded-2xl shadow-2xl z-50 overflow-hidden">
+        <div className="fixed right-4 top-14 w-80 max-w-[calc(100vw-2rem)] md:absolute md:right-0 md:top-11 bg-white border border-gray-200 rounded-2xl shadow-2xl z-50 overflow-hidden">
           <div className="flex items-center justify-between px-4 py-3.5 border-b border-gray-100">
             <p className="font-semibold text-gray-900 text-sm">Notifications</p>
             {unread > 0 && (

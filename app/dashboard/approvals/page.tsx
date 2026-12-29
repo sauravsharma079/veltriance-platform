@@ -1,9 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/supabase/server";
-import { ApprovalStepType } from "@prisma/client";
-import { prisma } from "@/lib/prisma";
-import { activeDelegators } from "@/lib/approval-delegation";
+import { approvalQueue } from "@/lib/approval-queue";
 import { CheckSquare } from "lucide-react";
 import { OutOfOfficeCard } from "@/components/OutOfOfficeCard";
 
@@ -12,24 +10,7 @@ export default async function ApprovalsPage() {
   if (!result || !result.profile) redirect("/login");
   const { profile, organization } = result;
 
-  // Approvals addressed to a colleague who is out of office and named me count as mine too.
-  const covering = await activeDelegators(profile!.id);
-  const pendingSteps = await prisma.approvalStep.findMany({
-    where: {
-      status: "PENDING",
-      requisition: { organizationId: organization.id },
-      OR: [
-        { approverId: profile!.id },
-        ...(covering.length ? [{ approverId: { in: covering } }] : []),
-        ...(profile!.role === "PROCUREMENT" ? [{ stepType: { in: ["DIRECTOR", "PROCUREMENT"] as ApprovalStepType[] } }] : []),
-        ...(profile!.role === "ADMIN" ? [{ stepType: { in: ["DIRECTOR", "PROCUREMENT", "FINANCE"] as ApprovalStepType[] } }] : []),
-      ],
-    },
-    include: {
-      requisition: { include: { requestor: { select: { name: true } } } },
-    },
-    orderBy: { createdAt: "asc" },
-  });
+  const pendingSteps = await approvalQueue({ id: profile.id, role: profile.role, organizationId: organization.id });
 
   return (
     <div className="p-8 max-w-4xl">

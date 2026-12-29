@@ -117,12 +117,12 @@ export default function SupplierDetailPage(){
     finally{setBusy(false);}
   }
 
-  if(loading)return<div className="min-h-screen bg-canvas flex items-center justify-center"><div className="size-8 border-2 border-brand/20 border-t-brand rounded-full animate-spin"/></div>;
-  if(!supplier)return<div className="min-h-screen bg-canvas flex flex-col items-center justify-center gap-4"><p className="text-sm text-red-600">{error||"Supplier not found"}</p><button onClick={()=>router.back()} className="flex items-center gap-2 text-sm text-brand border border-brand/20 px-4 py-2 rounded-xl hover:bg-brand/5"><ArrowLeft className="size-4"/>Go Back</button></div>;
+  if(loading)return<div className="min-h-page bg-canvas flex items-center justify-center"><div className="size-8 border-2 border-brand/20 border-t-brand rounded-full animate-spin"/></div>;
+  if(!supplier)return<div className="min-h-page bg-canvas flex flex-col items-center justify-center gap-4"><p className="text-sm text-red-600">{error||"Supplier not found"}</p><button onClick={()=>router.back()} className="flex items-center gap-2 text-sm text-brand border border-brand/20 px-4 py-2 rounded-xl hover:bg-brand/5"><ArrowLeft className="size-4"/>Go Back</button></div>;
   const rC={LOW:"text-emerald-600 bg-emerald-50 border-emerald-200",MEDIUM:"text-amber-600 bg-amber-50 border-amber-200",HIGH:"text-red-600 bg-red-50 border-red-200",CRITICAL:"text-red-700 bg-red-50 border-red-200"}[supplier.riskLevel||""]||"text-gray-600 bg-gray-50 border-gray-200";
   const sC={ACTIVE:"bg-emerald-50 text-emerald-700 border-emerald-200",PENDING_APPROVAL:"bg-amber-50 text-amber-700 border-amber-200",BLOCKED:"bg-red-50 text-red-700 border-red-200",INACTIVE:"bg-gray-100 text-gray-500 border-gray-200"}[supplier.status]||"bg-gray-100 text-gray-500 border-gray-200";
   return(
-    <div className="min-h-screen bg-canvas">
+    <div className="min-h-page bg-canvas">
       <div className="bg-white border-b border-gray-100 px-8 py-4 flex items-center gap-4">
         <button onClick={()=>router.back()} className="size-8 rounded-xl border border-gray-200 flex items-center justify-center hover:bg-gray-50"><ArrowLeft className="size-4 text-gray-500"/></button>
         <div className="flex-1"><h1 className="text-base font-bold text-gray-900 flex items-center gap-2">{supplier.name}{supplier.preferred&&<Star className="size-4 text-amber-400 fill-amber-400"/>}</h1><p className="text-xs text-gray-400">{supplier.code} · {supplier.category||"—"} {supplier.onboardingStage&&`· ${supplier.onboardingStage.replace(/_/g," ")}`}</p></div>

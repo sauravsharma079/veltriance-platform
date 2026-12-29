@@ -88,7 +88,7 @@ export default function HistoryPage() {
   };
 
   return (
-    <div className="min-h-screen bg-canvas">
+    <div className="min-h-page bg-canvas">
       <div className="bg-white border-b border-gray-100 px-8 py-5 flex items-center justify-between">
         <div>
           <h1 className="text-lg font-bold text-gray-900">Activity History</h1>

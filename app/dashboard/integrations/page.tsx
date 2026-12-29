@@ -427,7 +427,7 @@ export default function ConnectionsPage() {
   }, {} as Record<string, Connector[]>);
 
   return (
-    <div className="min-h-screen bg-canvas">
+    <div className="min-h-page bg-canvas">
       {/* Top bar */}
       <div className="bg-white border-b border-gray-100 px-8 py-5 flex items-center justify-between">
         <div>

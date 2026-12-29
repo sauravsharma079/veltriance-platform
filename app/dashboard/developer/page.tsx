@@ -458,7 +458,7 @@ export default function DeveloperPage() {
     { id: "reference",  label: "API reference", icon: Code2 },
   ];
   return (
-    <div className="flex h-screen bg-canvas overflow-hidden">
+    <div className="flex h-page bg-canvas overflow-hidden">
       <aside className="w-56 bg-white border-r border-gray-100 shrink-0 flex flex-col">
         <div className="px-5 py-5 border-b border-gray-100">
           <div className="flex items-center gap-2.5">

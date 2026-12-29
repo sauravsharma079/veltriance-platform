@@ -38,7 +38,7 @@ export default function SuppliersPage(){
   ];
 
   return(
-    <div className="min-h-screen bg-canvas">
+    <div className="min-h-page bg-canvas">
       {showUpload && (
         <CsvUploadModal
           config={{

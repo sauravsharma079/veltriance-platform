@@ -102,7 +102,7 @@ export default function CatalogsPage() {
   const totalCart = cart.reduce((s, i) => s + Number(i.unitPrice) * (quantities[i.id] || 1), 0);
 
   return (
-    <div className="min-h-screen bg-canvas">
+    <div className="min-h-page bg-canvas">
       <div className="bg-white border-b border-gray-100 px-8 py-5">
         <div className="flex items-center justify-between">
           <div>

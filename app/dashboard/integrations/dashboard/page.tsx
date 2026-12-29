@@ -304,7 +304,7 @@ export default function IntegrationsDashboard() {
   }
 
   return (
-    <div className="flex h-screen bg-canvas overflow-hidden">
+    <div className="flex h-page bg-canvas overflow-hidden">
       {/* Main content */}
       <div className="flex-1 flex flex-col overflow-hidden">
         {/* Top bar */}

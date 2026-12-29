@@ -123,7 +123,7 @@ export default function UploadPage() {
   ];
 
   return (
-    <div className="min-h-screen bg-canvas">
+    <div className="min-h-page bg-canvas">
       <div className="bg-white border-b border-gray-100 px-8 py-5">
         <div className="flex items-center justify-between">
           <div><h1 className="text-lg font-bold text-gray-900">Bulk Upload</h1><p className="text-xs text-gray-400 mt-0.5">Import data via CSV — suppliers, lookups, catalog items</p></div>

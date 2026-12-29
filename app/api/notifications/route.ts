@@ -1,9 +1,8 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { ApprovalStepType } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { hasModule } from "@/lib/licensing";
-import { activeDelegators } from "@/lib/approval-delegation";
+import { approvalQueue } from "@/lib/approval-queue";
 import { getCurrentOrganization } from "@/lib/tenant";
 
 export async function GET() {
@@ -20,24 +19,9 @@ export async function GET() {
 
   const orgId = organization.id;
 
-  const covering = await activeDelegators(profile.id);
   const [pendingSteps, myRecentApprovals, statusChanges] = await Promise.all([
-    // Approvals waiting on this user
-    prisma.approvalStep.findMany({
-      where: {
-        status: "PENDING",
-        requisition: { organizationId: orgId },
-        OR: [
-          { approverId: profile.id },
-          ...(covering.length ? [{ approverId: { in: covering } }] : []),
-          ...(profile.role === "ADMIN" ? [{}] : []),
-          ...(profile.role === "PROCUREMENT" ? [{ stepType: { in: ["DIRECTOR","PROCUREMENT"] as ApprovalStepType[] } }] : []),
-        ],
-      },
-      include: { requisition: { select: { id: true, title: true, requisitionNumber: true, totalAmount: true, currency: true } } },
-      orderBy: { createdAt: "asc" },
-      take: 10,
-    }),
+    // Approvals waiting on this user: the same queue as Today and My approvals
+    approvalQueue({ id: profile.id, role: profile.role, organizationId: orgId }).then(q => q.slice(0, 10)),
     // My requisitions that got approved/rejected recently
     prisma.approvalStep.findMany({
       where: {
@@ -49,9 +33,9 @@ export async function GET() {
       orderBy: { decidedAt: "desc" },
       take: 5,
     }),
-    // Suppliers pending review (procurement/admin only)
+    // Suppliers requested but not yet through onboarding; finished ones are listed one by one below
     profile.role === "PROCUREMENT" || profile.role === "ADMIN"
-      ? prisma.supplier.count({ where: { organizationId: orgId, status: "PENDING_APPROVAL" } })
+      ? prisma.supplier.count({ where: { organizationId: orgId, status: "PENDING_APPROVAL", portalSubmittedAt: null } })
       : Promise.resolve(0),
   ]);
 

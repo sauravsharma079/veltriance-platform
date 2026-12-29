@@ -14,7 +14,7 @@ export default function IntakePage() {
   return (
     <>
     <IntakeAgent open={ariaOpen} onClose={() => setAriaOpen(false)} />
-    <div className="min-h-screen bg-canvas flex flex-col">
+    <div className="min-h-page bg-canvas flex flex-col">
 
       {/* Top bar */}
       <div className="bg-white border-b border-gray-100 px-8 py-4 shrink-0 flex items-center justify-between">

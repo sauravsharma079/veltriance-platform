@@ -385,7 +385,7 @@ export default function AdminPage() {
   const depts = [...new Set(lookups.filter(l=>l.type==="DEPARTMENT").map(l=>l.label))];
 
   return (
-    <div className="min-h-screen bg-canvas flex">
+    <div className="min-h-page bg-canvas flex">
       <div className="w-56 bg-white border-r border-gray-100 flex flex-col shrink-0">
         <div className="px-5 py-5 border-b border-gray-100">
           <p className="text-sm font-bold text-gray-900">Admin</p>
