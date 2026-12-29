@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { Prisma } from "@prisma/client";
+import { withNumber } from "@/lib/numbering";
 import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
 import { sourcingAccess } from "@/lib/sourcing-access";
-import { EVENT_TYPES, closeOverdueEvents, nextEventNumber } from "@/lib/sourcing";
+import { EVENT_TYPES, closeOverdueEvents } from "@/lib/sourcing";
 
 export async function GET(req: NextRequest) {
   const a = await sourcingAccess();
@@ -43,21 +43,14 @@ export async function POST(req: NextRequest) {
   const parsed = createSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid request" }, { status: 422 });
   const d = parsed.data;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      const event = await prisma.sourcingEvent.create({
-        data: {
-          organizationId: a.org.id, eventNumber: await nextEventNumber(a.org.id), title: d.title, type: d.type,
-          description: d.description ?? null, category: d.category ?? null, currency: d.currency ?? "INR",
-          deadline: d.deadline ? new Date(d.deadline) : null, requiredDate: d.requiredDate ? new Date(d.requiredDate) : null,
-          deliveryLocation: d.deliveryLocation ?? null, ownerId: a.profile.id,
-        },
-      });
-      await logAudit({ organizationId: a.org.id, userId: a.profile.id, userName: a.profile.name, action: "CREATED", entity: "SOURCING", entityId: event.id, entityLabel: `${event.eventNumber} ${event.title}` });
-      return NextResponse.json({ event }, { status: 201 });
-    } catch (e) {
-      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002" && attempt < 2) continue;
-      throw e;
-    }
-  }
+  const event = await withNumber("SOURCING", a.org.id, eventNumber => prisma.sourcingEvent.create({
+    data: {
+      organizationId: a.org.id, eventNumber, title: d.title, type: d.type,
+      description: d.description ?? null, category: d.category ?? null, currency: d.currency ?? "INR",
+      deadline: d.deadline ? new Date(d.deadline) : null, requiredDate: d.requiredDate ? new Date(d.requiredDate) : null,
+      deliveryLocation: d.deliveryLocation ?? null, ownerId: a.profile.id,
+    },
+  }));
+  await logAudit({ organizationId: a.org.id, userId: a.profile.id, userName: a.profile.name, action: "CREATED", entity: "SOURCING", entityId: event.id, entityLabel: `${event.eventNumber} ${event.title}` });
+  return NextResponse.json({ event }, { status: 201 });
 }

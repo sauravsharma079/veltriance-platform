@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { errorMessage } from "@/lib/errors";
 import { prisma } from "@/lib/prisma";
-import { generateRequisitionNumber } from "@/lib/requisition-number";
+import { withNumber } from "@/lib/numbering";
 import { hasDangerousXmlDeclarations, parsePunchOutOrderMessage } from "@/lib/cxml";
 
 /**
@@ -67,8 +67,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ catalogId:
     const totalAmount = lineItems.reduce((s, li) => s + li.lineTotal, 0);
     const currency = lineItems[0]?.currency || "INR";
 
-    const requisitionNumber = await generateRequisitionNumber(session.organizationId);
-    const requisition = await prisma.requisition.create({
+    const requisition = await withNumber("REQUEST", session.organizationId, requisitionNumber => prisma.requisition.create({
       data: {
         organizationId: session.organizationId,
         requisitionNumber,
@@ -92,6 +91,10 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ catalogId:
           })),
         },
       },
+    })).catch(async e => {
+      // Nothing was saved, so the claim is given back and the same cart can be sent again.
+      await prisma.punchoutSession.updateMany({ where: { id: session.id, status: "RETURNED", requisitionId: null }, data: { status: "PENDING" } }).catch(() => {});
+      throw e;
     });
 
     await prisma.punchoutSession.update({

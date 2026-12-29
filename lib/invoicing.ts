@@ -4,20 +4,13 @@ import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
 import { sendEmail } from "@/lib/email";
 import { money } from "@/lib/format";
+import { nextNumber } from "@/lib/numbering";
 import { dueFromTerms } from "@/lib/invoice-rules";
 import { threeWayMatch, type MatchResult } from "@/lib/invoice-match";
 
 export type Result = { status: number; json: unknown };
 const num = (d: { toString(): string } | number | null | undefined) => (d == null ? 0 : Number(d.toString()));
 const LIVE = ["RECEIVED", "MATCHED", "EXCEPTION", "APPROVED", "PAID"] as const; // everything except REJECTED
-
-/** Our own reference. After losing a race for one, it skips ahead a little so several arriving together don't keep colliding. */
-export async function nextInvoiceNumber(organizationId: string, attempt = 0): Promise<string> {
-  const prefix = `INV-${new Date().getFullYear()}-`;
-  const last = await prisma.invoice.findFirst({ where: { organizationId, internalNumber: { startsWith: prefix } }, orderBy: { internalNumber: "desc" }, select: { internalNumber: true } });
-  const n = (Number(last?.internalNumber.slice(prefix.length)) || 0) + 1 + (attempt ? Math.floor(Math.random() * attempt * 4) : 0);
-  return prefix + String(n).padStart(5, "0");
-}
 
 /** For each PO line: ordered, accepted-received, already invoiced, and what can still be invoiced. */
 export async function invoiceableSummary(purchaseOrderId: string, excludeInvoiceId?: string) {
@@ -100,7 +93,7 @@ export async function createInvoice(i: CreateInvoiceInput): Promise<Result> {
   const [supplier, known, firstNumber] = await Promise.all([
     prisma.supplier.findFirst({ where: { id: supplierId, organizationId: i.organizationId }, select: { id: true } }),
     wanted.length ? prisma.purchaseOrderLineItem.count({ where: { id: { in: wanted }, purchaseOrder: { organizationId: i.organizationId } } }) : 0,
-    nextInvoiceNumber(i.organizationId),
+    nextNumber("INVOICE", i.organizationId),
   ]);
   if (!supplier) return { status: 422, json: { error: "Supplier not found" } };
   if (known !== wanted.length) return { status: 422, json: { error: "One of the lines refers to a purchase-order line that doesn't exist" } };
@@ -109,7 +102,7 @@ export async function createInvoice(i: CreateInvoiceInput): Promise<Result> {
     try {
       const invoice = await prisma.invoice.create({
         data: {
-          organizationId: i.organizationId, internalNumber: attempt ? await nextInvoiceNumber(i.organizationId, attempt) : firstNumber, invoiceNumber: i.invoiceNumber.trim(),
+          organizationId: i.organizationId, internalNumber: attempt ? await nextNumber("INVOICE", i.organizationId, attempt) : firstNumber, invoiceNumber: i.invoiceNumber.trim(),
           supplierId, purchaseOrderId: po?.id ?? null, invoiceDate: i.invoiceDate, dueDate: i.dueDate ?? dueFromTerms(i.invoiceDate, po?.paymentTerms), currency: (i.currency ?? po?.currency ?? "INR").toUpperCase(),
           subtotal: i.subtotal, taxAmount: i.taxAmount, totalAmount: i.totalAmount, notes: i.notes ?? null, createdById: i.actor.id, source: i.source ?? "STAFF",
           lines: { create: i.lines.map(l => ({ poLineId: l.poLineId ?? null, description: l.description, quantity: l.quantity, unitPrice: l.unitPrice, lineTotal: l.lineTotal })) },

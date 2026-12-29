@@ -5,7 +5,7 @@ import { resolveApprovalSteps } from "@/lib/approval-matrix";
 import { checkBudgets, type BudgetCheckResult } from "@/lib/budget";
 import { evaluatePolicies, type PolicyDecision, type PolicyFacts } from "@/lib/policy";
 import { newSigningToken, publicBaseUrl } from "@/lib/contracts";
-import { nextEventNumber } from "@/lib/sourcing";
+import { withNumber } from "@/lib/numbering";
 import { transitionEvent } from "@/lib/sourcing-actions";
 import { signLink } from "@/lib/signed-links";
 
@@ -77,10 +77,10 @@ export async function startSourcing(opts: { requisitionId: string; organizationI
   });
   const shortlist = [...pool.filter(s => named.includes(s.id)), ...pool.filter(s => !named.includes(s.id))].slice(0, 4);
 
-  const event = await prisma.$transaction(async tx => {
+  const event = await withNumber("SOURCING", opts.organizationId, eventNumber => prisma.$transaction(async tx => {
     const e = await tx.sourcingEvent.create({
       data: {
-        organizationId: opts.organizationId, eventNumber: await nextEventNumber(opts.organizationId), title: req.title, type: "RFQ",
+        organizationId: opts.organizationId, eventNumber, title: req.title, type: "RFQ",
         description: [req.description, req.businessJustification, `Raised automatically from ${req.requisitionNumber}.`].filter(Boolean).join("\n\n"),
         category: req.category, currency: req.currency, deadline: new Date(Date.now() + 7 * 86_400_000), requiredDate: req.requiredDate, deliveryLocation: req.deliveryLocation,
         requisitionId: req.id, ownerId: owner.id,
@@ -90,7 +90,7 @@ export async function startSourcing(opts: { requisitionId: string; organizationI
     });
     await tx.requisition.update({ where: { id: req.id }, data: { sourcingEventId: e.id } });
     return e;
-  });
+  }));
   await logAudit({ organizationId: opts.organizationId, userName: "Orchestrator", action: "CREATED", entity: "SOURCING", entityId: event.id, entityLabel: `${event.eventNumber} ${event.title}`, details: { fromRequisition: req.requisitionNumber, invited: shortlist.length } });
 
   // Publish straight away only when the org has let agents act, and only if there's a real field to invite.

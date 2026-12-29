@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
 import { outsideWorkspace } from "@/lib/workspace-refs";
 import { moduleGuard } from "@/lib/licensing";
-import { generateRequisitionNumber } from "@/lib/requisition-number";
+import { withNumber } from "@/lib/numbering";
 import { STATUS_FOR_STEP } from "@/lib/approval-matrix";
 import { planRequisition } from "@/lib/orchestrator";
 import { logAudit } from "@/lib/audit";
@@ -136,8 +136,6 @@ export async function POST(req: NextRequest) {
     const totalTax = lineItemsWithTotals.reduce((s, li) => s + li.taxAmount, 0);
     const totalAmount = subtotal + totalTax;
 
-    const requisitionNumber = await generateRequisitionNumber(organization.id);
-
     // Duplicate detection — warn if same title submitted in last 7 days
     const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
     const potentialDupe = await prisma.requisition.findFirst({
@@ -163,7 +161,7 @@ export async function POST(req: NextRequest) {
       ? STATUS_FOR_STEP[approvalSteps[0].stepType]
       : RequisitionStatus.APPROVED;
 
-    const requisition = await prisma.requisition.create({
+    const requisition = await withNumber("REQUEST", organization.id, requisitionNumber => prisma.requisition.create({
       data: {
         organizationId: organization.id,
         requisitionNumber,
@@ -239,7 +237,7 @@ export async function POST(req: NextRequest) {
         },
       },
       include: { lineItems: true, approvalSteps: true },
-    });
+    }));
 
     await logAudit({
       organizationId: organization.id, userId: profile.id, userName: profile.name,

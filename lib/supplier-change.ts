@@ -8,7 +8,7 @@ import { checklistFor } from "@/lib/onboarding";
 import { prisma } from "@/lib/prisma";
 import { recomputeAndSaveSupplierRisk } from "@/lib/supplier-risk";
 import { moveProblem, type SupplierMove } from "@/lib/supplier-rules";
-import { nextSupplierCode } from "@/lib/vendors";
+import { withNumber } from "@/lib/numbering";
 
 // The only ways a supplier is created, edited or given a new status. The app and the public API both come through here.
 
@@ -64,7 +64,7 @@ export async function createSupplier(opts: { organizationId: string; actor: Acto
   const d = parsed.data, { organizationId, actor } = opts;
   const same = await prisma.supplier.findFirst({ where: { organizationId, OR: [{ name: { equals: d.name, mode: "insensitive" } }, ...(d.taxId ? [{ taxId: d.taxId }] : [])] }, select: { name: true, code: true } });
   if (same) return fail(409, `${same.name}${same.code ? ` (${same.code})` : ""} is already on file`);
-  const supplier = await prisma.supplier.create({ data: { ...d, organizationId, code: await nextSupplierCode(organizationId), status: "PENDING_APPROVAL", onboardingStage: "REGISTRATION", currency: d.currency ?? "INR", requestedById: actor.id ?? null }, omit: PRIVATE_FIELDS });
+  const supplier = await withNumber("SUPPLIER", organizationId, code => prisma.supplier.create({ data: { ...d, organizationId, code, status: "PENDING_APPROVAL", onboardingStage: "REGISTRATION", currency: d.currency ?? "INR", requestedById: actor.id ?? null }, omit: PRIVATE_FIELDS }));
   await logAudit({ organizationId, userId: actor.id, userName: actor.name, action: "CREATED", entity: "SUPPLIER", entityId: supplier.id, entityLabel: supplier.name });
   return { ok: true, supplier };
 }

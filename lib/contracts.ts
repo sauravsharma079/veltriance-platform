@@ -19,12 +19,6 @@ export const TRANSITIONS: Record<string, { from: ContractStatus[]; to: ContractS
 /** Text can only change while the parties are still drafting or negotiating. */
 export const EDITABLE: ContractStatus[] = ["DRAFT", "NEGOTIATION"];
 
-export async function nextContractNumber(organizationId: string): Promise<string> {
-  const year = new Date().getFullYear();
-  const count = await prisma.contract.count({ where: { organizationId, contractNumber: { startsWith: `CON-${year}-` } } });
-  return `CON-${year}-${String(count + 1).padStart(5, "0")}`;
-}
-
 export const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 
 /** A new signing link: the raw token goes to the signatory, only its hash is stored. */

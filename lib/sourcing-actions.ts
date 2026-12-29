@@ -1,10 +1,8 @@
-import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
 import { TRANSITIONS, closeOverdueEvents } from "@/lib/sourcing";
 import { sendBidInvite, type BidInvite } from "@/lib/sourcing-invites";
-import { nextContractNumber } from "@/lib/contracts";
-import { generatePONumber } from "@/lib/po-number";
+import { withNumber } from "@/lib/numbering";
 import { registerNewVendor, vendorReadiness } from "@/lib/vendors";
 import { tellRequester } from "@/lib/requester-notify";
 
@@ -119,30 +117,27 @@ export async function createContractFromAward(opts: Actor & { id: string }): Pro
   }).join("\n");
   const body = `AWARD SCHEDULE (from ${event.eventNumber}: ${event.title})\nSupplier: ${winner.name}\n\n${schedule}\n\nTotal: ${event.currency} ${Number(winner.bid.totalAmount).toFixed(2)}${winner.bid.paymentTerms ? `\nPayment terms offered: ${winner.bid.paymentTerms}` : ""}${winner.bid.leadTimeDays ? `\nLead time offered: ${winner.bid.leadTimeDays} days` : ""}\n\n[Use "Draft with AI" to build the full agreement around this schedule.]`;
 
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      const contract = await prisma.$transaction(async tx => {
-        const c = await tx.contract.create({
-          data: {
-            organizationId: a.org.id, contractNumber: await nextContractNumber(a.org.id),
-            title: `${event.title} — ${winner.name}`, type: "PURCHASE_AGREEMENT", supplierId: contractSupplierId, ownerId: a.profile.id,
-            description: `Awarded from ${event.eventNumber}.${event.awardReason ? ` Award rationale: ${event.awardReason}` : ""}`,
-            value: winner.bid!.totalAmount, currency: event.currency,
-            versions: { create: { versionNumber: 1, body, source: "HUMAN", createdById: a.profile.id, createdByName: a.profile.name, changeNote: `Created from ${event.eventNumber} award` } },
-          },
-        });
-        // Claim it on the event in the same transaction, so two clicks can't make two contracts.
-        const claimed = await tx.sourcingEvent.updateMany({ where: { id, awardedContractId: null }, data: { awardedContractId: c.id } });
-        if (claimed.count === 0) throw new Error("ALREADY_CREATED");
-        return c;
+  try {
+    const contract = await withNumber("CONTRACT", a.org.id, contractNumber => prisma.$transaction(async tx => {
+      const c = await tx.contract.create({
+        data: {
+          organizationId: a.org.id, contractNumber,
+          title: `${event.title} — ${winner.name}`, type: "PURCHASE_AGREEMENT", supplierId: contractSupplierId, ownerId: a.profile.id,
+          description: `Awarded from ${event.eventNumber}.${event.awardReason ? ` Award rationale: ${event.awardReason}` : ""}`,
+          value: winner.bid!.totalAmount, currency: event.currency,
+          versions: { create: { versionNumber: 1, body, source: "HUMAN", createdById: a.profile.id, createdByName: a.profile.name, changeNote: `Created from ${event.eventNumber} award` } },
+        },
       });
-      await logAudit({ organizationId: a.org.id, userId: a.profile.id, userName: a.profile.name, action: "CREATED", entity: "CONTRACT", entityId: contract.id, entityLabel: `${contract.contractNumber} ${contract.title}`, details: { fromSourcing: event.eventNumber } });
-      return { status: 201, json: { contract } };
-    } catch (e) {
-      if (e instanceof Error && e.message === "ALREADY_CREATED") return { status: 409, json: { error: "A contract was already created from this award" } };
-      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002" && attempt < 2) continue;
-      throw e;
-    }
+      // Claim it on the event in the same transaction, so two clicks can't make two contracts.
+      const claimed = await tx.sourcingEvent.updateMany({ where: { id, awardedContractId: null }, data: { awardedContractId: c.id } });
+      if (claimed.count === 0) throw new Error("ALREADY_CREATED");
+      return c;
+    }));
+    await logAudit({ organizationId: a.org.id, userId: a.profile.id, userName: a.profile.name, action: "CREATED", entity: "CONTRACT", entityId: contract.id, entityLabel: `${contract.contractNumber} ${contract.title}`, details: { fromSourcing: event.eventNumber } });
+    return { status: 201, json: { contract } };
+  } catch (e) {
+    if (e instanceof Error && e.message === "ALREADY_CREATED") return { status: 409, json: { error: "A contract was already created from this award" } };
+    throw e;
   }
 }
 
@@ -174,41 +169,38 @@ export async function createPoFromAward(opts: Actor & { id: string }): Promise<R
   const bid = winner.bid;
   // A sourcing event that began as a requisition raises the PO for that requisition (once), closing the loop.
   const linkReq = event.requisitionId && !(await prisma.purchaseOrder.findFirst({ where: { requisitionId: event.requisitionId }, select: { id: true } })) ? event.requisitionId : undefined;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      const po = await prisma.$transaction(async tx => {
-        const created = await tx.purchaseOrder.create({
-          data: {
-            organizationId: org.id, poNumber: await generatePONumber(org.id), supplierId: winner.supplierId, createdById: profile.id, requisitionId: linkReq,
-            currency: event.currency, subtotal: bid.totalAmount, taxAmount: 0, totalAmount: bid.totalAmount,
-            deliveryAddress: event.deliveryLocation, expectedDelivery: event.requiredDate ?? undefined,
-            routingMethod: winner.supplier!.poTransmissionMethod ?? "EMAIL", cxmlEndpoint: winner.supplier!.cxmlEndpoint ?? undefined,
-            supplierEmail: winner.email, paymentTerms: bid.paymentTerms ?? winner.supplier!.paymentTerms ?? undefined,
-            notes: `Awarded from ${event.eventNumber}: ${event.title}.${event.awardReason ? ` Rationale: ${event.awardReason}` : ""}`,
-            lineItems: {
-              create: event.items.map(it => {
-                const line = bid.lines.find(l => l.itemId === it.id);
-                const unitPrice = line ? Number(line.unitPrice) : 0;
-                return { description: it.description, unit: it.unit, quantity: it.quantity, unitPrice, lineTotal: unitPrice * Number(it.quantity), supplierId: winner.supplierId };
-              }),
-            },
+  try {
+    const po = await withNumber("ORDER", org.id, poNumber => prisma.$transaction(async tx => {
+      const created = await tx.purchaseOrder.create({
+        data: {
+          organizationId: org.id, poNumber, supplierId: winner.supplierId, createdById: profile.id, requisitionId: linkReq,
+          currency: event.currency, subtotal: bid.totalAmount, taxAmount: 0, totalAmount: bid.totalAmount,
+          deliveryAddress: event.deliveryLocation, expectedDelivery: event.requiredDate ?? undefined,
+          routingMethod: winner.supplier!.poTransmissionMethod ?? "EMAIL", cxmlEndpoint: winner.supplier!.cxmlEndpoint ?? undefined,
+          supplierEmail: winner.email, paymentTerms: bid.paymentTerms ?? winner.supplier!.paymentTerms ?? undefined,
+          notes: `Awarded from ${event.eventNumber}: ${event.title}.${event.awardReason ? ` Rationale: ${event.awardReason}` : ""}`,
+          lineItems: {
+            create: event.items.map(it => {
+              const line = bid.lines.find(l => l.itemId === it.id);
+              const unitPrice = line ? Number(line.unitPrice) : 0;
+              return { description: it.description, unit: it.unit, quantity: it.quantity, unitPrice, lineTotal: unitPrice * Number(it.quantity), supplierId: winner.supplierId };
+            }),
           },
-        });
-        const claimed = await tx.sourcingEvent.updateMany({ where: { id, awardedPoId: null }, data: { awardedPoId: created.id } });
-        if (claimed.count === 0) throw new Error("ALREADY_CREATED");
-        return created;
+        },
       });
-      await logAudit({ organizationId: org.id, userId: profile.id, userName: profile.name, action: "CREATED", entity: "PURCHASE_ORDER", entityId: po.id, entityLabel: po.poNumber, details: { fromSourcing: event.eventNumber } });
-      if (linkReq) {
-        const req = await prisma.requisition.findUnique({ where: { id: linkReq }, select: { id: true, requisitionNumber: true, title: true, requestor: { select: { name: true, email: true } } } });
-        await prisma.requisition.update({ where: { id: linkReq }, data: { status: "PO_CREATED" } }).catch(() => {});
-        if (req) await tellRequester(req, "ordered", { poNumber: po.poNumber });
-      }
-      return { status: 201, json: { purchaseOrder: po } };
-    } catch (e) {
-      if (e instanceof Error && e.message === "ALREADY_CREATED") return { status: 409, json: { error: "A purchase order was already created from this award" } };
-      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002" && attempt < 2) continue;
-      throw e;
+      const claimed = await tx.sourcingEvent.updateMany({ where: { id, awardedPoId: null }, data: { awardedPoId: created.id } });
+      if (claimed.count === 0) throw new Error("ALREADY_CREATED");
+      return created;
+    }));
+    await logAudit({ organizationId: org.id, userId: profile.id, userName: profile.name, action: "CREATED", entity: "PURCHASE_ORDER", entityId: po.id, entityLabel: po.poNumber, details: { fromSourcing: event.eventNumber } });
+    if (linkReq) {
+      const req = await prisma.requisition.findUnique({ where: { id: linkReq }, select: { id: true, requisitionNumber: true, title: true, requestor: { select: { name: true, email: true } } } });
+      await prisma.requisition.update({ where: { id: linkReq }, data: { status: "PO_CREATED" } }).catch(() => {});
+      if (req) await tellRequester(req, "ordered", { poNumber: po.poNumber });
     }
+    return { status: 201, json: { purchaseOrder: po } };
+  } catch (e) {
+    if (e instanceof Error && e.message === "ALREADY_CREATED") return { status: 409, json: { error: "A purchase order was already created from this award" } };
+    throw e;
   }
 }

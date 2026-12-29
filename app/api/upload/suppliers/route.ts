@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { resolveUploadActor } from "@/lib/api-auth";
 import { logAudit } from "@/lib/audit";
-import { nextSupplierCode } from "@/lib/vendors";
+import { withNumber } from "@/lib/numbering";
 import { errorMessage } from "@/lib/errors";
 
 export async function POST(req: NextRequest) {
@@ -36,9 +36,8 @@ export async function POST(req: NextRequest) {
         const byName = await prisma.supplier.findFirst({ where: { organizationId, name: { equals: name, mode: "insensitive" } } });
         if (byName) { results.skipped++; results.errors.push(`Row "${name}" skipped: a supplier named "${byName.name}" already exists (possible duplicate).`); continue; }
 
-        const autoCode = code || await nextSupplierCode(organizationId);
-        await prisma.supplier.create({ data: {
-          organizationId, name, code: autoCode, taxId: taxId || null,
+        const add = (code: string) => prisma.supplier.create({ data: {
+          organizationId, name, code, taxId: taxId || null,
           // Procurement importing its own list vouches for it. An integration can't: those go through onboarding.
           ...(auth.actor.source === "session" ? { status: "ACTIVE" as const, onboardingStage: "ACTIVE" as const, approvedAt: new Date() } : { status: "PENDING_APPROVAL" as const, onboardingStage: "REGISTRATION" as const }),
           category:     (row.category || row.Category || "").trim() || null,
@@ -52,6 +51,8 @@ export async function POST(req: NextRequest) {
           currency:     "INR",
           requestedById: userId,
         }});
+        // A code from the file is used as it is; only our own are chosen again if taken.
+        await (code ? add(code) : withNumber("SUPPLIER", organizationId, add));
         results.created++;
       } catch (e) {
         results.errors.push(`Row "${row.name}": ${errorMessage(e)}`);

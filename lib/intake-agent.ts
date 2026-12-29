@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
 import { hasModule } from "@/lib/licensing";
 import { llmJson, llmConfigured } from "@/lib/agents/llm";
-import { generateRequisitionNumber } from "@/lib/requisition-number";
+import { withNumber } from "@/lib/numbering";
 import { parseRequiredDate } from "@/lib/date-phrase";
 import { publicBaseUrl } from "@/lib/contracts";
 import { signLink } from "@/lib/signed-links";
@@ -78,16 +78,15 @@ export async function handleIntakeMessage(opts: { channel: "email" | "slack"; se
   const total = Math.round(lines.reduce((s, l) => s + l.lineTotal * 100, 0)) / 100;
   if (!reqId) {
     const supplier = x.supplierName ? await prisma.supplier.findFirst({ where: { organizationId: orgId, status: "ACTIVE", name: { equals: x.supplierName, mode: "insensitive" } }, select: { id: true } }) : null;
-    number = await generateRequisitionNumber(orgId);
-    const created = await prisma.requisition.create({
+    const created = await withNumber("REQUEST", orgId, requisitionNumber => prisma.requisition.create({
       data: {
-        organizationId: orgId, requisitionNumber: number, title: x.title, description: `Received by ${opts.channel}.`, category, priority: x.priority, status: "DRAFT", intakeSource: "CHATBOT",
+        organizationId: orgId, requisitionNumber, title: x.title, description: `Received by ${opts.channel}.`, category, priority: x.priority, status: "DRAFT", intakeSource: "CHATBOT",
         requestorId: user.id, department: user.department, businessUnit: user.businessUnit, costCenter: user.costCenter, currency, totalAmount: total, taxAmount: 0,
         deliveryLocation: x.deliveryLocation, requiredDate: parseRequiredDate(x.requiredDate ?? undefined), businessJustification: x.businessJustification,
         lineItems: { create: lines.map(l => ({ description: l.description, unit: l.unit || undefined, quantity: l.quantity, unitPrice: l.unitPrice, lineTotal: l.lineTotal, taxRate: 0, taxAmount: 0, supplierId: supplier?.id })) },
       },
-    });
-    reqId = created.id;
+    }));
+    reqId = created.id; number = created.requisitionNumber;
     await logAudit({ organizationId: orgId, userId: user.id, userName: user.name, action: "CREATED", entity: "REQUISITION", entityId: created.id, entityLabel: number, details: { channel: opts.channel, total } });
   }
   const link = `${publicBaseUrl(opts.origin)}/intake-confirm/${signLink("intake-confirm", { r: reqId, u: user.id }, 3)}`;

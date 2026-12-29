@@ -2,7 +2,7 @@ import { Prisma, RequisitionStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
 import { canActOnStep, STATUS_FOR_STEP } from "@/lib/approval-matrix";
-import { generatePONumber } from "@/lib/po-number";
+import { withNumber } from "@/lib/numbering";
 import { sendPurchaseOrder } from "@/lib/po-send";
 import { tellRequester } from "@/lib/requester-notify";
 import { startSourcing } from "@/lib/orchestrator";
@@ -112,15 +112,13 @@ export async function createPurchaseOrder(requisitionId: string, organizationId:
   const multi = groups.size > 1;
   const pos: Awaited<ReturnType<typeof prisma.purchaseOrder.create>>[] = [];
 
-  // Sequential, not parallel: generatePONumber counts existing rows, so two calls racing would both
-  // see the same count and mint the same number.
   for (const [supplierId, lines] of groups) {
     const primary = lines[0];
     const subtotal = lines.reduce((s, li) => s + Number(li.lineTotal), 0);
     const tax = lines.reduce((s, li) => s + Number(li.taxAmount ?? 0), 0);
-    const po = await prisma.purchaseOrder.create({
+    const po = await withNumber("ORDER", organizationId, poNumber => prisma.purchaseOrder.create({
       data: {
-        organizationId, poNumber: await generatePONumber(organizationId), requisitionId, supplierId: supplierId || undefined, createdById: actor.id,
+        organizationId, poNumber, requisitionId, supplierId: supplierId || undefined, createdById: actor.id,
         currency: fullReq.currency, subtotal, taxAmount: tax, totalAmount: subtotal + tax,
         deliveryAddress: fullReq.deliveryLocation, expectedDelivery: fullReq.requiredDate ?? undefined,
         chartOfAccountId: fullReq.chartOfAccountId ?? undefined, glCoding: (fullReq.glCoding as Prisma.InputJsonValue) ?? undefined,
@@ -136,7 +134,7 @@ export async function createPurchaseOrder(requisitionId: string, organizationId:
           })),
         },
       },
-    });
+    }));
     await logAudit({ organizationId, userId: actor.id, userName: actor.name, action: "CREATED", entity: "PURCHASE_ORDER", entityId: po.id, entityLabel: po.poNumber, details: { fromRequisition: fullReq.requisitionNumber, ...(multi && { splitOf: fullReq.requisitionNumber }) } });
     if (supplierId) {
       const sent = await sendPurchaseOrder({ poId: po.id, organizationId, actorName: "Veltriance (auto-sent on approval)" });

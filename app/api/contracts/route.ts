@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { Prisma } from "@prisma/client";
+import { withNumber } from "@/lib/numbering";
 import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
 import { contractAccess } from "@/lib/contracts-access";
-import { CONTRACT_TYPES, nextContractNumber } from "@/lib/contracts";
+import { CONTRACT_TYPES } from "@/lib/contracts";
 
 export async function GET(req: NextRequest) {
   const a = await contractAccess();
@@ -53,27 +53,19 @@ export async function POST(req: NextRequest) {
     if (!sup) return NextResponse.json({ error: "Supplier not found" }, { status: 422 });
   }
 
-  // The number is derived from a count, so two simultaneous creates can collide — retry.
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      const contract = await prisma.contract.create({
-        data: {
-          organizationId: a.org.id, contractNumber: await nextContractNumber(a.org.id),
-          title: d.title, type: d.type, supplierId: d.supplierId ?? null, ownerId: a.profile.id,
-          description: d.description ?? null, value: d.value ?? null, currency: d.currency ?? "INR",
-          startDate: d.startDate ? new Date(d.startDate) : null, endDate: d.endDate ? new Date(d.endDate) : null,
-          autoRenew: d.autoRenew ?? false, noticeDays: d.noticeDays ?? 60,
-          versions: { create: { versionNumber: 1, body: d.body ?? "", source: "HUMAN", createdById: a.profile.id, createdByName: a.profile.name, changeNote: "Initial version" } },
-        },
-      });
-      await logAudit({
-        organizationId: a.org.id, userId: a.profile.id, userName: a.profile.name,
-        action: "CREATED", entity: "CONTRACT", entityId: contract.id, entityLabel: `${contract.contractNumber} ${contract.title}`,
-      });
-      return NextResponse.json({ contract }, { status: 201 });
-    } catch (e) {
-      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002" && attempt < 2) continue;
-      throw e;
-    }
-  }
+  const contract = await withNumber("CONTRACT", a.org.id, contractNumber => prisma.contract.create({
+    data: {
+      organizationId: a.org.id, contractNumber,
+      title: d.title, type: d.type, supplierId: d.supplierId ?? null, ownerId: a.profile.id,
+      description: d.description ?? null, value: d.value ?? null, currency: d.currency ?? "INR",
+      startDate: d.startDate ? new Date(d.startDate) : null, endDate: d.endDate ? new Date(d.endDate) : null,
+      autoRenew: d.autoRenew ?? false, noticeDays: d.noticeDays ?? 60,
+      versions: { create: { versionNumber: 1, body: d.body ?? "", source: "HUMAN", createdById: a.profile.id, createdByName: a.profile.name, changeNote: "Initial version" } },
+    },
+  }));
+  await logAudit({
+    organizationId: a.org.id, userId: a.profile.id, userName: a.profile.name,
+    action: "CREATED", entity: "CONTRACT", entityId: contract.id, entityLabel: `${contract.contractNumber} ${contract.title}`,
+  });
+  return NextResponse.json({ contract }, { status: 201 });
 }

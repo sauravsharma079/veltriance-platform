@@ -7,7 +7,7 @@ import { purchaseOrderScope } from "@/lib/permissions";
 import { errorMessage } from "@/lib/errors";
 import { moduleGuard } from "@/lib/licensing";
 import { logAudit } from "@/lib/audit";
-import { generatePONumber } from "@/lib/po-number";
+import { withNumber } from "@/lib/numbering";
 import { vendorReadiness } from "@/lib/vendors";
 
 export async function GET(req: NextRequest) {
@@ -106,9 +106,9 @@ export async function POST(req: NextRequest) {
     const lines = d.lineItems.map(li => ({ ...li, lineTotal: Math.round(li.quantity * li.unitPrice * 100) / 100 }));
     const totalAmount = Math.round(lines.reduce((s, l) => s + l.lineTotal * 100, 0)) / 100;
 
-    const po = await prisma.purchaseOrder.create({
+    const po = await withNumber("ORDER", org.id, poNumber => prisma.purchaseOrder.create({
       data: {
-        organizationId: org.id, poNumber: await generatePONumber(org.id), createdById: profile.id,
+        organizationId: org.id, poNumber, createdById: profile.id,
         requisitionId: requisition?.id, supplierId: supplier?.id, status: "DRAFT",
         routingMethod: d.routingMethod, currency: d.currency.toUpperCase(),
         subtotal: totalAmount, taxAmount: 0, totalAmount,
@@ -120,7 +120,7 @@ export async function POST(req: NextRequest) {
         lineItems: { create: lines.map(l => ({ description: l.description, quantity: l.quantity, unitPrice: l.unitPrice, lineTotal: l.lineTotal, glAccount: l.glAccount, supplierId: supplier?.id })) },
       },
       include: { supplier: { select: { id: true, name: true, contactEmail: true, contactName: true } }, requisition: { select: { requisitionNumber: true, title: true } }, lineItems: true },
-    });
+    }));
     await logAudit({ organizationId: org.id, userId: profile.id, userName: profile.name, action: "CREATED", entity: "PURCHASE_ORDER", entityId: po.id, entityLabel: po.poNumber, details: { manual: true, ...(requisition && { fromRequisition: requisition.requisitionNumber }) } });
     return NextResponse.json({ purchaseOrder: po }, { status: 201 });
   } catch (e) {

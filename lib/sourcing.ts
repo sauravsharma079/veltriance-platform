@@ -4,12 +4,6 @@ import { publicBaseUrl } from "@/lib/contracts";
 
 export const EVENT_TYPES = ["RFQ", "RFP", "RFI"] as const;
 
-export async function nextEventNumber(organizationId: string): Promise<string> {
-  const year = new Date().getFullYear();
-  const count = await prisma.sourcingEvent.count({ where: { organizationId, eventNumber: { startsWith: `RFX-${year}-` } } });
-  return `RFX-${year}-${String(count + 1).padStart(5, "0")}`;
-}
-
 /** Where each action may start from. Anything not listed is refused. */
 export const TRANSITIONS: Record<string, { from: SourcingStatus[]; to: SourcingStatus }> = {
   publish: { from: ["DRAFT"], to: "OPEN" },

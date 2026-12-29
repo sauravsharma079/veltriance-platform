@@ -1,4 +1,4 @@
-import { Prisma } from "@prisma/client";
+import { withNumber } from "@/lib/numbering";
 import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
 import { rematchInvoicesForPo } from "@/lib/invoicing";
@@ -10,12 +10,6 @@ const c = (n: number) => Math.round(n * 100);
 const dec = (cents: number) => (cents / 100).toFixed(2); // exact decimal string for Prisma
 
 class ConflictError extends Error {}
-
-export async function nextReceiptNumber(organizationId: string): Promise<string> {
-  const year = new Date().getFullYear();
-  const count = await prisma.goodsReceipt.count({ where: { organizationId, receiptNumber: { startsWith: `GR-${year}-` } } });
-  return `GR-${year}-${String(count + 1).padStart(5, "0")}`;
-}
 
 export type ReceiptLineInput = { poLineId: string; accepted: number; rejected?: number; reason?: string };
 
@@ -51,15 +45,10 @@ export async function postReceipt(opts: {
 
   let receipt;
   try {
-    // The receipt number comes from a count, so two simultaneous receipts can pick the same one. That
-    // collision is harmless and unrelated to the goods, so it's retried rather than shown to the user.
-    for (let attempt = 0; ; attempt++) {
-      try {
-    receipt = await prisma.$transaction(async tx => {
-      const number = await nextReceiptNumber(opts.organizationId);
+    receipt = await withNumber("RECEIPT", opts.organizationId, receiptNumber => prisma.$transaction(async tx => {
       const created = await tx.goodsReceipt.create({
         data: {
-          organizationId: opts.organizationId, receiptNumber: number, purchaseOrderId: po.id, receivedById: opts.actor.id,
+          organizationId: opts.organizationId, receiptNumber, purchaseOrderId: po.id, receivedById: opts.actor.id,
           receivedAt: opts.receivedAt ?? new Date(), deliveryNote: opts.deliveryNote?.trim() || null, notes: opts.notes?.trim() || null,
           lines: { create: lines.map(l => ({ poLineId: l.poLineId, quantityAccepted: dec(c(l.accepted)), quantityRejected: dec(c(l.rejected ?? 0)), rejectionReason: (l.rejected ?? 0) > 0 ? l.reason!.trim() : null })) },
         },
@@ -80,17 +69,10 @@ export async function postReceipt(opts: {
       const stillOpen = await tx.purchaseOrder.updateMany({ where: { id: po.id, status: { in: RECEIVABLE as never } }, data: { status: complete ? "RECEIVED" : any ? "PARTIALLY_RECEIVED" : po.status } });
       if (stillOpen.count === 0) throw new ConflictError("closed");
       return { ...created, poStatus: complete ? "RECEIVED" : any ? "PARTIALLY_RECEIVED" : po.status };
-    });
-        break;
-      } catch (e) {
-        if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002" && attempt < 4) { await new Promise(r => setTimeout(r, 20 + Math.random() * 60)); continue; }
-        throw e;
-      }
-    }
+    }));
   } catch (e) {
     if (e instanceof ConflictError && e.message === "closed") return { status: 409, json: { error: "This order was cancelled or closed just now, so the delivery wasn't recorded. Reload to see the latest." } };
     if (e instanceof ConflictError) return { status: 409, json: { error: "Someone else just recorded a receipt for this order and it would now exceed the quantity ordered. Reload to see the latest figures." } };
-    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") return { status: 409, json: { error: "Please try again — that receipt number was just taken." } };
     throw e;
   }
 

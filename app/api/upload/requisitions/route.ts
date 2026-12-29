@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { resolveUploadActor } from "@/lib/api-auth";
-import { generateRequisitionNumber } from "@/lib/requisition-number";
+import { withNumber } from "@/lib/numbering";
 import { errorMessage } from "@/lib/errors";
 
 export async function POST(req: NextRequest) {
@@ -51,20 +51,19 @@ export async function POST(req: NextRequest) {
           requestorId = requestor.id;
         }
 
-        const num = await generateRequisitionNumber(organizationId);
         const tax = amount * 0.18;
 
-        const req2 = await prisma.requisition.create({
+        const req2 = await withNumber("REQUEST", organizationId, requisitionNumber => prisma.requisition.create({
           data: {
             organizationId, requestorId,
-            requisitionNumber: num, title, category,
+            requisitionNumber, title, category,
             priority: ["HIGH","MEDIUM","LOW","CRITICAL"].includes(priority) ? priority : "MEDIUM",
             status: "DRAFT", currency: "INR",
             taxAmount: tax, totalAmount: amount + tax,
             department, businessJustification: justification,
             deliveryLocation,
           },
-        });
+        }));
 
         if (amount > 0) {
           await prisma.requisitionLineItem.create({

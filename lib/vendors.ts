@@ -1,15 +1,6 @@
+import { withNumber } from "@/lib/numbering";
 import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
-
-/** The next free supplier code. */
-export async function nextSupplierCode(organizationId: string): Promise<string> {
-  const count = await prisma.supplier.count({ where: { organizationId } });
-  const code = (n: number) => `SUP-${String(n).padStart(3, "0")}`;
-  const taken = new Set((await prisma.supplier.findMany({ where: { organizationId, code: { startsWith: "SUP-" } }, select: { code: true } })).map(s => s.code));
-  let n = count + 101;
-  while (taken.has(code(n))) n++;
-  return code(n);
-}
 
 /**
  * A vendor you don't already have gets registered as a Supplier in "Pending approval / Registration"
@@ -37,16 +28,14 @@ export async function registerNewVendor(opts: {
   });
   if (existing) return { supplier: existing, created: false };
 
-  const code = await nextSupplierCode(opts.organizationId);
-
-  const supplier = await prisma.supplier.create({
+  const supplier = await withNumber("SUPPLIER", opts.organizationId, code => prisma.supplier.create({
     data: {
       organizationId: opts.organizationId, name, code, status: "PENDING_APPROVAL", onboardingStage: "REGISTRATION",
       contactEmail: email, contactName: opts.contactName ?? null, category: opts.category ?? null,
       requestedById: opts.actor.id, notes: `New vendor — ${opts.source}. Onboarding required before any contract is signed or order placed.`,
     },
     select: { id: true, name: true, status: true, onboardingStage: true },
-  });
+  }));
   await logAudit({
     organizationId: opts.organizationId, userId: opts.actor.id, userName: opts.actor.name,
     action: "CREATED", entity: "SUPPLIER", entityId: supplier.id, entityLabel: supplier.name, details: { source: opts.source, newVendor: true },
