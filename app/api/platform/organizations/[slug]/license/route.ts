@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { timingSafeEqual } from "crypto";
+import { isOperatorSecret, isOperatorSession, OPERATOR_COOKIE } from "@/lib/operator";
+import { licenceEnd } from "@/lib/licence-status";
 import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
 import { seatUsage } from "@/lib/licensing";
@@ -10,7 +11,8 @@ import { ALL_MODULES, PLANS } from "@/lib/license-catalog";
 /**
  * Platform-operator API for granting and changing a customer's license.
  * Deliberately separate from the customer's own admin: a customer must never be
- * able to give itself modules or seats. Guarded by the PLATFORM_ADMIN_SECRET
+ * able to give itself modules or seats. Used by the /platform page (signed in with the same secret) and
+ * from the command line. A date without a time includes that day. Guarded by the PLATFORM_ADMIN_SECRET
  * env var; if that isn't set the endpoint doesn't exist.
  *
  *   curl -X PUT $APP/api/platform/organizations/acme/license \
@@ -18,11 +20,7 @@ import { ALL_MODULES, PLANS } from "@/lib/license-catalog";
  *     -d '{"plan":"FULL_SUITE","licenseExpiresAt":"2027-09-30","seatLimit":250}'
  */
 function isOperator(req: NextRequest): boolean {
-  const secret = process.env.PLATFORM_ADMIN_SECRET;
-  if (!secret) return false;
-  const given = (req.headers.get("authorization") ?? "").replace(/^Bearer /, "");
-  const a = Buffer.from(given), b = Buffer.from(secret);
-  return a.length === b.length && timingSafeEqual(a, b);
+  return isOperatorSecret((req.headers.get("authorization") ?? "").replace(/^Bearer /, "")) || isOperatorSession(req.cookies.get(OPERATOR_COOKIE)?.value);
 }
 
 const putSchema = z.object({
@@ -74,7 +72,7 @@ export async function PUT(req: NextRequest, ctx: { params: Promise<{ slug: strin
     data: {
       ...(plan !== undefined && { plan }),
       ...(modules !== undefined && { licensedModules: modules }),
-      ...(d.licenseExpiresAt !== undefined && { licenseExpiresAt: d.licenseExpiresAt ? new Date(d.licenseExpiresAt) : null }),
+      ...(d.licenseExpiresAt !== undefined && { licenseExpiresAt: d.licenseExpiresAt ? licenceEnd(d.licenseExpiresAt) : null }),
       ...(d.seatLimit !== undefined && { seatLimit: d.seatLimit }),
     },
     select: { plan: true, licensedModules: true, licenseExpiresAt: true, seatLimit: true },
