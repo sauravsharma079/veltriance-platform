@@ -1,6 +1,16 @@
 import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
 
+/** The next free supplier code. */
+export async function nextSupplierCode(organizationId: string): Promise<string> {
+  const count = await prisma.supplier.count({ where: { organizationId } });
+  const code = (n: number) => `SUP-${String(n).padStart(3, "0")}`;
+  const taken = new Set((await prisma.supplier.findMany({ where: { organizationId, code: { startsWith: "SUP-" } }, select: { code: true } })).map(s => s.code));
+  let n = count + 101;
+  while (taken.has(code(n))) n++;
+  return code(n);
+}
+
 /**
  * A vendor you don't already have gets registered as a Supplier in "Pending approval / Registration"
  * — the same starting point as adding one under Suppliers — so it enters the normal onboarding and
@@ -27,9 +37,7 @@ export async function registerNewVendor(opts: {
   });
   if (existing) return { supplier: existing, created: false };
 
-  const count = await prisma.supplier.count({ where: { organizationId: opts.organizationId } });
-  let code = `SUP-${String(count + 101).padStart(3, "0")}`;
-  for (let n = count + 102; n < count + 120 && (await prisma.supplier.findFirst({ where: { organizationId: opts.organizationId, code }, select: { id: true } })); n++) code = `SUP-${String(n).padStart(3, "0")}`;
+  const code = await nextSupplierCode(opts.organizationId);
 
   const supplier = await prisma.supplier.create({
     data: {

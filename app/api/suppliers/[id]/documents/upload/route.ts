@@ -1,32 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
-import { moduleGuard } from "@/lib/licensing";
-import { getCurrentOrganization } from "@/lib/tenant";
+import { supplierAccess } from "@/lib/supplier-access";
 import { validateFile, uploadSupplierDocument } from "@/lib/supabase/storage";
+import { logAudit } from "@/lib/audit";
+import { DOC_TYPE_LABELS } from "@/lib/onboarding-requirements";
 import { scanDocument } from "@/lib/document-scan";
 import { recomputeAndSaveSupplierRisk } from "@/lib/supplier-risk";
 
-async function getCtx() {
-  const sb = await createClient();
-  const { data: { user } } = await sb.auth.getUser();
-  if (!user) return null;
-  const [profile, org] = await Promise.all([
-    prisma.user.findUnique({ where: { authId: user.id } }),
-    getCurrentOrganization(),
-  ]);
-  if (!profile || !org || profile.organizationId !== org.id) return null;
-  return { profile, org };
-}
 
 export async function POST(req: NextRequest, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
-  const ctx = await getCtx();
-  if (!ctx) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  { const blocked = moduleGuard(ctx.org, "SUPPLIER_RISK"); if (blocked) return blocked; }
-
-  const supplier = await prisma.supplier.findFirst({ where: { id, organizationId: ctx.org.id } });
-  if (!supplier) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const ctx = await supplierAccess(id, "work");
+  if ("error" in ctx) return ctx.error;
 
   let form: FormData;
   try { form = await req.formData(); } catch { return NextResponse.json({ error: "Expected multipart/form-data" }, { status: 400 }); }
@@ -35,8 +20,10 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   const docType = String(form.get("type") ?? "").trim();
   const expiryDateRaw = form.get("expiryDate");
 
-  if (!(file instanceof File)) return NextResponse.json({ error: "file is required" }, { status: 400 });
-  if (!docType) return NextResponse.json({ error: "type is required" }, { status: 400 });
+  if (!(file instanceof File)) return NextResponse.json({ error: "Choose a file to upload" }, { status: 400 });
+  if (!DOC_TYPE_LABELS[docType]) return NextResponse.json({ error: "Choose what kind of document this is" }, { status: 422 });
+  const expiry = expiryDateRaw ? new Date(String(expiryDateRaw)) : null;
+  if (expiry && isNaN(expiry.getTime())) return NextResponse.json({ error: "That expiry date isn't valid" }, { status: 422 });
 
   const fileValidation = validateFile(file.type, file.size);
   if (!fileValidation.ok) return NextResponse.json({ error: fileValidation.error }, { status: 422 });
@@ -55,11 +42,11 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       supplierId: id, type: docType, name: form.get("name") ? String(form.get("name")) : file.name,
       fileUrl: uploadResult.url, fileSize: uploadResult.size, mimeType: file.type,
       status: "PENDING",
-      expiryDate: expiryDateRaw ? new Date(String(expiryDateRaw)) : null,
+      expiryDate: expiry,
       validationNotes: scan as unknown as object,
     },
   });
 
-  const riskBreakdown = await recomputeAndSaveSupplierRisk(id);
-  return NextResponse.json({ document: doc, scan, riskBreakdown }, { status: 201 });
+  const [riskBreakdown] = await Promise.all([recomputeAndSaveSupplierRisk(id), logAudit({ organizationId: ctx.org.id, userId: ctx.profile.id, userName: ctx.profile.name, action: "CREATED", entity: "SUPPLIER", entityId: id, entityLabel: `${doc.name} for ${ctx.supplier.name}`, details: { document: doc.id, type: docType } })]);
+  return NextResponse.json({ document: { id: doc.id, type: doc.type, status: doc.status }, scan, riskBreakdown }, { status: 201 });
 }

@@ -3,12 +3,13 @@ import { prisma } from "@/lib/prisma";
 import { seatUsage } from "@/lib/licensing";
 import { resolveUploadActor } from "@/lib/api-auth";
 import { errorMessage } from "@/lib/errors";
+import { logAudit } from "@/lib/audit";
 
 export async function POST(req: NextRequest) {
   try {
     const auth = await resolveUploadActor(req, "users:write");
     if ("error" in auth) return NextResponse.json({ error: auth.error }, { status: auth.status });
-    const { organizationId } = auth.actor;
+    const { organizationId, userId, userName } = auth.actor;
 
     const { rows } = await req.json() as { rows: Record<string,string>[] };
     if (!Array.isArray(rows) || rows.length === 0)
@@ -48,6 +49,7 @@ export async function POST(req: NextRequest) {
         results.errors.push(`"${row.name || row.email}": ${errorMessage(e)?.split("\n")[0]}`);
       }
     }
+    await logAudit({ organizationId, userId: userId ?? undefined, userName, action: "UPLOADED", entity: "USER", details: { created: results.created, skipped: results.skipped, total: rows.length } });
     return NextResponse.json(results);
   } catch (e) {
     return NextResponse.json({ error: errorMessage(e) }, { status: 500 });

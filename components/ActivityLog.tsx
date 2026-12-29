@@ -34,6 +34,9 @@ function describe(row: LogRow): string {
   const entity = req.entity || row.event?.split(".")?.[0] || "";
   const who = req.userName ?? "Someone";
   const what = req.entityLabel ? ` "${req.entityLabel}"` : "";
+  const to = entity === "SUPPLIER" ? (req.details?.to as string | undefined) : undefined;
+  if (to) return `${who} ${({ ACTIVE: "approved", BLOCKED: "blocked", INACTIVE: action === "REJECTED" ? "turned down" : "stopped using", PENDING_APPROVAL: "sent back to review" } as Record<string, string>)[to] ?? "updated"}${what}`;
+  if (action === "UPLOADED" && entity === "SUPPLIER" && req.details?.portal) return `${who} sent a document`;
   switch (action) {
     case "CREATED": return `${who} created${what}`;
     case "UPDATED": {

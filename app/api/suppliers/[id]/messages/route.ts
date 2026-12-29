@@ -1,31 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { moduleGuard } from "@/lib/licensing";
-import { getCurrentOrganization } from "@/lib/tenant";
+import { supplierAccess } from "@/lib/supplier-access";
 
-async function getCtx() {
-  const sb = await createClient();
-  const { data: { user } } = await sb.auth.getUser();
-  if (!user) return null;
-  const [profile, org] = await Promise.all([
-    prisma.user.findUnique({ where: { authId: user.id } }),
-    getCurrentOrganization(),
-  ]);
-  if (!profile || !org || profile.organizationId !== org.id) return null;
-  return { profile, org };
-}
+
+const schema = z.object({ subject: z.string().trim().max(200).optional(), body: z.string().trim().min(1).max(5000) });
 
 export async function POST(req: NextRequest, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
-  const ctx = await getCtx();
-  if (!ctx) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  { const blocked = moduleGuard(ctx.org, "SUPPLIER_RISK"); if (blocked) return blocked; }
-  if (!(await prisma.supplier.findFirst({ where: { id, organizationId: ctx.org.id }, select: { id: true } })))
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
-  const body = await req.json();
+  const ctx = await supplierAccess(id, "edit");
+  if ("error" in ctx) return ctx.error;
+  const p = schema.safeParse(await req.json().catch(() => null));
+  if (!p.success) return NextResponse.json({ error: "Write a message first" }, { status: 422 });
   const msg = await prisma.supplierMessage.create({
-    data: { supplierId: id, fromPortal: false, senderName: ctx.profile.name, subject: body.subject, body: body.body },
+    data: { supplierId: id, fromPortal: false, senderName: ctx.profile.name, ...p.data },
   });
   return NextResponse.json({ message: msg }, { status: 201 });
 }

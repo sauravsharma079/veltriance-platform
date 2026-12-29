@@ -1,302 +1,230 @@
-"use client";
-import { useEffect, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
-import { ArrowLeft, Star, Mail, Phone, MapPin, BarChart3, Shield, RefreshCw, FileText, Upload, Trash2, Check, X as XIcon, Zap, ClipboardList, Pencil } from "lucide-react";
+import type { ReactNode } from "react";
+import Link from "next/link";
+import { notFound, redirect } from "next/navigation";
 import { ActivityLog } from "@/components/ActivityLog";
-import { SupplierOnboardingPanel } from "@/components/SupplierOnboardingPanel";
-import { SupplierRiskPanel } from "@/components/SupplierRiskPanel";
+import { Heading, Panel, Progress } from "@/components/RecordPage";
+import { DocumentStatusPill, OrderStatusPill, RiskPill, SupplierStatusPill } from "@/components/StatusPill";
+import { DocumentActions, EditSupplier, OnboardingDecision, SupplierStanding, SyncSupplier, UploadDocument, type SupplierForm } from "@/components/SupplierActions";
+import { AskException, CloseFinding, DecideException, NewFinding, RiskFlags } from "@/components/SupplierRiskActions";
+import { getAuditLogs } from "@/lib/audit";
+import { ago, day, money } from "@/lib/format";
+import { INTEGRATION_CATALOG } from "@/lib/integrations-catalog";
+import { hasModule } from "@/lib/licensing";
+import { applicableQuestions, computeChecklist, type ChecklistItem } from "@/lib/onboarding";
+import { DOC_TYPE_LABELS, requirementsFor } from "@/lib/onboarding-requirements";
+import { LIVE_ORDER } from "@/lib/order-status";
+import { canEditSupplier, orderScopeFor } from "@/lib/permissions";
+import { prisma } from "@/lib/prisma";
+import { getCurrentUser } from "@/lib/supabase/server";
+import { supplierHeadline, supplierJourney } from "@/lib/supplier-journey";
+import { DOMAIN_WEIGHTS, type RiskBreakdown } from "@/lib/supplier-risk";
+import { supplierRights } from "@/lib/supplier-rules";
 
-type Supplier = { id:string; name:string; code:string|null; category:string|null; tier:string|null; status:string; preferred:boolean; rating:number|null; riskScore:number|null; riskLevel:string|null; city:string|null; country:string|null; addressLine1:string|null; addressLine2:string|null; state:string|null; postalCode:string|null; website:string|null; contactEmail:string|null; contactName:string|null; contactPhone:string|null; paymentTerms:string|null; currency:string|null; onTimeDelivery:number|null; qualityScore:number|null; invoiceAccuracy:number|null; responsivenessScore:number|null; onboardingStage:string|null; complianceScore:number|null; erpSyncStatus:string|null; erpSyncedAt:string|null; erpSupplierId:string|null; poTransmissionMethod:string|null; cxmlEndpoint:string|null; assignedUserId:string|null; assignedUser:{id:string;name:string}|null; contacts?:{id:string;name:string;email:string|null;phone:string|null;role:string|null}[]; businessCritical:boolean; sanctionsConfirmed:boolean; dueDiligenceLevel:string|null; nextReassessmentDue:string|null; };
+const ERP = INTEGRATION_CATALOG.filter(d => d.category === "erp").map(d => d.key);
+const DOMAINS = Object.keys(DOMAIN_WEIGHTS);
+const word = (score: number) => (score >= 75 ? "Critical" : score >= 50 ? "High" : score >= 25 ? "Medium" : "Low");
+const ADVICE = { approve: "The onboarding agent suggests approving", request_changes: "The onboarding agent suggests asking for changes", investigate: "The onboarding agent suggests looking closer first" };
+const List = ({ children }: { children: ReactNode }) => <ul className="mt-3 divide-y divide-gray-200 border-y border-gray-200">{children}</ul>;
 
-type EditForm = Record<"name"|"category"|"tier"|"contactName"|"contactEmail"|"contactPhone"|"addressLine1"|"addressLine2"|"city"|"state"|"postalCode"|"country"|"paymentTerms"|"currency"|"poTransmissionMethod"|"cxmlEndpoint"|"assignedUserId"|"preferred", string | boolean>;
+export default async function SupplierPage({ params }: { params: Promise<{ id: string }> }) {
+  const [{ id }, result] = await Promise.all([params, getCurrentUser()]);
+  if (!result?.profile) redirect("/login");
+  const { profile, organization } = result;
+  const s = await prisma.supplier.findFirst({
+    where: { id, organizationId: organization.id }, omit: { portalTokenHash: true },
+    include: { contacts: { orderBy: [{ isPrimary: "desc" }, { name: "asc" }] }, assignedUser: { select: { name: true } }, requestedBy: { select: { name: true } }, documents: { orderBy: { createdAt: "desc" } }, onboardingProfile: true },
+  });
+  if (!s) notFound();
 
-function toEditForm(s: Supplier): EditForm {
-  return {
-    name: s.name ?? "", category: s.category ?? "", tier: s.tier ?? "",
-    contactName: s.contactName ?? "", contactEmail: s.contactEmail ?? "", contactPhone: s.contactPhone ?? "",
-    addressLine1: s.addressLine1 ?? "", addressLine2: s.addressLine2 ?? "", city: s.city ?? "",
-    state: s.state ?? "", postalCode: s.postalCode ?? "", country: s.country ?? "",
-    paymentTerms: s.paymentTerms ?? "", currency: s.currency ?? "USD",
-    poTransmissionMethod: s.poTransmissionMethod ?? "EMAIL", cxmlEndpoint: s.cxmlEndpoint ?? "",
-    assignedUserId: s.assignedUserId ?? "", preferred: s.preferred,
-  };
-}
-type RiskDomain = { domain:string; score:number; rationale:string[] };
-type RiskBreakdown = { computedAt:string; riskScore:number; riskLevel:string; complianceScore:number; domains:RiskDomain[]; unscored:{domain:string;reason:string}[]; knockOut:string|null; escalated:string|null };
-type Doc = { id:string; type:string; name:string; status:string; expiryDate:string|null; rejectedNote:string|null };
-type OnboardingProfile = { legalName:string|null; businessType:string|null; panNumber:string|null; gstNumber:string|null; completionScore:number };
+  const risk = hasModule(organization, "SUPPLIER_RISK"), rights = supplierRights(profile, s, await canEditSupplier(profile, s)), { manage } = rights;
+  const insight = risk && rights.insight, pending = s.status === "PENDING_APPROVAL", stopped = s.status === "BLOCKED" || s.status === "INACTIVE";
+  const mine = { organizationId: organization.id, supplierId: s.id, ...orderScopeFor(profile) };
+  const [questions, orders, openOrders, findings, exceptions, contracts, people, logs, erp] = await Promise.all([
+    risk && pending ? applicableQuestions(organization.id, s) : [],
+    prisma.purchaseOrder.findMany({ where: mine, orderBy: { createdAt: "desc" }, take: 5, select: { id: true, poNumber: true, status: true, currency: true, totalAmount: true, createdAt: true, requisition: { select: { title: true } } } }),
+    prisma.purchaseOrder.count({ where: { ...mine, status: { in: LIVE_ORDER as never } } }),
+    insight ? prisma.riskFinding.findMany({ where: { supplierId: s.id }, orderBy: [{ createdAt: "desc" }], take: 30, include: { owner: { select: { name: true } } } }) : [],
+    insight ? prisma.riskException.findMany({ where: { supplierId: s.id }, orderBy: { createdAt: "desc" }, take: 20, include: { requestedBy: { select: { name: true } }, approvedBy: { select: { name: true } } } }) : [],
+    manage && hasModule(organization, "CONTRACTS") ? prisma.contract.findMany({ where: { organizationId: organization.id, supplierId: s.id }, orderBy: { updatedAt: "desc" }, take: 5, select: { id: true, title: true, contractNumber: true, status: true, endDate: true } }) : [],
+    manage ? prisma.user.findMany({ where: { organizationId: organization.id }, orderBy: { name: "asc" }, select: { id: true, name: true } }) : [],
+    stopped && rights.insight ? getAuditLogs(organization.id, { entity: "SUPPLIER", entityId: s.id, limit: 30 }) : [],
+    manage && risk ? prisma.integration.count({ where: { organizationId: organization.id, status: "CONNECTED", key: { in: ERP } } }) : 0,
+  ]);
 
-const DOC_TYPES = ["PAN_CARD","GST_CERTIFICATE","INCORPORATION_CERTIFICATE","MSME_CERTIFICATE","CANCELLED_CHEQUE","BANK_STATEMENT","ISO_CERTIFICATE","NDA","MSA","OTHER"];
+  const checklist = computeChecklist({ supplier: s, profile: s.onboardingProfile, documents: s.documents, questions: questions.map(q => ({ fieldKey: q.fieldKey, name: q.name, required: q.required })), answers: s.customFieldAnswers as Record<string, unknown> | null });
+  const missing = risk && pending ? checklist.missing : [];
+  const now = new Date();
+  const docs = s.documents.map(d => ({ ...d, shown: d.status !== "REJECTED" && d.expiryDate && d.expiryDate < now ? "EXPIRED" : d.status, hasFile: /^https?:/.test(d.fileUrl) }));
+  const toCheck = docs.filter(d => d.shown === "PENDING").length;
+  const reason = logs.map(l => l.request?.details as { to?: string; reason?: string } | undefined).find(d => d?.to === s.status)?.reason ?? null;
+  const state = { onboarding: risk, missing: missing.length, toCheck: insight ? toCheck : 0, manage, reason };
+  const breakdown = insight ? (s.riskBreakdown as unknown as RiskBreakdown | null) : null;
+  const advice = pending && insight ? (s.onboardingRecommendation as { decision: keyof typeof ADVICE; reasoning: string; at: string } | null) : null;
+  const open = findings.filter(f => f.status !== "CLOSED"), closed = findings.length - open.length;
+  const account = s.onboardingProfile?.iban ?? s.onboardingProfile?.accountNumber ?? s.bankAccountNumber;
+  const details = ([
+    ["Category", [s.category, s.subcategory].filter(Boolean).join(", ")], ["Tier", s.tier], ["Address", [s.addressLine1, s.addressLine2, s.city, s.state, s.postalCode, s.country].filter(Boolean).join(", ")], ["Website", s.website],
+    ["Payment terms", s.paymentTerms], ["Currency", s.currency], ["Orders are sent by", { EMAIL: "Email", CXML: "cXML", MANUAL: "Hand, outside the platform" }[s.poTransmissionMethod ?? "EMAIL"]], ["Looked after by", s.assignedUser?.name],
+    ...(rights.insight ? [["Legal name", s.onboardingProfile?.legalName], ["Tax ID", s.taxId ?? s.onboardingProfile?.gstNumber ?? s.onboardingProfile?.taxIdValue ?? s.onboardingProfile?.panNumber]] : []),
+    ...(manage ? [["Bank account", account && `${s.onboardingProfile?.bankName ?? s.bankName ?? "Account"}, ending ${account.slice(-4)}`], ["In the ERP", s.erpSyncStatus === "SYNCED" ? `Yes${s.erpSupplierId ? `, as ${s.erpSupplierId}` : ""}` : s.erpSyncStatus === "FAILED" ? "The last attempt failed" : null]] : []),
+    ["On-time delivery", s.onTimeDelivery != null ? `${Math.round(s.onTimeDelivery)}%` : null], ["Why we need them", s.businessJustification],
+  ] as [string, string | null | undefined][]).filter(([, v]) => v);
+  const form = Object.fromEntries(["name", "category", "contactName", "contactEmail", "contactPhone", "website", "addressLine1", "addressLine2", "city", "state", "postalCode", "country", "taxId", "tier", "paymentTerms", "currency", "cxmlEndpoint", "assignedUserId"].map(k => [k, (s[k as keyof typeof s] as string | null) ?? ""]));
 
-function Metric({label,value}:{label:string;value:number|null}){const v=value??0;const c=v>=90?"bg-emerald-500":v>=70?"bg-amber-500":"bg-red-500";return(<div><div className="flex justify-between mb-1"><span className="text-[11px] text-gray-500">{label}</span><span className="text-[11px] font-semibold text-gray-900">{value!=null?Math.round(v)+"/100":"—"}</span></div><div className="h-1.5 bg-gray-100 rounded-full overflow-hidden"><div className={"h-full rounded-full "+c} style={{width:`${v}%`}}/></div></div>);}
+  return (
+    <div className="max-w-6xl px-4 py-8 md:px-8">
+      <header className="flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
+        <div className="min-w-0 max-w-2xl">
+          <div className="flex flex-wrap items-center gap-2"><SupplierStatusPill status={s.status} />{insight && s.riskLevel && <RiskPill level={s.riskLevel} />}{s.preferred && <span className="text-xs font-medium text-moss">Preferred</span>}</div>
+          <h1 className="mt-2 break-words text-2xl font-semibold text-gray-900">{s.name}</h1>
+          <p className="mt-1 break-words text-sm text-gray-600">{supplierHeadline(s, state)}</p>
+        </div>
+        {s.code && <p className="font-mono text-sm text-gray-500">{s.code}</p>}
+      </header>
 
-const DOC_STATUS_COLOR: Record<string,string> = { PENDING:"bg-amber-50 text-amber-700 border-amber-200", VERIFIED:"bg-emerald-50 text-emerald-700 border-emerald-200", REJECTED:"bg-red-50 text-red-700 border-red-200", EXPIRED:"bg-gray-100 text-gray-500 border-gray-200" };
+      <div className="mt-8 grid gap-10 lg:grid-cols-[minmax(0,1fr)_19rem]">
+        <div className="min-w-0 space-y-10">
+          {pending && (manage || (rights.work && missing.length > 0)) && (
+            <Panel title={!manage ? "What they still need to send" : missing.length === 0 ? "Approve this supplier?" : `${missing.length} thing${missing.length === 1 ? "" : "s"} still needed`}>
+              {manage && missing.length === 0 && <p className="mt-1 text-sm text-gray-600">Once approved, people can order from them.{risk && toCheck > 0 && ` ${toCheck} document${toCheck === 1 ? " hasn't" : "s haven't"} been checked yet. You'll find ${toCheck === 1 ? "it" : "them"} below.`}</p>}
+              {advice && missing.length === 0 && <div className="mt-3 border-l-2 border-brand pl-4 text-sm"><p className="font-medium text-gray-900">{ADVICE[advice.decision]}</p><p className="mt-1 whitespace-pre-line break-words text-gray-700">{advice.reasoning}</p></div>}
+              {missing.length > 0 && <Missing items={missing} />}
+              {manage && missing.length > 0 && !s.contactEmail && <p className="mt-4 text-sm text-amber-800">There&apos;s no contact email, so they can&apos;t be invited. Add one under Edit details.</p>}
+              {manage && <OnboardingDecision id={s.id} name={s.name} email={s.contactEmail} invited={!!s.portalInvitedAt} submitted={!!s.portalSubmittedAt} missing={missing.length} onboarding={risk} />}
+            </Panel>
+          )}
 
-export default function SupplierDetailPage(){
-  const{id}=useParams<{id:string}>();const router=useRouter();
-  const[supplier,setSupplier]=useState<Supplier|null>(null);const[loading,setLoading]=useState(true);const[error,setError]=useState("");
-  const[breakdown,setBreakdown]=useState<RiskBreakdown|null>(null);
-  const[docs,setDocs]=useState<Doc[]>([]);
-  const[profile,setProfile]=useState<OnboardingProfile|null>(null);
-  const[busy,setBusy]=useState(false);
-  const[docForm,setDocForm]=useState({type:"PAN_CARD",name:"",fileUrl:"",expiryDate:""});
-  const[showAddDoc,setShowAddDoc]=useState(false);
-  const[canEdit,setCanEdit]=useState(false);
-  const[showEdit,setShowEdit]=useState(false);
-  const[editForm,setEditForm]=useState<EditForm|null>(null);
-  const[editError,setEditError]=useState("");
-  const[orgUsers,setOrgUsers]=useState<{id:string;name:string}[]>([]);
+          {insight && (docs.length > 0 || rights.work) && (
+            <section>
+              <Heading>Documents</Heading>
+              {docs.length === 0 ? <p className="mt-2 text-sm text-gray-600">None yet.</p> : (
+                <List>
+                  {docs.map(d => (
+                    <li key={d.id} className="py-3.5">
+                      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-1.5">
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-gray-900">{DOC_TYPE_LABELS[d.type] ?? d.type.replace(/_/g, " ").toLowerCase()}</p>
+                          <p className="break-words text-sm text-gray-500">{d.hasFile ? <a href={`/api/suppliers/${s.id}/documents/${d.id}/file`} target="_blank" rel="noopener noreferrer" className="text-brand underline-offset-2 hover:underline">{d.name}</a> : `${d.name} (no file attached)`}{d.expiryDate && `, ${d.shown === "EXPIRED" ? "expired" : "valid until"} ${day(d.expiryDate)}`}</p>
+                          {d.status === "REJECTED" && d.rejectedNote && <p className="mt-1 break-words text-sm text-red-700">{d.rejectedNote}</p>}
+                        </div>
+                        <DocumentStatusPill status={d.shown} />
+                      </div>
+                      {manage && <DocumentActions supplierId={s.id} docId={d.id} status={d.shown} hasFile={d.hasFile} />}
+                    </li>
+                  ))}
+                </List>
+              )}
+              {rights.work && <UploadDocument supplierId={s.id} types={[...new Set([...requirementsFor(s.country).requiredDocs, ...Object.keys(DOC_TYPE_LABELS)])].map(value => ({ value, label: DOC_TYPE_LABELS[value] ?? value }))} />}
+            </section>
+          )}
 
-  async function load(){
-    setLoading(true);setError("");
-    try{
-      const r=await fetch(`/api/suppliers/${id}`);const txt=await r.text();if(!txt.trim())throw new Error("Empty response");const d=JSON.parse(txt);if(!r.ok)throw new Error(d?.error||"Failed");
-      setSupplier(d?.supplier||null);
-      setCanEdit(!!d?.canEdit);
-      const [rb,dr,pr]=await Promise.all([
-        fetch(`/api/suppliers/${id}/risk-assessment`).then(x=>x.ok?x.json():null).catch(()=>null),
-        fetch(`/api/suppliers/${id}/documents`).then(x=>x.ok?x.json():null).catch(()=>null),
-        fetch(`/api/suppliers/${id}/onboarding`).then(x=>x.ok?x.json():null).catch(()=>null),
-      ]);
-      setBreakdown(rb?.breakdown||null);
-      setDocs(dr?.documents||[]);
-      setProfile(pr?.profile||null);
-    }
-    catch(e:any){setError(e?.message||"Failed to load supplier");}
-    finally{setLoading(false);}
-  }
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- load closes over id; re-run only when id changes
-  useEffect(()=>{load();},[id]);
-  useEffect(()=>{fetch("/api/admin/users").then(r=>r.json()).then(d=>setOrgUsers((d.users??[]).map((u:any)=>({id:u.id,name:u.name})))).catch(()=>{});},[]);
+          {insight && (
+            <section>
+              <Heading>Risk</Heading>
+              {breakdown ? (
+                <>
+                  <p className="mt-1 text-sm text-gray-600">{breakdown.knockOut ? "Critical, because of a confirmed sanctions match." : `Rated ${breakdown.riskLevel.toLowerCase()} from what's on file, ${ago(new Date(breakdown.computedAt))}.`}{breakdown.escalated && !breakdown.knockOut && " Raised to critical because you depend on them and several areas score high."}{s.nextReassessmentDue && ` Due to be looked at again by ${day(s.nextReassessmentDue)}.`}</p>
+                  <List>
+                    {[...breakdown.domains].sort((a, b) => b.score - a.score).map(d => (
+                      <li key={d.domain}><details className="group py-3"><summary className="flex cursor-pointer items-center justify-between gap-4 text-sm"><span className="font-medium text-gray-900">{d.domain}</span><span className={d.score >= 50 ? "font-medium text-red-700" : d.score >= 25 ? "text-amber-800" : "text-gray-500"}>{word(d.score)}</span></summary><ul className="mt-2 space-y-1 text-sm text-gray-600">{d.rationale.map(r => <li key={r} className="break-words">{r}</li>)}</ul></details></li>
+                    ))}
+                  </List>
+                  {breakdown.unscored.length > 0 && <p className="mt-3 text-sm text-gray-500">Not assessed, because nothing on file covers it: {breakdown.unscored.map(u => u.domain.toLowerCase()).join(", ")}.</p>}
+                </>
+              ) : <p className="mt-1 text-sm text-gray-600">Not assessed yet.</p>}
+              {manage && <RiskFlags id={s.id} critical={s.businessCritical} sanctions={s.sanctionsConfirmed} />}
 
-  function openEdit(){ if(!supplier)return; setEditForm(toEditForm(supplier)); setEditError(""); setShowEdit(true); }
+              <h3 className="mt-8 text-sm font-semibold text-gray-900">Problems to fix</h3>
+              {open.length === 0 ? <p className="mt-1 text-sm text-gray-600">None open.{closed > 0 && ` ${closed} fixed.`}</p> : (
+                <List>
+                  {open.map(f => { const late = f.dueDate && f.dueDate < now; return (
+                    <li key={f.id} className="py-3.5 text-sm">
+                      <p className="break-words font-medium text-gray-900">{f.description}</p>
+                      <p className={late ? "text-red-700" : "text-gray-500"}>{[f.domain, `${f.severity.toLowerCase()} severity`, f.dueDate && `${late ? "was due" : "due"} ${day(f.dueDate)}`, f.owner?.name].filter(Boolean).join(", ")}</p>
+                      {manage && <div className="mt-2"><CloseFinding id={s.id} findingId={f.id} /></div>}
+                    </li>
+                  ); })}
+                </List>
+              )}
+              {exceptions.length > 0 && (
+                <>
+                  <h3 className="mt-8 text-sm font-semibold text-gray-900">Accepted risks</h3>
+                  <List>
+                    {exceptions.map(x => { const over = x.status === "EXPIRED" || (x.status === "APPROVED" && x.expiresAt && x.expiresAt < now); return (
+                      <li key={x.id} className="py-3.5 text-sm">
+                        <p className="break-words font-medium text-gray-900">{x.justification}</p>
+                        <p className="text-gray-500">{x.domain ? `${x.domain}. ` : ""}{x.status === "PENDING" ? `${x.requestedBy.name} is asking for this to be accepted.` : x.status === "REJECTED" ? `Not accepted${x.approvedBy ? ` by ${x.approvedBy.name}` : ""}.` : over ? "No longer accepted: it ran out." : `Accepted by ${x.approvedBy?.name ?? "Procurement"}${x.expiresAt ? ` until ${day(x.expiresAt)}` : ""}.`}</p>
+                        {manage && x.status === "PENDING" && x.requestedById !== profile.id && <DecideException id={s.id} exceptionId={x.id} />}
+                      </li>
+                    ); })}
+                  </List>
+                </>
+              )}
+              <div className="mt-4 flex flex-wrap gap-x-5 gap-y-3">{manage && <NewFinding id={s.id} domains={DOMAINS} />}<AskException id={s.id} domains={DOMAINS} /></div>
+            </section>
+          )}
 
-  async function saveEdit(){
-    if(!editForm)return;
-    setBusy(true);setEditError("");
-    try{
-      const r=await fetch(`/api/suppliers/${id}`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify(editForm)});
-      const d=await r.json();
-      if(!r.ok){setEditError(d?.error||"Failed to save");return;}
-      setShowEdit(false);
-      await load();
-    } finally{setBusy(false);}
-  }
-
-  async function recomputeRisk(){
-    setBusy(true);
-    try{const r=await fetch(`/api/suppliers/${id}/risk-assessment`,{method:"POST"});const d=await r.json();if(r.ok)setBreakdown(d.breakdown);await load();}
-    finally{setBusy(false);}
-  }
-  async function syncErp(){
-    setBusy(true);
-    try{
-      const r=await fetch(`/api/suppliers/${id}/erp-sync`,{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
-      const d=await r.json();
-      setError(r.ok?"":(d.message||d.error||"ERP sync failed"));
-      await load();
-    } finally{setBusy(false);}
-  }
-  async function addDoc(){
-    if(!docForm.name.trim())return;
-    setBusy(true);
-    try{
-      await fetch(`/api/suppliers/${id}/documents`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...docForm,fileUrl:docForm.fileUrl||"#"})});
-      setDocForm({type:"PAN_CARD",name:"",fileUrl:"",expiryDate:""});setShowAddDoc(false);
-      await load();
-    } finally{setBusy(false);}
-  }
-  async function setDocStatus(docId:string,status:string){
-    setBusy(true);
-    try{await fetch(`/api/suppliers/${id}/documents/${docId}`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({status})});await load();}
-    finally{setBusy(false);}
-  }
-  async function deleteDoc(docId:string){
-    setBusy(true);
-    try{await fetch(`/api/suppliers/${id}/documents/${docId}`,{method:"DELETE"});await load();}
-    finally{setBusy(false);}
-  }
-
-  if(loading)return<div className="min-h-page bg-canvas flex items-center justify-center"><div className="size-8 border-2 border-brand/20 border-t-brand rounded-full animate-spin"/></div>;
-  if(!supplier)return<div className="min-h-page bg-canvas flex flex-col items-center justify-center gap-4"><p className="text-sm text-red-600">{error||"Supplier not found"}</p><button onClick={()=>router.back()} className="flex items-center gap-2 text-sm text-brand border border-brand/20 px-4 py-2 rounded-xl hover:bg-brand/5"><ArrowLeft className="size-4"/>Go Back</button></div>;
-  const rC={LOW:"text-emerald-600 bg-emerald-50 border-emerald-200",MEDIUM:"text-amber-600 bg-amber-50 border-amber-200",HIGH:"text-red-600 bg-red-50 border-red-200",CRITICAL:"text-red-700 bg-red-50 border-red-200"}[supplier.riskLevel||""]||"text-gray-600 bg-gray-50 border-gray-200";
-  const sC={ACTIVE:"bg-emerald-50 text-emerald-700 border-emerald-200",PENDING_APPROVAL:"bg-amber-50 text-amber-700 border-amber-200",BLOCKED:"bg-red-50 text-red-700 border-red-200",INACTIVE:"bg-gray-100 text-gray-500 border-gray-200"}[supplier.status]||"bg-gray-100 text-gray-500 border-gray-200";
-  return(
-    <div className="min-h-page bg-canvas">
-      <div className="bg-white border-b border-gray-100 px-8 py-4 flex items-center gap-4">
-        <button onClick={()=>router.back()} className="size-8 rounded-xl border border-gray-200 flex items-center justify-center hover:bg-gray-50"><ArrowLeft className="size-4 text-gray-500"/></button>
-        <div className="flex-1"><h1 className="text-base font-bold text-gray-900 flex items-center gap-2">{supplier.name}{supplier.preferred&&<Star className="size-4 text-amber-400 fill-amber-400"/>}</h1><p className="text-xs text-gray-400">{supplier.code} · {supplier.category||"—"} {supplier.onboardingStage&&`· ${supplier.onboardingStage.replace(/_/g," ")}`}</p></div>
-        <span className={`text-[11px] font-semibold px-3 py-1 rounded-full border ${sC}`}>{supplier.status==="PENDING_APPROVAL"?"Pending":supplier.status}</span>
-        {canEdit&&<button onClick={openEdit} className="flex items-center gap-1.5 text-xs font-semibold text-brand border border-brand/20 px-3 py-1.5 rounded-xl hover:bg-brand/5"><Pencil className="size-3.5"/>Edit</button>}
-        <button onClick={load} className="size-8 rounded-xl border border-gray-200 flex items-center justify-center hover:bg-gray-50"><RefreshCw className={`size-3.5 text-gray-400 ${busy?"animate-spin":""}`}/></button>
-      </div>
-      {error&&<div className="mx-8 mt-4 bg-red-50 border border-red-200 text-red-700 text-xs px-4 py-2.5 rounded-xl">{error}</div>}
-      {supplier.status==="PENDING_APPROVAL"&&<div className="px-8 pt-6"><SupplierOnboardingPanel supplierId={id} onChanged={load}/></div>}
-      <div className="px-8 py-6 grid grid-cols-3 gap-5">
-        <div className="col-span-2 space-y-5">
-          <div className="bg-white border border-gray-100 rounded-2xl p-5 shadow-sm">
-            <p className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-4">Performance Metrics</p>
-            <div className="grid grid-cols-2 gap-4">
-              <Metric label="Overall Rating" value={supplier.rating}/><Metric label="On-Time Delivery" value={supplier.onTimeDelivery}/>
-              <Metric label="Quality Score" value={supplier.qualityScore}/><Metric label="Invoice Accuracy" value={supplier.invoiceAccuracy}/>
-              <Metric label="Responsiveness" value={supplier.responsivenessScore}/><Metric label="Compliance Score" value={supplier.complianceScore}/>
-              {supplier.riskLevel&&<div><div className="flex justify-between mb-1"><span className="text-[11px] text-gray-500">Risk Level</span><span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${rC}`}>{supplier.riskLevel}</span></div><div className="h-1.5 bg-gray-100 rounded-full overflow-hidden"><div className="h-full bg-red-400 rounded-full" style={{width:`${supplier.riskScore??0}%`}}/></div></div>}
-            </div>
-          </div>
-
-          <div className="bg-white border border-gray-100 rounded-2xl p-5 shadow-sm">
-            <div className="flex items-center justify-between mb-4">
-              <p className="text-xs font-bold text-gray-500 uppercase tracking-wide flex items-center gap-1.5"><BarChart3 className="size-3.5"/>Risk Assessment</p>
-              <button onClick={recomputeRisk} disabled={busy} className="flex items-center gap-1 text-[11px] font-semibold text-brand border border-brand/20 px-2.5 py-1.5 rounded-lg hover:bg-brand/5 disabled:opacity-50"><RefreshCw className="size-3"/>Recompute</button>
-            </div>
-            {!breakdown?<p className="text-xs text-gray-400 text-center py-6">No risk assessment yet — click Recompute to generate one.</p>:(
-              <div className="space-y-3">
-                {breakdown.domains.map(dm=>(
-                  <div key={dm.domain}>
-                    <div className="flex justify-between mb-1"><span className="text-[11px] font-semibold text-gray-700">{dm.domain}</span><span className="text-[11px] text-gray-500">{dm.score}/100</span></div>
-                    <div className="h-1.5 bg-gray-100 rounded-full overflow-hidden mb-1"><div className={`h-full rounded-full ${dm.score>=50?"bg-red-400":dm.score>=25?"bg-amber-400":"bg-emerald-400"}`} style={{width:`${dm.score}%`}}/></div>
-                    <ul className="text-[11px] text-gray-400 space-y-0.5">{dm.rationale.map((r,i)=><li key={i}>• {r}</li>)}</ul>
-                  </div>
+          {orders.length > 0 && (
+            <section>
+              <Heading>{profile.role === "REQUESTOR" ? "Your orders with them" : "Latest orders"}</Heading>
+              <List>
+                {orders.map(o => (
+                  <li key={o.id}><Link href={`/dashboard/purchase-orders/${o.id}`} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 py-3 text-sm hover:bg-brand-soft">
+                    <span className="min-w-0"><span className="block truncate font-medium text-gray-900">{o.requisition?.title ?? o.poNumber}</span><span className="block truncate text-gray-500">{[o.requisition && o.poNumber, ago(o.createdAt)].filter(Boolean).join(" · ")}</span></span>
+                    <span className="text-right"><span className="block text-gray-900">{money(Number(o.totalAmount), o.currency)}</span><OrderStatusPill status={o.status} /></span>
+                  </Link></li>
                 ))}
-                <p className="text-[11px] text-gray-400 pt-1">Not yet assessed: {breakdown.unscored.map(u=>u.domain).join(", ")} — needs a connected data source.</p>
-                <p className="text-[11px] text-gray-400">Last computed {new Date(breakdown.computedAt).toLocaleString()}</p>
-              </div>
-            )}
-          </div>
+              </List>
+            </section>
+          )}
 
-          <SupplierRiskPanel
-            supplierId={id} canManage={canEdit}
-            businessCritical={supplier.businessCritical} sanctionsConfirmed={supplier.sanctionsConfirmed}
-            dueDiligenceLevel={supplier.dueDiligenceLevel} nextReassessmentDue={supplier.nextReassessmentDue}
-            knockOut={breakdown?.knockOut ?? null} escalated={breakdown?.escalated ?? null}
-            onChanged={load}
-          />
+          {contracts.length > 0 && (
+            <section>
+              <Heading>Contracts</Heading>
+              <List>{contracts.map(c => <li key={c.id}><Link href={`/dashboard/contracts/${c.id}`} className="block py-3 text-sm hover:bg-brand-soft"><span className="block truncate font-medium text-gray-900">{c.title}</span><span className="block text-gray-500">{[c.contractNumber, c.status.replace(/_/g, " ").toLowerCase(), c.endDate && `ends ${day(c.endDate)}`].filter(Boolean).join(" · ")}</span></Link></li>)}</List>
+            </section>
+          )}
 
-          <div className="bg-white border border-gray-100 rounded-2xl p-5 shadow-sm">
-            <div className="flex items-center justify-between mb-4">
-              <p className="text-xs font-bold text-gray-500 uppercase tracking-wide flex items-center gap-1.5"><FileText className="size-3.5"/>Documents <span className="font-normal text-gray-400">({docs.length})</span></p>
-              <button onClick={()=>setShowAddDoc(v=>!v)} className="flex items-center gap-1 text-[11px] font-semibold text-brand border border-brand/20 px-2.5 py-1.5 rounded-lg hover:bg-brand/5"><Upload className="size-3"/>Add Document</button>
+          {details.length > 0 && <section><Heading>Details</Heading><dl className="mt-3 grid gap-x-8 gap-y-4 sm:grid-cols-2">{details.map(([k, v]) => <div key={k} className="min-w-0"><dt className="text-sm text-gray-500">{k}</dt><dd className="mt-0.5 break-words text-sm text-gray-900">{v}</dd></div>)}</dl></section>}
+
+          {rights.edit && (
+            <div className="flex flex-wrap items-start gap-2.5">
+              <EditSupplier id={s.id} people={people} start={{ ...form, poTransmissionMethod: s.poTransmissionMethod ?? "EMAIL", preferred: s.preferred } as SupplierForm} />
+              {erp > 0 && s.status === "ACTIVE" && <SyncSupplier id={s.id} synced={s.erpSyncStatus === "SYNCED"} />}
+              {manage && !pending && <SupplierStanding id={s.id} name={s.name} status={s.status} approvedBefore={s.onboardingStage === "ACTIVE"} sanctions={s.sanctionsConfirmed} openOrders={openOrders} />}
             </div>
-            {showAddDoc&&(
-              <div className="grid grid-cols-4 gap-2 mb-3 p-3 bg-gray-50 rounded-xl">
-                <select value={docForm.type} onChange={e=>setDocForm(f=>({...f,type:e.target.value}))} className="border border-gray-200 rounded-lg px-2 py-1.5 text-xs outline-none">{DOC_TYPES.map(t=><option key={t} value={t}>{t.replace(/_/g," ")}</option>)}</select>
-                <input value={docForm.name} onChange={e=>setDocForm(f=>({...f,name:e.target.value}))} placeholder="Document name" className="border border-gray-200 rounded-lg px-2 py-1.5 text-xs outline-none"/>
-                <input value={docForm.expiryDate} onChange={e=>setDocForm(f=>({...f,expiryDate:e.target.value}))} type="date" placeholder="Expiry (optional)" className="border border-gray-200 rounded-lg px-2 py-1.5 text-xs outline-none"/>
-                <button onClick={addDoc} disabled={busy||!docForm.name.trim()} className="bg-brand text-white text-xs font-semibold rounded-lg hover:bg-brand-hover disabled:opacity-50">Add</button>
-              </div>
-            )}
-            {docs.length===0?<p className="text-xs text-gray-400 text-center py-6">No documents yet</p>:(
-              <div className="space-y-2">
-                {docs.map(doc=>(
-                  <div key={doc.id} className="flex items-center gap-3 px-3 py-2 bg-gray-50 rounded-xl">
-                    <div className="flex-1 min-w-0"><p className="text-xs font-medium text-gray-800 truncate">{doc.name}</p><p className="text-[11px] text-gray-400">{doc.type.replace(/_/g," ")}{doc.expiryDate&&` · expires ${new Date(doc.expiryDate).toLocaleDateString()}`}</p></div>
-                    <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${DOC_STATUS_COLOR[doc.status]||""}`}>{doc.status}</span>
-                    {doc.status==="PENDING"&&<>
-                      <button onClick={()=>setDocStatus(doc.id,"VERIFIED")} className="p-1 text-emerald-500 hover:bg-emerald-50 rounded"><Check className="size-3.5"/></button>
-                      <button onClick={()=>setDocStatus(doc.id,"REJECTED")} className="p-1 text-red-500 hover:bg-red-50 rounded"><XIcon className="size-3.5"/></button>
-                    </>}
-                    <button onClick={()=>deleteDoc(doc.id)} className="p-1 text-gray-400 hover:text-red-500 rounded"><Trash2 className="size-3"/></button>
-                  </div>
+          )}
+        </div>
+
+        <aside className="space-y-10">
+          <section><Heading>Progress</Heading><Progress items={supplierJourney(s, state)} /></section>
+          {(s.contactName || s.contactEmail || s.contactPhone || s.contacts.length > 0) && (
+            <section>
+              <Heading>Who to talk to</Heading>
+              <ul className="mt-3 space-y-4">
+                {[{ id: "main", name: s.contactName, title: null as string | null, email: s.contactEmail, phone: s.contactPhone }, ...s.contacts.filter(c => c.email !== s.contactEmail)].filter(c => c.name || c.email || c.phone).map(c => (
+                  <li key={c.id} className="min-w-0 text-sm">
+                    {c.name && <p className="font-medium text-gray-900">{c.name}{c.title && <span className="font-normal text-gray-500">, {c.title}</span>}</p>}
+                    {c.email && <a href={`mailto:${c.email}`} className="block break-all text-brand underline-offset-2 hover:underline">{c.email}</a>}
+                    {c.phone && <a href={`tel:${c.phone}`} className="block text-gray-600 hover:underline">{c.phone}</a>}
+                  </li>
                 ))}
-              </div>
-            )}
-          </div>
-
-          {(supplier.contacts?.length??0)>0&&<div className="bg-white border border-gray-100 rounded-2xl p-5 shadow-sm"><p className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-4">Contacts</p><div className="space-y-3">{supplier.contacts!.map(c=>(<div key={c.id} className="flex items-center gap-3 p-3 bg-gray-50 rounded-xl"><div className="size-8 bg-brand/10 rounded-full flex items-center justify-center shrink-0"><span className="text-xs font-bold text-brand">{(c.name||"?").charAt(0)}</span></div><div className="flex-1"><p className="text-xs font-semibold text-gray-900">{c.name}</p><p className="text-[11px] text-gray-400">{c.role||"Contact"}</p></div><div className="flex gap-3 text-[11px] text-gray-400">{c.email&&<span>{c.email}</span>}{c.phone&&<span>{c.phone}</span>}</div></div>))}</div></div>}
-        </div>
-        <div className="space-y-5">
-          <div className="bg-white border border-gray-100 rounded-2xl p-5 shadow-sm"><p className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-4">Contact Info</p><div className="space-y-3">{supplier.contactName&&<div className="flex items-center gap-2 text-xs text-gray-700"><Shield className="size-3.5 text-gray-400"/>{supplier.contactName}</div>}{supplier.contactEmail&&<div className="flex items-center gap-2 text-xs text-gray-700"><Mail className="size-3.5 text-gray-400"/>{supplier.contactEmail}</div>}{supplier.contactPhone&&<div className="flex items-center gap-2 text-xs text-gray-700"><Phone className="size-3.5 text-gray-400"/>{supplier.contactPhone}</div>}{(supplier.city||supplier.country)&&<div className="flex items-center gap-2 text-xs text-gray-700"><MapPin className="size-3.5 text-gray-400"/>{[supplier.city,supplier.country].filter(Boolean).join(", ")}</div>}</div></div>
-          <div className="bg-white border border-gray-100 rounded-2xl p-5 shadow-sm"><p className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-4">Commercial</p><div className="space-y-2.5">{[["Tier",supplier.tier],["Category",supplier.category],["Currency",supplier.currency],["Payment Terms",supplier.paymentTerms],["PO Transmission",supplier.poTransmissionMethod],["Assigned to",supplier.assignedUser?.name]].map(([l,v])=>v?(<div key={String(l)} className="flex justify-between"><span className="text-[11px] text-gray-400">{l}</span><span className="text-[11px] font-medium text-gray-900">{v}</span></div>):null)}</div></div>
-          <ActivityLog entity="SUPPLIER" entityId={id} title="Activity" />
-
-          {profile&&<div className="bg-white border border-gray-100 rounded-2xl p-5 shadow-sm">
-            <p className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-4 flex items-center gap-1.5"><ClipboardList className="size-3.5"/>Onboarding Profile</p>
-            <div className="space-y-2.5">
-              <div className="flex justify-between"><span className="text-[11px] text-gray-400">Completion</span><span className="text-[11px] font-semibold text-gray-900">{profile.completionScore}%</span></div>
-              <div className="h-1.5 bg-gray-100 rounded-full overflow-hidden mb-1"><div className="h-full bg-brand rounded-full" style={{width:`${profile.completionScore}%`}}/></div>
-              {[["Legal Name",profile.legalName],["Business Type",profile.businessType],["PAN",profile.panNumber],["GST",profile.gstNumber]].map(([l,v])=>v?(<div key={String(l)} className="flex justify-between"><span className="text-[11px] text-gray-400">{l}</span><span className="text-[11px] font-medium text-gray-900">{v}</span></div>):null)}
-            </div>
-          </div>}
-
-          <div className="bg-white border border-gray-100 rounded-2xl p-5 shadow-sm">
-            <p className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-4 flex items-center gap-1.5"><Zap className="size-3.5"/>ERP Sync</p>
-            <div className="flex items-center justify-between mb-3">
-              <span className="text-[11px] text-gray-400">Status</span>
-              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-gray-100 text-gray-600">{supplier.erpSyncStatus||"NOT_SYNCED"}</span>
-            </div>
-            {supplier.erpSyncedAt&&<p className="text-[11px] text-gray-400 mb-3">Last synced {new Date(supplier.erpSyncedAt).toLocaleString()}{supplier.erpSupplierId&&` · ERP ID ${supplier.erpSupplierId}`}</p>}
-            <button onClick={syncErp} disabled={busy} className="w-full flex items-center justify-center gap-1.5 bg-brand text-white text-xs font-semibold py-2 rounded-xl hover:bg-brand-hover disabled:opacity-50">Sync to Connected ERP</button>
-            <p className="text-[11px] text-gray-400 mt-2">Requires a connected ERP integration from the Integrations page.</p>
-          </div>
-        </div>
+              </ul>
+            </section>
+          )}
+          {manage && <div className="hidden lg:block"><ActivityLog key={s.updatedAt.getTime()} entity="SUPPLIER" entityId={s.id} title="Activity" /></div>}
+        </aside>
       </div>
-
-      {showEdit&&editForm&&(
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={e=>e.target===e.currentTarget&&setShowEdit(false)}>
-          <div className="w-full max-w-lg bg-white rounded-2xl shadow-2xl p-6 max-h-[90vh] overflow-y-auto">
-            <p className="text-sm font-bold text-gray-900 mb-4">Edit supplier</p>
-            {editError&&<p className="text-xs text-red-600 mb-3">{editError}</p>}
-            <div className="grid grid-cols-2 gap-3">
-              <EF label="Name" value={editForm.name as string} onChange={v=>setEditForm(f=>f&&({...f,name:v}))}/>
-              <EF label="Category" value={editForm.category as string} onChange={v=>setEditForm(f=>f&&({...f,category:v}))}/>
-              <EF label="Tier" value={editForm.tier as string} onChange={v=>setEditForm(f=>f&&({...f,tier:v}))}/>
-              <EF label="Currency" value={editForm.currency as string} onChange={v=>setEditForm(f=>f&&({...f,currency:v}))}/>
-              <EF label="Contact name" value={editForm.contactName as string} onChange={v=>setEditForm(f=>f&&({...f,contactName:v}))}/>
-              <EF label="Contact email" value={editForm.contactEmail as string} onChange={v=>setEditForm(f=>f&&({...f,contactEmail:v}))}/>
-              <EF label="Contact phone" value={editForm.contactPhone as string} onChange={v=>setEditForm(f=>f&&({...f,contactPhone:v}))}/>
-              <EF label="Payment terms" value={editForm.paymentTerms as string} onChange={v=>setEditForm(f=>f&&({...f,paymentTerms:v}))}/>
-              <EF label="Address line 1" value={editForm.addressLine1 as string} onChange={v=>setEditForm(f=>f&&({...f,addressLine1:v}))}/>
-              <EF label="Address line 2" value={editForm.addressLine2 as string} onChange={v=>setEditForm(f=>f&&({...f,addressLine2:v}))}/>
-              <EF label="City" value={editForm.city as string} onChange={v=>setEditForm(f=>f&&({...f,city:v}))}/>
-              <EF label="State" value={editForm.state as string} onChange={v=>setEditForm(f=>f&&({...f,state:v}))}/>
-              <EF label="Postal code" value={editForm.postalCode as string} onChange={v=>setEditForm(f=>f&&({...f,postalCode:v}))}/>
-              <EF label="Country" value={editForm.country as string} onChange={v=>setEditForm(f=>f&&({...f,country:v}))}/>
-            </div>
-
-            <div className="h-px bg-gray-100 my-4"/>
-            <p className="text-[11px] font-bold text-gray-500 uppercase tracking-wide mb-2">PO transmission</p>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-[11px] font-medium text-gray-500 mb-1">Method</label>
-                <select value={editForm.poTransmissionMethod as string} onChange={e=>setEditForm(f=>f&&({...f,poTransmissionMethod:e.target.value}))} className="w-full border border-gray-200 rounded-lg px-2.5 py-2 text-xs outline-none focus:border-brand">
-                  <option value="EMAIL">Email</option>
-                  <option value="CXML">cXML</option>
-                  <option value="MANUAL">Manual</option>
-                </select>
-              </div>
-              {editForm.poTransmissionMethod==="CXML"&&<EF label="cXML endpoint URL" value={editForm.cxmlEndpoint as string} onChange={v=>setEditForm(f=>f&&({...f,cxmlEndpoint:v}))}/>}
-            </div>
-
-            <div className="h-px bg-gray-100 my-4"/>
-            <p className="text-[11px] font-bold text-gray-500 uppercase tracking-wide mb-2">Ownership</p>
-            <div>
-              <label className="block text-[11px] font-medium text-gray-500 mb-1">Assigned user (can always edit this record)</label>
-              <select value={editForm.assignedUserId as string} onChange={e=>setEditForm(f=>f&&({...f,assignedUserId:e.target.value}))} className="w-full border border-gray-200 rounded-lg px-2.5 py-2 text-xs outline-none focus:border-brand">
-                <option value="">— None —</option>
-                {orgUsers.map(u=><option key={u.id} value={u.id}>{u.name}</option>)}
-              </select>
-            </div>
-            <label className="flex items-center gap-2 mt-3">
-              <input type="checkbox" checked={editForm.preferred as boolean} onChange={e=>setEditForm(f=>f&&({...f,preferred:e.target.checked}))}/>
-              <span className="text-xs text-gray-700">Preferred supplier</span>
-            </label>
-
-            <div className="flex gap-3 pt-5">
-              <button onClick={saveEdit} disabled={busy} className="flex-1 bg-brand text-white text-sm font-semibold py-2.5 rounded-xl hover:bg-brand-hover disabled:opacity-50">{busy?"Saving...":"Save changes"}</button>
-              <button onClick={()=>setShowEdit(false)} className="px-5 py-2.5 text-sm text-gray-500 border border-gray-200 rounded-xl">Cancel</button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
 
-function EF({label,value,onChange}:{label:string;value:string;onChange:(v:string)=>void}){
+function Missing({ items }: { items: ChecklistItem[] }) {
   return (
-    <div>
-      <label className="block text-[11px] font-medium text-gray-500 mb-1">{label}</label>
-      <input value={value||""} onChange={e=>onChange(e.target.value)} className="w-full border border-gray-200 rounded-lg px-2.5 py-2 text-xs outline-none focus:border-brand"/>
-    </div>
+    <dl className="mt-4 grid gap-x-8 gap-y-4 sm:grid-cols-2">
+      {[...new Set(items.map(i => i.group))].map(g => (
+        <div key={g}><dt className="text-sm font-medium text-gray-900">{g}</dt>{items.filter(i => i.group === g).map(i => <dd key={i.key} className="mt-0.5 break-words text-sm text-gray-600">{i.label}{i.detail && <span className="text-red-700">: {i.detail}</span>}</dd>)}</div>
+      ))}
+    </dl>
   );
 }

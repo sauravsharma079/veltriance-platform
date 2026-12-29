@@ -4,7 +4,7 @@ import { createHash } from "crypto";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentOrganization } from "@/lib/tenant";
 
-export type ApiContext = { clientId: string; organizationId: string; scopes: string[] };
+export type ApiContext = { clientId: string; clientName: string; organizationId: string; scopes: string[] };
 
 function hashToken(t: string) { return createHash("sha256").update(t).digest("hex"); }
 
@@ -23,8 +23,12 @@ export async function validateApiRequest(
   if (!tok.apiClient.active)     return { error: "Client inactive", status: 403 };
   if (!tok.scopes.includes(requiredScope))
     return { error: `Insufficient scope. Required: ${requiredScope}`, status: 403 };
-  return { ctx: { clientId: tok.apiClient.clientId, organizationId: tok.apiClient.organizationId, scopes: tok.scopes } };
+  return { ctx: { clientId: tok.apiClient.clientId, clientName: `${tok.apiClient.name} (API)`, organizationId: tok.apiClient.organizationId, scopes: tok.scopes } };
 }
+
+/** Who may do each of these from the app. An API client is limited by its scopes instead. Anything not listed is for Admins. */
+const EVERYONE = ["REQUESTOR", "APPROVER", "PROCUREMENT", "ADMIN"];
+const SESSION_ROLES: Record<string, string[]> = { "requisitions:write": EVERYONE, "catalogs:read": EVERYONE, "suppliers:write": ["PROCUREMENT", "ADMIN"] };
 
 export type UploadActor = { organizationId: string; userId: string | null; userName: string; source: "api" | "session" };
 
@@ -41,7 +45,7 @@ export async function resolveUploadActor(
   if ((req.headers.get("authorization") ?? "").startsWith("Bearer ")) {
     const result = await validateApiRequest(req, requiredScope);
     if ("error" in result) return result;
-    return { actor: { organizationId: result.ctx.organizationId, userId: null, userName: `API client (${result.ctx.clientId})`, source: "api" } };
+    return { actor: { organizationId: result.ctx.organizationId, userId: null, userName: result.ctx.clientName, source: "api" } };
   }
 
   const sb = await createClient();
@@ -50,7 +54,9 @@ export async function resolveUploadActor(
   const org = await getCurrentOrganization();
   if (!org) return { error: "Not found", status: 404 };
   const profile = await prisma.user.findUnique({ where: { authId: user.id } });
-  if (!profile) return { error: "Profile not found", status: 404 };
+  // The address only says which workspace is being asked for, so membership is checked too.
+  if (!profile || profile.organizationId !== org.id) return { error: "Not found", status: 404 };
+  if (!(SESSION_ROLES[requiredScope] ?? ["ADMIN"]).includes(profile.role)) return { error: "You don't have permission to do this", status: 403 };
   return { actor: { organizationId: org.id, userId: profile.id, userName: profile.name, source: "session" } };
 }
 

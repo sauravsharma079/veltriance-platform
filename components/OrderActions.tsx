@@ -1,14 +1,9 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
+import { Err, Field, field, primary, secondary } from "@/components/FormParts";
 import { useAction } from "@/components/useAction";
 import { money } from "@/lib/format";
-
-const field = "mt-1.5 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-brand focus:ring-1 focus:ring-brand";
-const primary = "h-10 rounded-lg bg-brand px-5 text-sm font-semibold text-white transition-colors hover:bg-brand-hover disabled:opacity-50";
-const secondary = "h-10 rounded-lg border border-gray-300 bg-white px-4 text-sm font-medium text-gray-700 transition-colors hover:border-gray-400 disabled:opacity-50";
-const Field = ({ label, children, wide }: { label: string; children: ReactNode; wide?: boolean }) => <label className={`block min-w-0 text-sm text-gray-600 ${wide ? "sm:col-span-2" : ""}`}>{label}{children}</label>;
-const Err = ({ children }: { children: ReactNode }) => (children ? <p role="alert" className="mt-3 text-sm text-red-700">{children}</p> : null);
 
 export type SupplierOption = { id: string; name: string; email: string | null; terms: string | null; endpoint: string | null; ready: boolean };
 type Draft = { id: string; supplierId: string | null; supplierEmail: string | null; paymentTerms: string | null; deliveryAddress: string | null; notes: string | null; expectedDelivery: string | null; cxmlEndpoint: string | null; routingMethod: string };

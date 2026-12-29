@@ -15,6 +15,7 @@ export type SubmitResult = { status: number; json: unknown };
  */
 export async function submitDraft(opts: {
   requisition: Requisition; organizationId: string; origin?: string;
+  via?: string; // the connected system that submitted it on the requester's behalf
   actor: { id: string; name: string; role: string; managerId: string | null };
 }): Promise<SubmitResult> {
   const { requisition, actor, organizationId } = opts;
@@ -48,7 +49,7 @@ export async function submitDraft(opts: {
     include: { lineItems: true, approvalSteps: true },
   });
 
-  await logAudit({ organizationId, userId: actor.id, userName: actor.name, action: "SUBMITTED", entity: "REQUISITION", entityId: id, entityLabel: requisition.requisitionNumber, details: { status: updated.status } });
+  await logAudit({ organizationId, userId: actor.id, userName: actor.name, action: "SUBMITTED", entity: "REQUISITION", entityId: id, entityLabel: requisition.requisitionNumber, details: { status: updated.status, ...(opts.via && { via: opts.via }) } });
 
   // Tell the approvers straight away — or, if a rule approved it outright, raise the PO now.
   if (approvalSteps.length > 0) await notifyCurrentApprovers({ requisitionId: id, origin: opts.origin }).catch(e => console.error("[submit] approver notification failed:", e));

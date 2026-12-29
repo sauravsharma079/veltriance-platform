@@ -68,7 +68,6 @@ const STAGE_LABELS: Record<string, string> = {
   RISK_ASSESSMENT:"Risk Assessment", COMPLIANCE_REVIEW:"Compliance Review",
   PROCUREMENT_APPROVAL:"Procurement Approval", ACTIVE:"Active",
 };
-const STAGE_ORDER = ["REGISTRATION","VALIDATION","RISK_ASSESSMENT","COMPLIANCE_REVIEW","PROCUREMENT_APPROVAL","ACTIVE"];
 
 const PROGRESS: Partial<Record<Step, number>> = {
   MENU:0, ADD_NAME:6, ADD_CATEGORY:11, ADD_COUNTRY:15, ADD_CONTACT:19, ADD_EMAIL:23,
@@ -102,7 +101,7 @@ const MENU_MSG: Msg = {
     "📋 View all suppliers",
     "🔍 Search for a supplier",
     "📄 Add document to supplier",
-    "⬆️  Advance supplier stage",
+    "✅ Check what's still needed",
     "📊 Explain supplier risk",
   ],
 };
@@ -196,9 +195,9 @@ export function SupplierAgent({ onRefresh }: { onRefresh?: () => void }) {
           } else if (t.includes("4") || t.includes("doc")) {
             setStep("DOCS_SEARCH");
             push({ role: "agent", text: "Enter the **supplier code or name** to add a document to:" });
-          } else if (t.includes("5") || t.includes("advance")) {
+          } else if (t.includes("5") || t.includes("needed")) {
             setStep("ADVANCE");
-            push({ role: "agent", text: "Enter the **supplier code** (e.g. SUP-001) to advance their onboarding stage:" });
+            push({ role: "agent", text: "Enter the **supplier code** (e.g. SUP-001) to see what they still need to send:" });
           } else if (t.includes("6") || t.includes("risk")) {
             setStep("RISK_LOOKUP");
             push({ role: "agent", text: "Enter the **supplier code or name** to explain its risk assessment:" });
@@ -790,10 +789,10 @@ export function SupplierAgent({ onRefresh }: { onRefresh?: () => void }) {
     if (!sups.length) { push({ role: "agent", text: `No supplier found matching **"${query}"**.` }); goMenu(); return; }
     const sup = sups[0];
 
-    push({ role: "loading", text: `Computing risk assessment for ${sup.name}…` });
-    const { ok, data: rd } = await api<{ breakdown: RiskBreakdownT }>(`/api/suppliers/${sup.id}/risk-assessment`, "POST");
+    push({ role: "loading", text: `Reading the risk assessment for ${sup.name}…` });
+    const { ok, data: rd } = await api<{ breakdown: RiskBreakdownT }>(`/api/suppliers/${sup.id}/risk-assessment`);
     setMessages(p => p.filter(m => m.role !== "loading"));
-    if (!ok || !rd.breakdown) { push({ role: "error", text: "Could not compute a risk assessment for this supplier." }); goMenu(); return; }
+    if (!ok || !rd.breakdown) { push({ role: "error", text: "There's no risk assessment you can see for this supplier." }); goMenu(); return; }
 
     push({ role: "agent", text: renderRiskText(sup.name, rd.breakdown) });
     goMenu();
@@ -833,31 +832,11 @@ export function SupplierAgent({ onRefresh }: { onRefresh?: () => void }) {
     }
 
     const sup = sups[0];
-    const curIdx  = STAGE_ORDER.indexOf(sup.onboardingStage ?? "REGISTRATION");
-    const nxtStage = STAGE_ORDER[curIdx + 1];
-
-    if (!nxtStage) {
-      push({ role: "agent", text: `**${sup.name}** is already at the final stage: **${STAGE_LABELS[sup.onboardingStage ?? ""]}** ✅` });
-      goMenu();
-      return;
-    }
-
-    push({ role: "loading", text: `Advancing to ${STAGE_LABELS[nxtStage]}…` });
-    const { ok } = await api(`/api/suppliers/${sup.id}`, "PATCH", {
-      onboardingStage: nxtStage,
-      ...(nxtStage === "ACTIVE" ? { status: "ACTIVE" } : {}),
-    });
-    setMessages(p => p.filter(m => m.role !== "loading"));
-
-    if (ok) {
-      push({
-        role: "success",
-        text: `✅ **${sup.name}** advanced!\n\n📍 Before: **${STAGE_LABELS[sup.onboardingStage ?? "REGISTRATION"]}**\n➡️ Now: **${STAGE_LABELS[nxtStage]}**${nxtStage === "ACTIVE" ? "\n\n🎉 Supplier is now fully **ACTIVE**!" : ""}`,
-      });
-      onRefresh?.();
-    } else {
-      push({ role: "error", text: "Failed to advance stage." });
-    }
+    const { ok, data: st } = await api<{ status: string; submittedAt: string | null; checklist: { missing: { label: string; detail?: string }[] }; error?: string }>(`/api/suppliers/${sup.id}/onboarding-status`);
+    if (!ok) push({ role: "error", text: st.error === "Forbidden" ? "Only Procurement can check onboarding progress." : st.error ?? "Couldn't check that supplier." });
+    else if (st.status !== "PENDING_APPROVAL") push({ role: "agent", text: `**${sup.name}** isn't in onboarding any more. Open their page under Suppliers to see where they stand.` });
+    else if (st.checklist.missing.length === 0) push({ role: "agent", text: `**${sup.name}** has everything in. Open their page under Suppliers to approve them.` });
+    else push({ role: "agent", text: `**${sup.name}** still needs:\n${st.checklist.missing.map(m => `  • ${m.label}${m.detail ? ` (${m.detail})` : ""}`).join("\n")}` });
     goMenu();
   }
 

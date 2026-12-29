@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
 import { getMemberOrganization } from "@/lib/tenant";
+import { PRIVATE_FIELDS } from "@/lib/supplier-change";
 import { errorMessage } from "@/lib/errors";
 export async function GET(req: NextRequest) {
   try {
@@ -14,7 +15,7 @@ export async function GET(req: NextRequest) {
     const suppliers = await prisma.supplier.findMany({
       where: { organizationId: org.id },
       orderBy: [{ preferred: "desc" }, { name: "asc" }],
-      take: limit,
+      take: limit, omit: PRIVATE_FIELDS,
     });
     return NextResponse.json({ suppliers });
   } catch (e) {

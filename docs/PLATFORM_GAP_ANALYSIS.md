@@ -157,3 +157,14 @@ widening it touches PO/invoice eligibility checks everywhere and deserves its ow
 packs beyond the six countries `lib/onboarding-requirements.ts` already covers; the questionnaire
 library's domain modules and tier-based branching; continuous document-expiry nudges beyond what
 already exists; ERP connectors beyond the existing generic sync; data-residency isolation.
+
+## Supplier pages, public API rules and upload permissions (December 2026)
+
+- **Security:** `resolveUploadActor` now checks workspace membership and role. Before, any signed-in person could
+  bulk-upload users, including Admins, into any workspace whose address they opened.
+- **Public API:** orders, requisitions and suppliers follow the same rules as the app (`cancelOrder`,
+  `sendPurchaseOrder`, `submitDraft`, `moveSupplier`), with audit entries under the API client's name.
+- **Suppliers:** one place creates, edits and changes status (`lib/supplier-change.ts`, rules in
+  `lib/supplier-rules.ts`). List, detail and new-supplier pages rebuilt. Documents need a real file and open on
+  one-minute links. Bank details are limited to Procurement and Admins.
+- **`useAction`:** nudges React while a refresh is pending; large pages could otherwise stay stuck on "Saving…".

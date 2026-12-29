@@ -1,20 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
-import { moduleGuard } from "@/lib/licensing";
-import { getCurrentOrganization } from "@/lib/tenant";
+import { supplierAccess } from "@/lib/supplier-access";
 
-async function getCtx() {
-  const sb = await createClient();
-  const { data: { user } } = await sb.auth.getUser();
-  if (!user) return null;
-  const [profile, org] = await Promise.all([
-    prisma.user.findUnique({ where: { authId: user.id } }),
-    getCurrentOrganization(),
-  ]);
-  if (!profile || !org || profile.organizationId !== org.id) return null;
-  return { profile, org };
-}
 
 // Dynamic Questionnaire Engine: a CustomField(entity=SUPPLIER) applies to a given
 // supplier when its `categories` (if any) include the supplier's category AND every
@@ -32,12 +19,9 @@ function matchesConditions(conditions: unknown, ctx: Record<string, string | nul
 
 export async function GET(_req: NextRequest, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
-  const ctx = await getCtx();
-  if (!ctx) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  { const blocked = moduleGuard(ctx.org, "SUPPLIER_RISK"); if (blocked) return blocked; }
-
-  const supplier = await prisma.supplier.findFirst({ where: { id, organizationId: ctx.org.id } });
-  if (!supplier) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const ctx = await supplierAccess(id, "work");
+  if ("error" in ctx) return ctx.error;
+  const { supplier } = ctx;
 
   const allFields = await prisma.customField.findMany({
     where: { organizationId: ctx.org.id, entity: "SUPPLIER", active: true },
@@ -62,12 +46,9 @@ export async function GET(_req: NextRequest, context: { params: Promise<{ id: st
 
 export async function POST(req: NextRequest, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
-  const ctx = await getCtx();
-  if (!ctx) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  { const blocked = moduleGuard(ctx.org, "SUPPLIER_RISK"); if (blocked) return blocked; }
-
-  const supplier = await prisma.supplier.findFirst({ where: { id, organizationId: ctx.org.id } });
-  if (!supplier) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const ctx = await supplierAccess(id, "work");
+  if ("error" in ctx) return ctx.error;
+  const { supplier } = ctx;
 
   const body = await req.json() as { answers?: Record<string, string> };
   if (!body.answers || typeof body.answers !== "object")

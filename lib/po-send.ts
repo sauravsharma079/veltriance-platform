@@ -27,6 +27,7 @@ export async function sendPurchaseOrder(opts: {
   actorName?: string;
   actorId?: string;
   isChangeOrder?: boolean;
+  unsigned?: boolean; // sent by another system, so there is no person to sign it
 }): Promise<SendResult> {
   const { poId, organizationId, isChangeOrder } = opts;
 
@@ -80,8 +81,7 @@ Please confirm this ${isChangeOrder ? "change order" : "PO"} and send your invoi
 ${publicBaseUrl()}/supplier
 
 Regards,
-${actorName}
-${po.organization.name}
+${opts.unsigned ? "" : `${actorName}\n`}${po.organization.name}
     `.trim();
 
     // Previously this called supabase.auth.admin.inviteUserByEmail, which sends

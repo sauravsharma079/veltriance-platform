@@ -1,0 +1,117 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { AskReason, Err, Field, field, primary, secondary, textButton } from "@/components/FormParts";
+import { useAction } from "@/components/useAction";
+
+/** Invite, approve or turn down a supplier that's still onboarding. */
+export function OnboardingDecision({ id, name, email, invited, submitted, missing, onboarding }: { id: string; name: string; email: string | null; invited: boolean; submitted: boolean; missing: number; onboarding: boolean }) {
+  const { run, error, busy, sending } = useAction();
+  const [invite, setInvite] = useState<{ link: string; emailed: boolean; emailNote?: string } | null>(null);
+  const [copied, setCopied] = useState(false);
+  const ready = missing === 0;
+  return (
+    <div className="mt-4">
+      {invite && (
+        <div role="status" className="mb-4 rounded-lg bg-brand-soft px-4 py-3 text-sm text-gray-700">
+          <p>{invite.emailed ? `Sent to ${email}. ` : `The email didn't go out (${invite.emailNote ?? "no reason given"}), so please pass on this link yourself. `}Earlier links have stopped working, and this one is only shown now.</p>
+          <div className="mt-2 flex items-center gap-3"><input readOnly aria-label="Onboarding link" value={invite.link} className="min-w-0 flex-1 rounded border border-gray-300 bg-white px-2 py-1 font-mono text-xs" /><button onClick={() => navigator.clipboard.writeText(invite.link).then(() => setCopied(true), () => {})} className={textButton}>{copied ? "Copied" : "Copy"}</button></div>
+        </div>
+      )}
+      <Err>{error}</Err>
+      <div className="flex flex-wrap items-start gap-2.5">
+        {ready && <button disabled={busy} onClick={() => run("approve", { url: `/api/suppliers/${id}/status`, body: { to: "ACTIVE" } })} className={primary}>{sending === "approve" ? "Approving…" : "Approve"}</button>}
+        {onboarding && !ready && !submitted && email && <button disabled={busy} onClick={async () => { const r = await run("invite", { url: `/api/suppliers/${id}/onboarding-invite` }); if (r) { setCopied(false); setInvite(r.invite as never); } }} className={primary}>{sending === "invite" ? "Sending…" : invited ? "Send a reminder" : "Send them the onboarding link"}</button>}
+        <AskReason label="Turn down" red title={`Turn down ${name}?`} note="They can't be ordered from. Whoever asked for them is told why. You can bring them back into review later." submit="Turn down" call={{ url: `/api/suppliers/${id}/status`, body: { to: "INACTIVE" } }} />
+      </div>
+    </div>
+  );
+}
+
+/** Block, retire or bring back a supplier that has been decided on. */
+export function SupplierStanding({ id, name, status, approvedBefore, sanctions, openOrders }: { id: string; name: string; status: string; approvedBefore: boolean; sanctions: boolean; openOrders: number }) {
+  const { run, error, busy } = useAction();
+  const url = `/api/suppliers/${id}/status`;
+  const orders = openOrders > 0 ? ` ${openOrders} open order${openOrders === 1 ? " stays" : "s stay"} open, so cancel ${openOrders === 1 ? "it" : "them"} separately if needed.` : "";
+  return (
+    <>
+      {status === "INACTIVE" && approvedBefore && !sanctions && <button disabled={busy} onClick={() => run("use", { url, body: { to: "ACTIVE" } })} className={secondary}>Use them again</button>}
+      {(status === "BLOCKED" || (status === "INACTIVE" && !approvedBefore)) && !sanctions && <AskReason label="Send back to review" title={`Review ${name} again?`} note="They stay unavailable until someone approves them." submit="Send to review" call={{ url, body: { to: "PENDING_APPROVAL" } }} />}
+      {status === "ACTIVE" && <AskReason label="Stop using" title={`Stop using ${name}?`} note={`Nobody can start a new order with them. You can use them again at any time.${orders}`} submit="Stop using them" call={{ url, body: { to: "INACTIVE" } }} />}
+      {status !== "BLOCKED" && <AskReason label="Block" red title={`Block ${name}?`} note={`Nobody can order from them or sign a contract with them, and they need a full review to come back.${orders}`} submit="Block" call={{ url, body: { to: "BLOCKED" } }} />}
+      {error && <div className="w-full"><Err>{error}</Err></div>}
+    </>
+  );
+}
+
+/** Accept or reject one document. */
+export function DocumentActions({ supplierId, docId, status, hasFile }: { supplierId: string; docId: string; status: string; hasFile: boolean }) {
+  const { run, error, busy } = useAction();
+  const [sure, setSure] = useState(false);
+  const url = `/api/suppliers/${supplierId}/documents/${docId}`;
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-2">
+      {status === "PENDING" && hasFile && <button disabled={busy} onClick={() => run("accept", { url, method: "PATCH", body: { status: "VERIFIED" } })} className={textButton}>Accept</button>}
+      {(status === "PENDING" || status === "VERIFIED") && <AskReason link red label="Reject" title="Reject this document?" note="The supplier sees your reason when they're asked for a new copy." question="What's wrong with it?" submit="Reject" call={{ url, method: "PATCH", body: { status: "REJECTED" } }} />}
+      {sure ? <span className="flex gap-3 text-sm"><button disabled={busy} onClick={() => run("remove", { url, method: "DELETE" })} className={`${textButton} !text-red-700`}>Yes, remove it</button><button onClick={() => setSure(false)} className={textButton}>Keep it</button></span>
+        : <button onClick={() => setSure(true)} className={`${textButton} !text-gray-500`}>Remove</button>}
+      {error && <div className="w-full"><Err>{error}</Err></div>}
+    </div>
+  );
+}
+
+/** Uploads a real file. A document always has something behind it. */
+export function UploadDocument({ supplierId, types }: { supplierId: string; types: { value: string; label: string }[] }) {
+  const { run, error, setError, busy } = useAction();
+  const [open, setOpen] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
+  if (!open) return <button onClick={() => setOpen(true)} className={`mt-4 ${secondary}`}>Upload a document</button>;
+  return (
+    <form ref={form} className="mt-4 rounded-xl border border-brand/25 bg-white p-5" onSubmit={async e => {
+      e.preventDefault();
+      const f = new FormData(form.current!);
+      if (!(f.get("file") as File)?.size) return setError("Choose a file first");
+      if (await run("upload", { url: `/api/suppliers/${supplierId}/documents/upload`, body: f })) setOpen(false);
+    }}>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="What is it?"><select name="type" className={field}>{types.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}</select></Field>
+        <Field label="Expires on (if it does)"><input name="expiryDate" type="date" className={field} /></Field>
+        <Field label="File (PDF, JPG or PNG, up to 10 MB)" wide><input name="file" type="file" accept="application/pdf,image/jpeg,image/png" className={`${field} file:mr-3 file:rounded file:border-0 file:bg-brand-soft file:px-3 file:py-1 file:text-sm file:text-brand`} /></Field>
+      </div>
+      <Err>{error}</Err>
+      <div className="mt-4 flex gap-2.5"><button disabled={busy} className={primary}>{busy ? "Uploading…" : "Upload"}</button><button type="button" disabled={busy} onClick={() => { setOpen(false); setError(null); }} className={secondary}>Cancel</button></div>
+    </form>
+  );
+}
+
+const TEXT = { name: "Name", category: "Category", contactName: "Contact name", contactEmail: "Contact email", contactPhone: "Contact phone", website: "Website", addressLine1: "Address", addressLine2: "Address, second line", city: "City", state: "State or region", postalCode: "Postal code", country: "Country", taxId: "Tax ID", tier: "Tier", paymentTerms: "Payment terms", currency: "Currency" } as const;
+export type SupplierForm = Record<keyof typeof TEXT | "cxmlEndpoint", string> & { poTransmissionMethod: string; assignedUserId: string; preferred: boolean };
+
+/** Sends only what was changed, so two people editing different things don't undo each other. */
+export function EditSupplier({ id, start, people }: { id: string; start: SupplierForm; people: { id: string; name: string }[] }) {
+  const { run, error, busy } = useAction();
+  const [open, setOpen] = useState(false);
+  const [f, setF] = useState(start);
+  if (!open) return <button onClick={() => { setF(start); setOpen(true); }} className={secondary}>Edit details</button>;
+  const changed = Object.fromEntries(Object.entries(f).filter(([k, v]) => v !== start[k as keyof SupplierForm]));
+  const set = (k: keyof SupplierForm) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+  return (
+    <section className="w-full rounded-xl border border-brand/25 bg-white p-5">
+      <h2 className="text-base font-semibold text-gray-900">Edit details</h2>
+      <div className="mt-4 grid gap-4 sm:grid-cols-2">
+        {(Object.keys(TEXT) as (keyof typeof TEXT)[]).map(k => <Field key={k} label={TEXT[k]}><input type={k === "contactEmail" ? "email" : "text"} value={f[k]} onChange={set(k)} className={field} /></Field>)}
+        <Field label="How orders are sent to them"><select value={f.poTransmissionMethod} onChange={set("poTransmissionMethod")} className={field}><option value="EMAIL">Email</option><option value="CXML">cXML, straight to their system</option><option value="MANUAL">Outside the platform</option></select></Field>
+        {f.poTransmissionMethod === "CXML" && <Field label="Their cXML address"><input type="url" placeholder="https://" value={f.cxmlEndpoint} onChange={set("cxmlEndpoint")} className={field} /></Field>}
+        {people.length > 0 && <Field label="Looked after by (they can edit this supplier)"><select value={f.assignedUserId} onChange={set("assignedUserId")} className={field}><option value="">Nobody in particular</option>{people.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>}
+        <label className="flex items-center gap-2.5 text-sm text-gray-700 sm:col-span-2"><input type="checkbox" checked={f.preferred} onChange={e => setF({ ...f, preferred: e.target.checked })} className="size-4 accent-brand" />Preferred supplier</label>
+      </div>
+      <Err>{error}</Err>
+      <div className="mt-4 flex gap-2.5"><button disabled={busy || Object.keys(changed).length === 0} onClick={async () => { if (await run("save", { url: `/api/suppliers/${id}`, method: "PATCH", body: changed })) setOpen(false); }} className={primary}>{busy ? "Saving…" : "Save"}</button><button disabled={busy} onClick={() => setOpen(false)} className={secondary}>Cancel</button></div>
+    </section>
+  );
+}
+
+export function SyncSupplier({ id, synced }: { id: string; synced: boolean }) {
+  const { run, error, busy } = useAction();
+  return <><button disabled={busy} onClick={() => run("sync", { url: `/api/suppliers/${id}/erp-sync`, body: {} })} className={secondary}>{busy ? "Sending…" : synced ? "Update in the ERP" : "Send to the ERP"}</button>{error && <div className="w-full"><Err>{error}</Err></div>}</>;
+}

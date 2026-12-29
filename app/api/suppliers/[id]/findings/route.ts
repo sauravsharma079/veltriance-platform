@@ -3,16 +3,15 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
 import { orgAccess } from "@/lib/org-access";
+import { supplierAccess } from "@/lib/supplier-access";
 import { DOMAIN_WEIGHTS } from "@/lib/supplier-risk";
 
 const DOMAINS = [...Object.keys(DOMAIN_WEIGHTS), "General"];
 
 export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
-  const a = await orgAccess({ roles: ["REQUESTOR", "APPROVER", "PROCUREMENT", "ADMIN"], module: "SUPPLIER_RISK" });
-  if ("error" in a) return a.error;
   const { id } = await ctx.params;
-  const supplier = await prisma.supplier.findFirst({ where: { id, organizationId: a.org.id }, select: { id: true } });
-  if (!supplier) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const a = await supplierAccess(id, "insight");
+  if ("error" in a) return a.error;
   const findings = await prisma.riskFinding.findMany({ where: { supplierId: id }, orderBy: [{ status: "asc" }, { dueDate: "asc" }], include: { owner: { select: { name: true } }, createdBy: { select: { name: true } } } });
   return NextResponse.json({ findings });
 }

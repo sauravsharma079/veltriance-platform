@@ -67,6 +67,7 @@ export async function GET(req: NextRequest) {
     item: [
       { name: "List Purchase Orders", request: bearer(baseUrl, "/api/v1/purchase-orders?limit=50") },
       { name: "List Sent POs", request: bearer(baseUrl, "/api/v1/purchase-orders?status=SENT") },
+      { name: "Cancel a PO", request: bearer(baseUrl, "/api/v1/purchase-orders/PO_ID_HERE", "PATCH", { status: "CANCELLED", reason: "No longer needed" }) },
     ],
   };
 
@@ -75,6 +76,7 @@ export async function GET(req: NextRequest) {
     item: [
       { name: "List Active Suppliers", request: bearer(baseUrl, "/api/v1/suppliers?status=ACTIVE&limit=100") },
       { name: "List All Suppliers", request: bearer(baseUrl, "/api/v1/suppliers?limit=200") },
+      { name: "Add a Supplier", request: bearer(baseUrl, "/api/v1/suppliers", "POST", { name: "Test Vendor Ltd", contact_email: "vendor@test.com", category: "IT Hardware", country: "India" }) },
       { name: "Bulk Upload Suppliers", request: bearer(baseUrl, "/api/upload/suppliers", "POST", {
         rows: [{ name: "Test Vendor Ltd", category: "IT Hardware", contactEmail: "vendor@test.com", city: "Bengaluru", tier: "Tier 2", paymentTerms: "Net 30" }],
       }) },

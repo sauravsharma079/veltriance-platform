@@ -99,7 +99,7 @@ export function cancelBlocker(o: { status: string; received: boolean; liveInvoic
 }
 
 /** Cancels an order nothing has arrived on, and tells the supplier. If they should be told and can't be, it isn't cancelled. */
-export async function cancelOrder(opts: { organizationId: string; actor: Person; poId: string; reason: string }): Promise<Result> {
+export async function cancelOrder(opts: { organizationId: string; actor: { id?: string; name: string }; poId: string; reason: string }): Promise<Result> {
   const { organizationId, actor, poId, reason } = opts;
   const po = await prisma.purchaseOrder.findFirst({ where: { id: poId, organizationId }, include: { supplier: { select: { name: true, contactName: true, contactEmail: true } }, organization: { select: { name: true } }, lineItems: { select: { receivedQty: true } }, requisition: { select: { requisitionNumber: true, title: true, requestor: { select: { id: true, name: true, email: true } } } }, invoices: { where: { status: { not: "REJECTED" } }, select: { id: true } } } });
   if (!po) return { status: 404, json: { error: "Not found" } };
@@ -113,7 +113,7 @@ export async function cancelOrder(opts: { organizationId: string; actor: Person;
   const email = po.supplierEmail ?? po.supplier?.contactEmail, wasSent = po.status !== "DRAFT";
   let note: string | null = null;
   if (wasSent) {
-    const sent = email ? await sendEmail({ to: email, subject: `Cancelled: purchase order ${po.poNumber} from ${po.organization.name}`, text: `Dear ${po.supplier?.contactName ?? "Supplier"},\n\n${po.organization.name} has cancelled purchase order ${po.poNumber}. Please don't deliver or invoice against it.\n\nReason: ${reason}\n\nRegards,\n${actor.name}\n${po.organization.name}` }).catch(e => ({ sent: false as const, reason: String(e) })) : { sent: false as const, reason: "no email address" };
+    const sent = email ? await sendEmail({ to: email, subject: `Cancelled: purchase order ${po.poNumber} from ${po.organization.name}`, text: `Dear ${po.supplier?.contactName ?? "Supplier"},\n\n${po.organization.name} has cancelled purchase order ${po.poNumber}. Please don't deliver or invoice against it.\n\nReason: ${reason}\n\nRegards,\n${actor.id ? `${actor.name}\n` : ""}${po.organization.name}` }).catch(e => ({ sent: false as const, reason: String(e) })) : { sent: false as const, reason: "no email address" };
     if (sent.sent === false) {
       // An order sent from here must be cancelled from here. One sent outside the platform is theirs to cancel the same way.
       if (po.routingMethod !== "MANUAL") {
@@ -124,9 +124,9 @@ export async function cancelOrder(opts: { organizationId: string; actor: Person;
       await prisma.purchaseOrder.update({ where: { id: po.id }, data: { cancelReason: `${reason}. ${po.supplier?.name ?? "The supplier"} hasn't been told, so please let them know.` } });
     }
   }
-  await prisma.orderChange.updateMany({ where: { purchaseOrderId: po.id, status: "PENDING" }, data: { status: "WITHDRAWN", decidedById: actor.id, decidedAt: new Date(), comment: "The order was cancelled" } });
+  await prisma.orderChange.updateMany({ where: { purchaseOrderId: po.id, status: "PENDING" }, data: { status: "WITHDRAWN", decidedById: actor.id ?? null, decidedAt: new Date(), comment: "The order was cancelled" } });
   await logAudit({ organizationId, userId: actor.id, userName: actor.name, action: "CANCELLED", entity: "PURCHASE_ORDER", entityId: po.id, entityLabel: po.poNumber, details: { reason, supplierTold: wasSent && !note } });
   const asker = po.requisition?.requestor;
-  if (asker && asker.id !== actor.id) await sendEmail({ to: asker.email, subject: `Order cancelled: ${po.requisition!.title}`, text: `Hello ${asker.name},\n\n${actor.name} cancelled the order for "${po.requisition!.title}" (${po.requisition!.requisitionNumber}).\n\nReason: ${reason}\n\nIf you still need it, open the request and raise it again.` }).catch(() => {});
+  if (asker && asker.id !== actor.id) await sendEmail({ to: asker.email, subject: `Order cancelled: ${po.requisition!.title}`, text: `Hello ${asker.name},\n\n${actor.id ? actor.name : "Another system"} cancelled the order for "${po.requisition!.title}" (${po.requisition!.requisitionNumber}).\n\nReason: ${reason}\n\nIf you still need it, open the request and raise it again.` }).catch(() => {});
   return { status: 200, json: { ok: true, note } };
 }

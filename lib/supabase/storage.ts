@@ -49,3 +49,11 @@ export async function uploadSupplierDocument(opts: {
 
   return { ok: true, url: signed.signedUrl, path, size: opts.bytes.byteLength };
 }
+
+/** A one-minute link to a stored document. `folder` is where that supplier's files live, so a stored link can never lead anywhere else. */
+export async function openSupplierDocument(fileUrl: string, folder: string): Promise<string | null> {
+  const path = decodeURIComponent(fileUrl.split(`/${BUCKET}/`)[1]?.split("?")[0] ?? "");
+  if (!path.startsWith(folder) || path.includes("..")) return null;
+  const { data } = await createAdminClient().storage.from(BUCKET).createSignedUrl(path, 60);
+  return data?.signedUrl ?? null;
+}

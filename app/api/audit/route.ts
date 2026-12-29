@@ -23,7 +23,7 @@ export async function GET(req: NextRequest) {
     if (profile.role !== "PROCUREMENT" && profile.role !== "ADMIN") {
       if (!entityId) return NextResponse.json({ logs: [] });
       const request = await prisma.requisition.findFirst({ where: { id: entityId, organizationId: org.id }, select: { requestorId: true, approvalSteps: true } });
-      if (request && !canSeeRequisition(request, profile, await activeDelegators(profile.id))) return NextResponse.json({ logs: [] });
+      if (!request || !canSeeRequisition(request, profile, await activeDelegators(profile.id))) return NextResponse.json({ logs: [] });
     }
     const logs = await getAuditLogs(org.id, { entity, entityId, action, limit });
     return NextResponse.json({ logs });

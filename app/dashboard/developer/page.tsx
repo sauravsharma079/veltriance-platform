@@ -28,7 +28,7 @@ const SCOPE_DESC: Record<string, string> = {
   "requisitions:read":     "List and read purchase requisitions",
   "requisitions:write":    "Create and update requisitions, including bulk upload",
   "purchase_orders:read":  "List and read purchase orders",
-  "purchase_orders:write": "Update purchase order status and fields",
+  "purchase_orders:write": "Send, confirm, cancel and close purchase orders",
   "suppliers:read":        "List and read supplier records",
   "suppliers:write":       "Create and update suppliers, including bulk upload",
   "lookup_values:read":    "Read reference / lookup data",
@@ -57,16 +57,10 @@ const API_ENDPOINTS = [
     response: `{ "data": { "id": "...", "lineItems": [...], "approvalSteps": [...] } }`,
   },
   {
-    method: "POST", path: "/api/v1/requisitions", auth: true, scope: "requisitions:write",
-    description: "Create a new draft requisition",
-    body: `{\n  "title": "Laptop for new hire",\n  "requestor_id": "user-uuid",\n  "priority": "HIGH",\n  "category": "IT Hardware"\n}`,
-    response: `{ "data": { "id": "...", "requisitionNumber": "REQ-000042", "status": "DRAFT" } }`,
-  },
-  {
     method: "PATCH", path: "/api/v1/requisitions/:id", auth: true, scope: "requisitions:write",
-    description: "Submit or cancel a requisition",
+    description: "Edit a draft, submit it into approval, or cancel it before it's approved. Submitting applies your approval rules, so it can come back approved or waiting for someone.",
     body: `{ "status": "SUBMITTED" }`,
-    response: `{ "data": { "id": "...", "status": "SUBMITTED" } }`,
+    response: `{ "data": { "id": "...", "requisitionNumber": "REQ-000042", "status": "MANAGER_APPROVAL" } }`,
   },
   {
     method: "GET", path: "/api/v1/purchase-orders", auth: true, scope: "purchase_orders:read",
@@ -81,9 +75,9 @@ const API_ENDPOINTS = [
   },
   {
     method: "PATCH", path: "/api/v1/purchase-orders/:id", auth: true, scope: "purchase_orders:write",
-    description: "Update PO status — validates allowed transitions",
-    body: `{ "status": "ACKNOWLEDGED" }`,
-    response: `{ "data": { "id": "...", "status": "ACKNOWLEDGED" } }`,
+    description: "Send, confirm, cancel or close an order. SENT really sends it to the supplier. CANCELLED needs a reason, tells the supplier, and is refused once anything has arrived. supplier_email, notes and payment_terms can only change on a draft.",
+    body: `{ "status": "CANCELLED", "reason": "No longer needed" }`,
+    response: `{ "data": { "id": "...", "poNumber": "PO-000001", "status": "CANCELLED" } }`,
   },
   {
     method: "GET", path: "/api/v1/suppliers", auth: true, scope: "suppliers:read",
@@ -93,9 +87,15 @@ const API_ENDPOINTS = [
   },
   {
     method: "POST", path: "/api/v1/suppliers", auth: true, scope: "suppliers:write",
-    description: "Create a new supplier (status: PENDING_APPROVAL)",
+    description: "Add a supplier. They start in onboarding and can't be ordered from until approved.",
     body: `{\n  "name": "Acme Corp",\n  "contact_email": "procurement@acme.com",\n  "category": "IT Hardware"\n}`,
     response: `{ "data": { "id": "...", "name": "Acme Corp", "status": "PENDING_APPROVAL" } }`,
+  },
+  {
+    method: "PATCH", path: "/api/v1/suppliers/:id", auth: true, scope: "suppliers:write",
+    description: "Change a supplier's details, or their status with a reason. ACTIVE is refused until onboarding is complete, and while a sanctions match is confirmed.",
+    body: `{ "status": "BLOCKED", "reason": "Failed audit" }`,
+    response: `{ "data": { "id": "...", "name": "Acme Corp", "status": "BLOCKED" } }`,
   },
   {
     method: "GET", path: "/api/v1/lookup-values", auth: true, scope: "lookup_values:read",
@@ -111,7 +111,7 @@ const API_ENDPOINTS = [
   },
   {
     method: "POST", path: "/api/upload/suppliers", auth: true, scope: "suppliers:write",
-    description: "Bulk-create suppliers from an array of rows. Duplicate codes are skipped.",
+    description: "Add several suppliers at once. They start in onboarding. Duplicates (same code, tax ID or name) are skipped.",
     body: `{\n  "rows": [\n    { "name": "Acme Corp", "category": "IT Hardware", "contactEmail": "vendor@acme.com" }\n  ]\n}`,
     response: `{ "created": 1, "skipped": 0, "errors": [] }`,
   },

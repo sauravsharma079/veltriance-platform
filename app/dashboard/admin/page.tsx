@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import CsvUploadModal from "@/components/CsvUploadModal";
 import { AdminAgent } from "@/components/AdminAgent";
 import { useState, useEffect, useCallback } from "react";
@@ -456,8 +457,7 @@ export default function AdminPage() {
                       <div className="size-10 rounded-xl bg-amber-50 flex items-center justify-center shrink-0"><span className="text-sm font-bold text-amber-600">{s.name.charAt(0)}</span></div>
                       <div className="flex-1 min-w-0"><p className="text-sm font-semibold text-gray-900">{s.name}</p><p className="text-xs text-gray-400">{s.code} · {s.category||"—"} · {s.contactEmail||"—"}</p></div>
                       <div className="flex gap-2">
-                        <button onClick={()=>apiCall(`/api/suppliers/${s.id}`,"PATCH",{status:"ACTIVE",onboardingStage:"ACTIVE"})} className="flex items-center gap-1 text-[11px] text-emerald-600 border border-emerald-200 px-3 py-1.5 rounded-lg hover:bg-emerald-50 font-semibold"><Check className="size-3"/>Approve</button>
-                        <button onClick={()=>apiCall(`/api/suppliers/${s.id}`,"PATCH",{status:"BLOCKED"})} className="flex items-center gap-1 text-[11px] text-red-500 border border-red-200 px-3 py-1.5 rounded-lg hover:bg-red-50 font-semibold"><X className="size-3"/>Reject</button>
+                        <Link href={`/dashboard/suppliers/${s.id}`} className="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:border-gray-400">Review</Link>
                       </div>
                     </div>
                   ))}
