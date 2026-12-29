@@ -55,7 +55,7 @@ export default function BudgetsPage() {
           return (
             <div key={b.id} className={`bg-white border border-gray-300 rounded-xl p-4 ${b.active ? "" : "opacity-50"}`}>
               <div className="flex justify-between items-start">
-                <div><p className="font-medium text-gray-900">{b.name}{b.hardStop && <span className="ml-2 text-[10px] uppercase bg-red-50 text-red-700 px-1.5 py-0.5 rounded">hard stop</span>}</p>
+                <div><p className="font-medium text-gray-900">{b.name}{b.hardStop && <span className="ml-2 text-[11px] uppercase bg-red-50 text-red-700 px-1.5 py-0.5 rounded">hard stop</span>}</p>
                   <p className="text-xs text-gray-400">{new Date(b.startDate).toLocaleDateString()} – {new Date(b.endDate).toLocaleDateString()} · {[b.department, b.costCenter, b.category].filter(Boolean).join(" / ") || "Whole organisation"}</p></div>
                 {canEdit && <div className="flex gap-3 text-xs text-gray-500"><button onClick={() => toggle(b)}>{b.active ? "Pause" : "Resume"}</button><button onClick={() => remove(b.id)} aria-label="Delete"><Trash2 size={14} /></button></div>}
               </div>

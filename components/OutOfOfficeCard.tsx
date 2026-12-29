@@ -37,8 +37,8 @@ export function OutOfOfficeCard() {
         <div className="mt-2 flex flex-wrap items-end gap-3">
           <label className="text-xs text-gray-500">Who covers for you<br /><select value={pick} onChange={e => setPick(e.target.value)} className={`${input} mt-1`}><option value="">Choose a colleague…</option>{d.candidates.map(c => <option key={c.id} value={c.id}>{c.name} — {c.role.toLowerCase()}</option>)}</select></label>
           <label className="text-xs text-gray-500">Until<br /><input type="date" value={until} onChange={e => setUntil(e.target.value)} className={`${input} mt-1`} /></label>
-          <button disabled={busy || !pick || !until} onClick={() => save()} className="text-xs px-3 py-2 rounded-lg bg-[#1A2A52] text-white disabled:opacity-50">Set out of office</button>
-          <p className="text-[11px] text-gray-400 basis-full">So nothing waits while you&apos;re away: they&apos;re emailed your approvals and can decide them, and it&apos;s recorded that they did so on your behalf.</p>
+          <button disabled={busy || !pick || !until} onClick={() => save()} className="text-xs px-3 py-2 rounded-lg bg-brand text-white disabled:opacity-50">Set out of office</button>
+          <p className="text-xs text-gray-400 basis-full">So nothing waits while you&apos;re away: they&apos;re emailed your approvals and can decide them, and it&apos;s recorded that they did so on your behalf.</p>
         </div>
       )}
       {msg && <p className={`mt-2 text-xs ${msg.ok ? "text-emerald-700" : "text-red-600"}`}>{msg.text}</p>}

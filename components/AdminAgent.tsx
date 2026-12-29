@@ -156,7 +156,7 @@ function fieldChoices(kind: EditKind, item: Item): { key: string; label: string;
     return [
       { key: "name",        label: "Name",        current: String(item.name) },
       { key: "description", label: "Description", current: String(item.description ?? "—") },
-      { key: "color",       label: "Color",        current: String(item.color ?? "#1A2A52") },
+      { key: "color",       label: "Color",        current: String(item.color ?? "#4a2545") },
       { key: "add_member",    label: "Add member",    current: "" },
       { key: "remove_member", label: "Remove member", current: "" },
     ];
@@ -1118,11 +1118,11 @@ export function AdminAgent({ onRefresh, openSignal }: { onRefresh: () => void; o
     <>
       <button
         onClick={() => setOpen(v => !v)}
-        className={`fixed bottom-6 right-6 z-50 rounded-full shadow-xl flex items-center justify-center transition-all ${open ? "bg-gray-700" : "bg-gradient-to-br from-[#1A2A52] to-[#2D5A9B] hover:scale-105"}`}
+        className={`fixed bottom-6 right-6 z-50 rounded-full shadow-xl flex items-center justify-center transition-all ${open ? "bg-gray-700" : "bg-gradient-to-br from-brand to-brand-light hover:scale-105"}`}
         style={{ width: 52, height: 52 }}
       >
         {open ? <X className="size-5 text-white" /> : <Sparkles className="size-5 text-white" />}
-        {!open && <span className="absolute inset-0 rounded-full ring-4 ring-[#1A2A52]/30 animate-ping" style={{ animationDuration: "2.5s" }} />}
+        {!open && <span className="absolute inset-0 rounded-full ring-4 ring-brand/30 animate-ping" style={{ animationDuration: "2.5s" }} />}
       </button>
 
       {open && (
@@ -1131,18 +1131,18 @@ export function AdminAgent({ onRefresh, openSignal }: { onRefresh: () => void; o
           style={{ maxHeight: "min(660px, calc(100vh - 120px))" }}
         >
           {/* Header */}
-          <div className="bg-gradient-to-r from-[#1A2A52] to-[#2D5A9B] px-4 py-3 flex items-center gap-3 shrink-0">
+          <div className="bg-gradient-to-r from-brand to-brand-light px-4 py-3 flex items-center gap-3 shrink-0">
             <div className="size-8 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
               <Sparkles className="size-4 text-white" />
             </div>
             <div className="flex-1 min-w-0">
               <p className="text-sm font-semibold text-white">Admin Assistant</p>
-              <p className="text-[10px] text-white/60 truncate">{headerLabel}</p>
+              <p className="text-[11px] text-white/60 truncate">{headerLabel}</p>
             </div>
             {mode !== "idle" && (
               <button
                 onClick={() => resetToIdle("Cancelled. Choose Create or Edit to continue.")}
-                className="text-white/50 hover:text-white text-[10px] mr-1 shrink-0"
+                className="text-white/50 hover:text-white text-[11px] mr-1 shrink-0"
               >
                 Cancel
               </button>
@@ -1159,7 +1159,7 @@ export function AdminAgent({ onRefresh, openSignal }: { onRefresh: () => void; o
                 <button
                   onClick={() => setPanelTab("create")}
                   className={`flex-1 flex items-center justify-center gap-1.5 py-3 text-xs font-semibold transition-colors ${
-                    panelTab === "create" ? "text-[#1A2A52] border-b-2 border-[#1A2A52] bg-[#1A2A52]/5" : "text-gray-400 hover:text-gray-600"
+                    panelTab === "create" ? "text-brand border-b-2 border-brand bg-brand/5" : "text-gray-400 hover:text-gray-600"
                   }`}
                 >
                   <Plus className="size-3.5" /> Create
@@ -1167,7 +1167,7 @@ export function AdminAgent({ onRefresh, openSignal }: { onRefresh: () => void; o
                 <button
                   onClick={() => setPanelTab("edit")}
                   className={`flex-1 flex items-center justify-center gap-1.5 py-3 text-xs font-semibold transition-colors ${
-                    panelTab === "edit" ? "text-[#1A2A52] border-b-2 border-[#1A2A52] bg-[#1A2A52]/5" : "text-gray-400 hover:text-gray-600"
+                    panelTab === "edit" ? "text-brand border-b-2 border-brand bg-brand/5" : "text-gray-400 hover:text-gray-600"
                   }`}
                 >
                   <Pencil className="size-3.5" /> Edit
@@ -1180,26 +1180,26 @@ export function AdminAgent({ onRefresh, openSignal }: { onRefresh: () => void; o
                       <button
                         key={i}
                         onClick={() => startCreate(a.kind)}
-                        className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-[#1A2A52]/5 transition-colors group text-left"
+                        className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-brand/5 transition-colors group text-left"
                       >
                         <div>
-                          <p className="text-xs font-medium text-gray-800 group-hover:text-[#1A2A52]">{a.label}</p>
-                          <p className="text-[10px] text-gray-400">{a.desc}</p>
+                          <p className="text-xs font-medium text-gray-800 group-hover:text-brand">{a.label}</p>
+                          <p className="text-[11px] text-gray-400">{a.desc}</p>
                         </div>
-                        <ChevronRight className="size-3.5 text-gray-300 group-hover:text-[#1A2A52] shrink-0" />
+                        <ChevronRight className="size-3.5 text-gray-300 group-hover:text-brand shrink-0" />
                       </button>
                     ))
                   : EDIT_ACTIONS.map((a, i) => (
                       <button
                         key={i}
                         onClick={() => startEdit(a.kind)}
-                        className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-[#1A2A52]/5 transition-colors group text-left"
+                        className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-brand/5 transition-colors group text-left"
                       >
                         <div>
-                          <p className="text-xs font-medium text-gray-800 group-hover:text-[#1A2A52]">{a.label}</p>
-                          <p className="text-[10px] text-gray-400">{a.desc}</p>
+                          <p className="text-xs font-medium text-gray-800 group-hover:text-brand">{a.label}</p>
+                          <p className="text-[11px] text-gray-400">{a.desc}</p>
                         </div>
-                        <ChevronRight className="size-3.5 text-gray-300 group-hover:text-[#1A2A52] shrink-0" />
+                        <ChevronRight className="size-3.5 text-gray-300 group-hover:text-brand shrink-0" />
                       </button>
                     ))}
               </div>
@@ -1208,9 +1208,9 @@ export function AdminAgent({ onRefresh, openSignal }: { onRefresh: () => void; o
 
           {/* Active flow indicator */}
           {mode !== "idle" && (
-            <div className="px-4 py-2 bg-[#1A2A52]/5 border-b border-gray-100 shrink-0 flex items-center gap-2">
-              <div className="size-1.5 rounded-full bg-[#1A2A52] animate-pulse" />
-              <p className="text-[10px] text-[#1A2A52] font-medium">{headerLabel}…</p>
+            <div className="px-4 py-2 bg-brand/5 border-b border-gray-100 shrink-0 flex items-center gap-2">
+              <div className="size-1.5 rounded-full bg-brand animate-pulse" />
+              <p className="text-[11px] text-brand font-medium">{headerLabel}…</p>
             </div>
           )}
 
@@ -1221,7 +1221,7 @@ export function AdminAgent({ onRefresh, openSignal }: { onRefresh: () => void; o
                 {(msg.role === "agent" || msg.role === "success" || msg.role === "error") && (
                   <div
                     className={`size-6 rounded-full flex items-center justify-center shrink-0 mb-0.5 ${
-                      msg.role === "success" ? "bg-green-500" : msg.role === "error" ? "bg-red-500" : "bg-gradient-to-br from-[#1A2A52] to-[#2D5A9B]"
+                      msg.role === "success" ? "bg-green-500" : msg.role === "error" ? "bg-red-500" : "bg-gradient-to-br from-brand to-brand-light"
                     }`}
                   >
                     {msg.role === "success" ? (
@@ -1243,7 +1243,7 @@ export function AdminAgent({ onRefresh, openSignal }: { onRefresh: () => void; o
                     <div
                       className={`px-3 py-2.5 rounded-2xl text-xs leading-relaxed ${
                         msg.role === "user"
-                          ? "bg-[#1A2A52] text-white rounded-br-sm"
+                          ? "bg-brand text-white rounded-br-sm"
                           : msg.role === "success"
                           ? "bg-green-50 border border-green-200 text-green-800 rounded-bl-sm"
                           : msg.role === "error"
@@ -1260,9 +1260,9 @@ export function AdminAgent({ onRefresh, openSignal }: { onRefresh: () => void; o
                             key={oi}
                             onClick={() => handleOption(opt)}
                             disabled={busy}
-                            className="flex items-center gap-1.5 w-full text-left text-[11px] font-medium bg-white border border-gray-200 hover:border-[#1A2A52] hover:bg-[#1A2A52]/5 text-gray-700 hover:text-[#1A2A52] px-2.5 py-1.5 rounded-lg transition-all disabled:opacity-50"
+                            className="flex items-center gap-1.5 w-full text-left text-xs font-medium bg-white border border-gray-200 hover:border-brand hover:bg-brand/5 text-gray-700 hover:text-brand px-2.5 py-1.5 rounded-lg transition-all disabled:opacity-50"
                           >
-                            <ChevronRight className="size-3 text-[#1A2A52]/50 shrink-0" />
+                            <ChevronRight className="size-3 text-brand/50 shrink-0" />
                             <span className="truncate">{opt}</span>
                           </button>
                         ))}
@@ -1277,7 +1277,7 @@ export function AdminAgent({ onRefresh, openSignal }: { onRefresh: () => void; o
 
           {/* Input */}
           <div className="px-3 pb-3 pt-2 border-t border-gray-100 shrink-0">
-            <div className="flex items-center gap-2 bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 focus-within:border-[#1A2A52] focus-within:ring-1 focus-within:ring-[#1A2A52]/20 transition-all">
+            <div className="flex items-center gap-2 bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 focus-within:border-brand focus-within:ring-1 focus-within:ring-brand/20 transition-all">
               <input
                 ref={inputRef}
                 value={input}
@@ -1295,12 +1295,12 @@ export function AdminAgent({ onRefresh, openSignal }: { onRefresh: () => void; o
               <button
                 onClick={() => handleSend()}
                 disabled={!input.trim() || busy || mode === "idle"}
-                className="size-6 rounded-lg bg-[#1A2A52] flex items-center justify-center disabled:opacity-30 shrink-0"
+                className="size-6 rounded-lg bg-brand flex items-center justify-center disabled:opacity-30 shrink-0"
               >
                 {busy ? <Loader2 className="size-3 text-white animate-spin" /> : <Send className="size-3 text-white" />}
               </button>
             </div>
-            {mode !== "idle" && <p className="text-[10px] text-gray-400 mt-1.5 px-1">Press Enter to submit</p>}
+            {mode !== "idle" && <p className="text-[11px] text-gray-400 mt-1.5 px-1">Press Enter to submit</p>}
           </div>
         </div>
       )}

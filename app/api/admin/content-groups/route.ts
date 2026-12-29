@@ -35,7 +35,7 @@ export async function POST(req: NextRequest) {
         organizationId: admin.organizationId,
         name: body.name.trim(),
         description: body.description || null,
-        color: body.color || "#1A2A52",
+        color: body.color || "#4a2545",
       },
     });
     return NextResponse.json({ group }, { status: 201 });

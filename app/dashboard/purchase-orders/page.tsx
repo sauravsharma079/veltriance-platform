@@ -42,21 +42,21 @@ export default function PurchaseOrdersPage() {
 
   return (
     <div className="p-8 max-w-6xl">
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex items-start justify-between gap-6 mb-6">
         <div>
           <h1 className="text-xl font-semibold text-gray-900">Purchase Orders</h1>
           <p className="text-sm text-gray-500 mt-1">
             POs are created automatically when a requisition is fully approved, or create one directly below.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
           <Link href="/dashboard/purchase-orders/new"
-            className="flex items-center gap-1.5 bg-[#1A2A52] text-white text-xs font-medium px-3 py-2 rounded-lg hover:bg-[#243766] transition-colors shrink-0">
+            className="flex items-center gap-1.5 bg-brand text-white text-xs font-medium px-3 py-2 rounded-lg hover:bg-brand-hover transition-colors shrink-0">
             <Plus className="size-3.5" /> New PO
           </Link>
           {["", "DRAFT", "SENT", "ACKNOWLEDGED", "RECEIVED"].map(s => (
             <button key={s} onClick={() => setStatus(s)}
-              className={`text-xs px-3 py-1.5 rounded-full border transition-colors ${status === s ? "bg-[#1A2A52] text-white border-[#1A2A52]" : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50"}`}>
+              className={`text-xs px-3 py-1.5 rounded-full border transition-colors ${status === s ? "bg-brand text-white border-brand" : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50"}`}>
               {s || "All"}
             </button>
           ))}
@@ -90,7 +90,7 @@ export default function PurchaseOrdersPage() {
             <tbody>
               {pos.map(po => (
                 <tr key={po.id} className="border-b border-gray-50 last:border-0 hover:bg-gray-50/60">
-                  <td className="px-5 py-3.5 font-medium text-[#1A2A52]">{po.poNumber}</td>
+                  <td className="px-5 py-3.5 font-medium text-brand">{po.poNumber}</td>
                   <td className="px-5 py-3.5 text-gray-700">{po.supplier?.name ?? <span className="text-gray-400 italic">No supplier set</span>}</td>
                   <td className="px-5 py-3.5 text-gray-500 text-xs">{po.requisition?.requisitionNumber ?? "—"}</td>
                   <td className="px-5 py-3.5 text-gray-700">{po.currency} {Number(po.totalAmount).toLocaleString()}</td>
@@ -102,7 +102,7 @@ export default function PurchaseOrdersPage() {
                   </td>
                   <td className="px-5 py-3.5">
                     <Link href={`/dashboard/purchase-orders/${po.id}`}
-                      className="inline-flex items-center gap-1 text-xs text-[#1A2A52] hover:underline font-medium">
+                      className="inline-flex items-center gap-1 text-xs text-brand hover:underline font-medium">
                       {po.status === "DRAFT" ? "Review & Send" : "View"} <ExternalLink className="size-3" />
                     </Link>
                   </td>

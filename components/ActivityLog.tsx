@@ -22,7 +22,7 @@ const ACTION_ICON: Record<string, typeof Clock> = {
 
 const ACTION_COLOR: Record<string, string> = {
   CREATED: "text-emerald-600 bg-emerald-50", UPDATED: "text-blue-600 bg-blue-50",
-  DELETED: "text-red-600 bg-red-50", SENT: "text-[#1A2A52] bg-[#1A2A52]/8",
+  DELETED: "text-red-600 bg-red-50", SENT: "text-brand bg-brand/8",
   APPROVED: "text-emerald-600 bg-emerald-50", REJECTED: "text-red-600 bg-red-50",
   UPLOADED: "text-amber-600 bg-amber-50", SUBMITTED: "text-blue-600 bg-blue-50",
   CANCELLED: "text-gray-500 bg-gray-100",
@@ -110,7 +110,7 @@ export function ActivityLog({ entity, entityId, limit = 20, title = "Activity" }
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="text-xs text-gray-700">{describe(row)}</p>
-                  <p className="text-[10px] text-gray-400 mt-0.5">{timeAgo(row.createdAt)}</p>
+                  <p className="text-[11px] text-gray-400 mt-0.5">{timeAgo(row.createdAt)}</p>
                 </div>
               </li>
             );

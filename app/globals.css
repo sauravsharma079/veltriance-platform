@@ -1,17 +1,62 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/* The whole look lives here. Use the names (bg-brand, text-moss, bg-canvas …), never a raw hex in a component. */
+@theme static {
+  /* Damson: primary actions, links, active states */
+  --color-brand: #4a2545;
+  --color-brand-hover: #63385d;
+  --color-brand-deep: #351a31;
+  --color-brand-light: #7b4c72;
+  --color-brand-soft: #f5eff4;
+
+  /* Celadon: the accent. `celadon` is for dark surfaces; `moss` is the same hue, dark enough to read on white. */
+  --color-celadon: #b9cfa4;
+  --color-celadon-hover: #c9dbb7;
+  --color-moss: #55703f;
+  --color-moss-hover: #455c33;
+
+  /* Surfaces */
+  --color-ink: #221320;
+  --color-ink-raised: #32202f;
+  --color-canvas: #f8f6f8;
+
+  /* Neutrals carry a trace of the brand hue. 400 is dark enough for small secondary text on white. */
+  --color-gray-50: #faf8fa;
+  --color-gray-100: #f2eff2;
+  --color-gray-200: #e5e0e5;
+  --color-gray-300: #cfc8ce;
+  --color-gray-400: #7f757e;
+  --color-gray-500: #675e66;
+  --color-gray-600: #524a51;
+  --color-gray-700: #3d363c;
+  --color-gray-800: #2a242a;
+  --color-gray-900: #1c171b;
+
+  /* Charts: ordered so neighbours differ in lightness as well as hue */
+  --color-chart-1: #4a2545;
+  --color-chart-2: #8fae78;
+  --color-chart-3: #c08457;
+  --color-chart-4: #4f7482;
+  --color-chart-5: #b893af;
+  --color-chart-6: #d3b45a;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
+  --font-sans: var(--font-plex-sans), ui-sans-serif, system-ui, "Segoe UI", Arial, sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, Menlo, Consolas, monospace;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+  background: #ffffff;
+  color: var(--color-gray-900);
+  font-family: var(--font-plex-sans), ui-sans-serif, system-ui, "Segoe UI", Arial, sans-serif;
+}
+
+h1, h2 {
+  letter-spacing: -0.012em;
+}
+
+::selection {
+  background: var(--color-celadon);
+  color: var(--color-ink);
 }

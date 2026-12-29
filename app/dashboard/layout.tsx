@@ -26,7 +26,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const expired = isLicenseExpired(org);
 
   return (
-    <div className="flex min-h-screen bg-[#F7F8FA]">
+    <div className="flex min-h-screen bg-canvas">
       <GlobalSearch />
       <Sidebar
         role={result.profile.role}

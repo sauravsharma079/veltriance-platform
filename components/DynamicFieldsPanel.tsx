@@ -81,7 +81,7 @@ export function DynamicFieldsPanel({ entity, category, answers, onChange, onFiel
             </label>
           )}
           {f.fieldType !== "CHECKBOX" && f.helpText && (
-            <p className="text-[10px] text-gray-400 mt-1">{f.helpText}</p>
+            <p className="text-[11px] text-gray-400 mt-1">{f.helpText}</p>
           )}
         </div>
       ))}

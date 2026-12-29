@@ -66,7 +66,7 @@ export default function LoginPage() {
           placeholder="Work email"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          className="w-full border border-gray-300 rounded-lg px-3.5 py-2.5 text-sm outline-none focus:border-[#1A2A52] focus:ring-1 focus:ring-[#1A2A52]"
+          className="w-full border border-gray-300 rounded-lg px-3.5 py-2.5 text-sm outline-none focus:border-brand focus:ring-1 focus:ring-brand"
         />
         <input
           type="password"
@@ -74,14 +74,14 @@ export default function LoginPage() {
           placeholder="Password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          className="w-full border border-gray-300 rounded-lg px-3.5 py-2.5 text-sm outline-none focus:border-[#1A2A52] focus:ring-1 focus:ring-[#1A2A52]"
+          className="w-full border border-gray-300 rounded-lg px-3.5 py-2.5 text-sm outline-none focus:border-brand focus:ring-1 focus:ring-brand"
         />
-        <div className="text-right -mt-1"><Link href="/forgot-password" className="text-xs text-[#1A2A52] hover:underline">Forgot password?</Link></div>
+        <div className="text-right -mt-1"><Link href="/forgot-password" className="text-xs text-brand hover:underline">Forgot password?</Link></div>
         {error && <p className="text-xs text-red-600">{error}</p>}
         <button
           type="submit"
           disabled={loading}
-          className="w-full bg-[#1A2A52] text-white rounded-lg py-2.5 text-sm font-medium hover:bg-[#243766] transition-colors disabled:opacity-50"
+          className="w-full bg-brand text-white rounded-lg py-2.5 text-sm font-medium hover:bg-brand-hover transition-colors disabled:opacity-50"
         >
           {loading ? "Signing in…" : "Sign in"}
         </button>
@@ -89,7 +89,7 @@ export default function LoginPage() {
 
       <p className="text-center text-xs text-gray-500 mt-6">
         Don&apos;t have an account?{" "}
-        <Link href="/signup" className="text-[#1A2A52] font-medium hover:underline">
+        <Link href="/signup" className="text-brand font-medium hover:underline">
           Create one
         </Link>
       </p>

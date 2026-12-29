@@ -59,7 +59,7 @@ export function GlCodingPanel({ chartOfAccountId, glCoding, onCoaChange, onCodin
         <select
           value={chartOfAccountId}
           onChange={e => { onCoaChange(e.target.value, coas.find(c => c.id === e.target.value)?.currency); onCodingChange({}); }}
-          className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-[#1A2A52]"
+          className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-brand"
         >
           <option value="">— Select COA —</option>
           {coas.map(c => (
@@ -86,7 +86,7 @@ export function GlCodingPanel({ chartOfAccountId, glCoding, onCoaChange, onCodin
                 <label className="block text-xs font-medium text-gray-600 mb-1 flex items-center gap-1">
                   {seg.name}
                   {seg.linkedLookupType && (
-                    <span className="inline-flex items-center gap-0.5 text-[10px] text-[#0D9488] bg-teal-50 px-1.5 rounded-full">
+                    <span className="inline-flex items-center gap-0.5 text-[11px] text-moss bg-teal-50 px-1.5 rounded-full">
                       <Link2 className="size-2.5" /> {seg.linkedLookupType}
                     </span>
                   )}
@@ -95,7 +95,7 @@ export function GlCodingPanel({ chartOfAccountId, glCoding, onCoaChange, onCodin
                 <select
                   value={glCoding[String(seg.position)] ?? ""}
                   onChange={e => onCodingChange({ ...glCoding, [String(seg.position)]: e.target.value })}
-                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-[#1A2A52]"
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-brand"
                 >
                   <option value="">— Select —</option>
                   {options.map(o => (
@@ -113,9 +113,9 @@ export function GlCodingPanel({ chartOfAccountId, glCoding, onCoaChange, onCodin
 
       {/* Account string preview */}
       {accountString && (
-        <div className="bg-[#1A2A52]/5 border border-[#1A2A52]/15 rounded-lg px-3 py-2">
-          <p className="text-[10px] text-gray-500 mb-0.5">Account string</p>
-          <p className="font-mono text-sm font-semibold text-[#1A2A52]">{accountString}</p>
+        <div className="bg-brand/5 border border-brand/15 rounded-lg px-3 py-2">
+          <p className="text-[11px] text-gray-500 mb-0.5">Account string</p>
+          <p className="font-mono text-sm font-semibold text-brand">{accountString}</p>
         </div>
       )}
     </div>

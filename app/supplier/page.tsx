@@ -22,7 +22,7 @@ function Login({ expired }: { expired: boolean }) {
     if (r.ok) setSent(true); else setErr((await r.json().catch(() => null))?.error ?? "Something went wrong");
   }
   return (
-    <div className="min-h-screen bg-[#F7F8FA] flex items-center justify-center px-5">
+    <div className="min-h-screen bg-canvas flex items-center justify-center px-5">
       <div className="bg-white border border-gray-300 rounded-2xl p-8 w-full max-w-sm">
         <h1 className="text-lg font-semibold text-gray-900">Supplier portal</h1>
         <p className="text-sm text-gray-500 mt-1 mb-5">See your purchase orders, confirm them and send invoices.</p>
@@ -50,7 +50,7 @@ function Portal() {
   if (state === "out" || !d) return <Login expired={expired} />;
   const todo = d.purchaseOrders.filter(p => p.status === "SENT");
   return (
-    <div className="min-h-screen bg-[#F7F8FA]"><div className="max-w-3xl mx-auto px-5 py-8">
+    <div className="min-h-screen bg-canvas"><div className="max-w-3xl mx-auto px-5 py-8">
       <div className="flex justify-between items-start mb-6">
         <div><p className="text-xs text-gray-400">Supplier portal · {d.buyer}</p><h1 className="text-xl font-semibold text-gray-900">{d.supplier}</h1></div>
         <button onClick={logout} className="text-xs text-gray-500 underline">Sign out</button>

@@ -1,5 +1,6 @@
 "use client";
 
+import { BrandMark } from "@/components/BrandMark";
 import { useState, useEffect, useRef, useCallback } from "react";
 import Link from "next/link";
 import { Search, ArrowRight, Plus, Clock, Building2, ChevronRight, Globe } from "lucide-react";
@@ -62,12 +63,12 @@ export default function LandingPage() {
   const showResults = query.length >= 2;
 
   return (
-    <div className="min-h-screen bg-[#0B0F19] flex flex-col">
+    <div className="min-h-screen bg-ink flex flex-col">
 
       {/* Nav */}
       <nav className="flex items-center justify-between px-6 py-4 border-b border-white/10">
         <div className="flex items-center gap-2.5">
-          <div className="size-7 rounded-lg bg-gradient-to-br from-[#1A2A52] to-[#C8A04D]" />
+          <BrandMark className="size-7" />
           <span className="text-white font-semibold tracking-tight">Veltriance</span>
           <span className="text-white/30 text-xs border border-white/20 rounded-full px-2 py-0.5">Enterprise Procurement</span>
         </div>
@@ -76,7 +77,7 @@ export default function LandingPage() {
             Create workspace
           </Link>
           <a href="mailto:info@veltriance.com"
-            className="text-sm font-medium bg-[#C8A04D] text-[#0B0F19] px-4 py-1.5 rounded-full hover:bg-[#d4aa55] transition-colors">
+            className="text-sm font-medium bg-celadon text-ink px-4 py-1.5 rounded-full hover:bg-celadon-hover transition-colors">
             Request demo
           </a>
         </div>
@@ -86,12 +87,12 @@ export default function LandingPage() {
       <div className="flex-1 flex flex-col items-center justify-center px-4 py-16">
         <div className="text-center mb-10 max-w-xl">
           <div className="inline-flex items-center gap-2 bg-white/5 border border-white/10 rounded-full px-3.5 py-1.5 text-xs text-white/60 mb-5">
-            <Globe className="size-3 text-[#C8A04D]" />
+            <Globe className="size-3 text-celadon" />
             Enterprise Procurement Platform
           </div>
           <h1 className="text-4xl font-bold text-white leading-tight mb-3">
             Sign in to your<br />
-            <span className="text-[#C8A04D]">Veltriance workspace</span>
+            <span className="text-celadon">Veltriance workspace</span>
           </h1>
           <p className="text-white/50 text-sm">
             Enter your organisation name or workspace URL to continue.
@@ -101,9 +102,9 @@ export default function LandingPage() {
         {/* Search box */}
         <div className="w-full max-w-md relative">
           <div className={`relative flex items-center bg-white/5 border rounded-2xl transition-all ${
-            focused ? "border-[#C8A04D] shadow-[0_0_0_3px_rgba(200,160,77,0.15)]" : "border-white/15"
+            focused ? "border-celadon shadow-[0_0_0_3px_rgba(185,207,164,0.18)]" : "border-white/15"
           }`}>
-            <Search className={`absolute left-4 size-4 transition-colors ${focused ? "text-[#C8A04D]" : "text-white/40"}`} />
+            <Search className={`absolute left-4 size-4 transition-colors ${focused ? "text-celadon" : "text-white/40"}`} />
             <input
               ref={inputRef}
               value={query}
@@ -114,23 +115,23 @@ export default function LandingPage() {
               className="w-full bg-transparent text-white placeholder:text-white/30 text-sm pl-11 pr-4 py-4 outline-none rounded-2xl"
             />
             {searching && (
-              <div className="absolute right-4 size-4 border-2 border-white/20 border-t-[#C8A04D] rounded-full animate-spin" />
+              <div className="absolute right-4 size-4 border-2 border-white/20 border-t-celadon rounded-full animate-spin" />
             )}
           </div>
 
           {/* Dropdown */}
           {showDropdown && (
-            <div className="absolute top-full mt-2 w-full bg-[#141826] border border-white/15 rounded-2xl overflow-hidden shadow-2xl z-10">
+            <div className="absolute top-full mt-2 w-full bg-ink-raised border border-white/15 rounded-2xl overflow-hidden shadow-2xl z-10">
               {showResults ? (
                 results.length > 0 ? (
                   <div>
-                    <p className="text-[10px] text-white/30 uppercase tracking-wider px-4 pt-3 pb-1">Results</p>
+                    <p className="text-[11px] text-white/30 uppercase tracking-wider px-4 pt-3 pb-1">Results</p>
                     {results.map(org => (
                       <button key={org.slug} onClick={() => goToWorkspace(org)}
                         className="w-full flex items-center justify-between px-4 py-3 hover:bg-white/5 transition-colors text-left">
                         <div className="flex items-center gap-3">
-                          <div className="size-8 rounded-lg bg-[#1A2A52] flex items-center justify-center shrink-0">
-                            <span className="text-[#C8A04D] text-xs font-bold">{org.name[0].toUpperCase()}</span>
+                          <div className="size-8 rounded-lg bg-brand flex items-center justify-center shrink-0">
+                            <span className="text-celadon text-xs font-bold">{org.name[0].toUpperCase()}</span>
                           </div>
                           <div>
                             <p className="text-sm font-medium text-white">{org.name}</p>
@@ -145,22 +146,22 @@ export default function LandingPage() {
                   <div className="px-4 py-6 text-center">
                     <p className="text-sm text-white/50">No workspace found for &ldquo;{query}&rdquo;</p>
                     <Link href="/create-organization"
-                      className="inline-flex items-center gap-1.5 text-xs text-[#C8A04D] mt-2 hover:underline">
+                      className="inline-flex items-center gap-1.5 text-xs text-celadon mt-2 hover:underline">
                       <Plus className="size-3" /> Create &ldquo;{query}&rdquo; as a new workspace
                     </Link>
                   </div>
                 ) : null
               ) : recentWorkspaces.length > 0 ? (
                 <div>
-                  <p className="text-[10px] text-white/30 uppercase tracking-wider px-4 pt-3 pb-1 flex items-center gap-1.5">
+                  <p className="text-[11px] text-white/30 uppercase tracking-wider px-4 pt-3 pb-1 flex items-center gap-1.5">
                     <Clock className="size-3" /> Recently accessed
                   </p>
                   {recentWorkspaces.map(org => (
                     <button key={org.slug} onClick={() => goToWorkspace(org)}
                       className="w-full flex items-center justify-between px-4 py-3 hover:bg-white/5 transition-colors text-left">
                       <div className="flex items-center gap-3">
-                        <div className="size-8 rounded-lg bg-[#1A2A52] flex items-center justify-center shrink-0">
-                          <span className="text-[#C8A04D] text-xs font-bold">{org.name[0].toUpperCase()}</span>
+                        <div className="size-8 rounded-lg bg-brand flex items-center justify-center shrink-0">
+                          <span className="text-celadon text-xs font-bold">{org.name[0].toUpperCase()}</span>
                         </div>
                         <div>
                           <p className="text-sm font-medium text-white">{org.name}</p>
@@ -196,9 +197,9 @@ export default function LandingPage() {
         {/* Action cards */}
         <div className="grid sm:grid-cols-2 gap-3 w-full max-w-md">
           <Link href="/create-organization"
-            className="group flex items-center gap-3 bg-white/5 border border-white/10 rounded-2xl p-4 hover:border-[#C8A04D]/50 hover:bg-white/8 transition-all">
-            <div className="size-9 rounded-xl bg-[#C8A04D]/15 flex items-center justify-center shrink-0">
-              <Plus className="size-4.5 text-[#C8A04D]" />
+            className="group flex items-center gap-3 bg-white/5 border border-white/10 rounded-2xl p-4 hover:border-celadon/50 hover:bg-white/8 transition-all">
+            <div className="size-9 rounded-xl bg-celadon/15 flex items-center justify-center shrink-0">
+              <Plus className="size-4.5 text-celadon" />
             </div>
             <div>
               <p className="text-sm font-medium text-white">Create workspace</p>
@@ -219,9 +220,6 @@ export default function LandingPage() {
         </div>
 
         {/* Trusted by */}
-        <p className="mt-12 text-xs text-white/20 text-center">
-          Trusted by procurement teams at MNCs and Fortune 500 companies
-        </p>
       </div>
 
       {/* Footer */}

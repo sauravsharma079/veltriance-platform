@@ -70,14 +70,14 @@ export default function NewSupplierPage() {
         <button
           type="submit"
           disabled={loading}
-          className="bg-[#1A2A52] text-white text-sm font-medium px-4 py-2.5 rounded-lg hover:bg-[#243766] transition-colors disabled:opacity-50"
+          className="bg-brand text-white text-sm font-medium px-4 py-2.5 rounded-lg hover:bg-brand-hover transition-colors disabled:opacity-50"
         >
           {loading ? "Submitting…" : "Submit for approval"}
         </button>
       </form>
       <style jsx global>{`
-        .input { width: 100%; border: 1px solid #d1d5db; border-radius: 0.5rem; padding: 0.625rem 0.875rem; font-size: 0.875rem; outline: none; }
-        .input:focus { border-color: #1a2a52; box-shadow: 0 0 0 1px #1a2a52; }
+        .input { width: 100%; border: 1px solid var(--color-gray-300); border-radius: 0.5rem; padding: 0.625rem 0.875rem; font-size: 0.875rem; outline: none; }
+        .input:focus { border-color: var(--color-brand); box-shadow: 0 0 0 1px var(--color-brand); }
       `}</style>
     </div>
   );

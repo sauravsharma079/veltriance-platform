@@ -56,8 +56,8 @@ export default function ApprovePage() {
 
       <div className="mt-4 bg-white border border-gray-300 rounded-xl overflow-x-auto">
         <table className="w-full text-sm">
-          <thead><tr className="text-left text-[11px] text-gray-400 border-b border-gray-100"><th className="px-4 py-2">Item</th><th className="px-4 py-2 text-right">Qty</th><th className="px-4 py-2 text-right">Unit price</th><th className="px-4 py-2 text-right">Total</th></tr></thead>
-          <tbody className="divide-y divide-gray-50">{r.lines.map((l, i) => <tr key={i}><td className="px-4 py-2 text-gray-800">{l.description}{l.supplier && <p className="text-[11px] text-gray-400">{l.supplier}</p>}</td><td className="px-4 py-2 text-right text-gray-600">{l.quantity}</td><td className="px-4 py-2 text-right text-gray-600">{l.unitPrice.toLocaleString()}</td><td className="px-4 py-2 text-right text-gray-800">{l.total.toLocaleString()}</td></tr>)}</tbody>
+          <thead><tr className="text-left text-xs text-gray-400 border-b border-gray-100"><th className="px-4 py-2">Item</th><th className="px-4 py-2 text-right">Qty</th><th className="px-4 py-2 text-right">Unit price</th><th className="px-4 py-2 text-right">Total</th></tr></thead>
+          <tbody className="divide-y divide-gray-50">{r.lines.map((l, i) => <tr key={i}><td className="px-4 py-2 text-gray-800">{l.description}{l.supplier && <p className="text-xs text-gray-400">{l.supplier}</p>}</td><td className="px-4 py-2 text-right text-gray-600">{l.quantity}</td><td className="px-4 py-2 text-right text-gray-600">{l.unitPrice.toLocaleString()}</td><td className="px-4 py-2 text-right text-gray-800">{l.total.toLocaleString()}</td></tr>)}</tbody>
         </table>
       </div>
 
@@ -77,5 +77,5 @@ export default function ApprovePage() {
 }
 
 function Shell({ children }: { children: React.ReactNode }) {
-  return <div className="min-h-screen bg-[#F7F8FA]"><div className="max-w-2xl mx-auto px-5 py-10">{children}<p className="mt-10 text-[11px] text-gray-300">Secured by Veltriance</p></div></div>;
+  return <div className="min-h-screen bg-canvas"><div className="max-w-2xl mx-auto px-5 py-10">{children}<p className="mt-10 text-xs text-gray-400">Secured by Veltriance</p></div></div>;
 }

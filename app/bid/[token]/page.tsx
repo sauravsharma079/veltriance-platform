@@ -83,7 +83,7 @@ export default function BidPage() {
       <h2 className="mt-6 text-sm font-semibold text-gray-900">Your prices</h2>
       <div className="mt-2 bg-white border border-gray-300 rounded-xl overflow-x-auto">
         <table className="w-full text-sm">
-          <thead><tr className="text-left text-[11px] text-gray-400 border-b border-gray-100"><th className="px-3 py-2">Item</th><th className="px-3 py-2 text-right">Qty</th><th className="px-3 py-2 text-right w-40">Unit price ({e.currency})</th><th className="px-3 py-2 text-right">Line total</th></tr></thead>
+          <thead><tr className="text-left text-xs text-gray-400 border-b border-gray-100"><th className="px-3 py-2">Item</th><th className="px-3 py-2 text-right">Qty</th><th className="px-3 py-2 text-right w-40">Unit price ({e.currency})</th><th className="px-3 py-2 text-right">Line total</th></tr></thead>
           <tbody className="divide-y divide-gray-50">
             {e.items.map(i => (
               <tr key={i.id}>
@@ -114,7 +114,7 @@ export default function BidPage() {
 
       {d.canBid && (
         <div className="mt-5 flex gap-2">
-          <button disabled={busy || !complete} onClick={submit} className={`${btn} bg-[#1A2A52] text-white`}>{d.bid ? "Submit revised bid" : "Submit bid"}</button>
+          <button disabled={busy || !complete} onClick={submit} className={`${btn} bg-brand text-white`}>{d.bid ? "Submit revised bid" : "Submit bid"}</button>
           {!d.bid && <button disabled={busy} onClick={() => { const r = prompt("Optional: tell them why you're declining"); if (r !== null) post({ action: "decline", reason: r || undefined }, "You've declined. Thank you for letting them know."); }} className={`${btn} border border-gray-300 text-gray-600`}>Decline to bid</button>}
           {!complete && <span className="text-xs text-gray-400 self-center">Price every item to submit.</span>}
         </div>
@@ -124,5 +124,5 @@ export default function BidPage() {
 }
 
 function Shell({ children }: { children: React.ReactNode }) {
-  return <div className="min-h-screen bg-[#F7F8FA]"><div className="max-w-3xl mx-auto px-5 py-10">{children}<p className="mt-10 text-[11px] text-gray-300">Secured by Veltriance</p></div></div>;
+  return <div className="min-h-screen bg-canvas"><div className="max-w-3xl mx-auto px-5 py-10">{children}<p className="mt-10 text-xs text-gray-400">Secured by Veltriance</p></div></div>;
 }

@@ -41,7 +41,7 @@ export default function SupplierPo() {
   if (!d) return <div className="p-8 text-sm text-gray-400">Loading…</div>;
   const canBill = d.lines.some(l => l.invoiceable > 0);
   return (
-    <div className="min-h-screen bg-[#F7F8FA]"><div className="max-w-3xl mx-auto px-5 py-8">
+    <div className="min-h-screen bg-canvas"><div className="max-w-3xl mx-auto px-5 py-8">
       <Link href="/supplier" className="text-xs text-gray-500 underline">← All orders</Link>
       <h1 className="text-xl font-semibold text-gray-900 mt-2">{d.po.poNumber}</h1>
       <p className="text-sm text-gray-500">{d.buyer} · {d.po.currency} {Number(d.po.totalAmount).toLocaleString()}{d.po.paymentTerms ? ` · ${d.po.paymentTerms}` : ""}</p>

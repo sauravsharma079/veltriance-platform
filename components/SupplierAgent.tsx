@@ -878,7 +878,7 @@ export function SupplierAgent({ onRefresh }: { onRefresh?: () => void }) {
         className={`fixed bottom-6 right-6 z-50 size-14 rounded-full shadow-2xl flex items-center justify-center transition-all duration-200 ${
           open
             ? "bg-gray-800"
-            : "bg-gradient-to-br from-[#1A2A52] to-[#2D5A9B] hover:scale-110 hover:shadow-xl"
+            : "bg-gradient-to-br from-brand to-brand-light hover:scale-110 hover:shadow-xl"
         }`}
         title="Supplier Assistant"
       >
@@ -899,14 +899,14 @@ export function SupplierAgent({ onRefresh }: { onRefresh?: () => void }) {
           style={{ width: 400, maxHeight: "min(650px, calc(100vh - 130px))" }}
         >
           {/* Header */}
-          <div className="bg-gradient-to-r from-[#1A2A52] to-[#2D5A9B] px-4 py-3 shrink-0">
+          <div className="bg-gradient-to-r from-brand to-brand-light px-4 py-3 shrink-0">
             <div className="flex items-center gap-3 mb-2">
               <div className="size-9 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
                 <Building2 className="size-4 text-white" />
               </div>
               <div className="flex-1">
                 <p className="text-sm font-bold text-white leading-tight">Supplier Onboarding</p>
-                <p className="text-[10px] text-white/60">AI-powered · End-to-end orchestration</p>
+                <p className="text-[11px] text-white/60">AI-powered · End-to-end orchestration</p>
               </div>
               <button onClick={() => setOpen(false)} className="text-white/50 hover:text-white transition-colors">
                 <X className="size-4" />
@@ -914,13 +914,13 @@ export function SupplierAgent({ onRefresh }: { onRefresh?: () => void }) {
             </div>
             {progress > 0 && (
               <div>
-                <div className="flex justify-between text-[10px] text-white/60 mb-1">
+                <div className="flex justify-between text-[11px] text-white/60 mb-1">
                   <span>Onboarding progress</span>
                   <span className="font-semibold">{progress}%</span>
                 </div>
                 <div className="h-1.5 bg-white/20 rounded-full overflow-hidden">
                   <div
-                    className="h-1.5 bg-[#C8A04D] rounded-full transition-all duration-700"
+                    className="h-1.5 bg-celadon rounded-full transition-all duration-700"
                     style={{ width: `${progress}%` }}
                   />
                 </div>
@@ -934,12 +934,12 @@ export function SupplierAgent({ onRefresh }: { onRefresh?: () => void }) {
               <div key={i}>
                 {msg.role === "loading" ? (
                   <div className="flex items-center gap-2 text-xs text-gray-400 py-1 pl-1">
-                    <Loader2 className="size-3.5 animate-spin shrink-0 text-[#1A2A52]" />
+                    <Loader2 className="size-3.5 animate-spin shrink-0 text-brand" />
                     <span>{msg.text}</span>
                   </div>
                 ) : msg.role === "user" ? (
                   <div className="flex justify-end">
-                    <div className="max-w-[80%] bg-[#1A2A52] text-white text-xs px-4 py-2.5 rounded-2xl rounded-br-sm leading-relaxed shadow-sm">
+                    <div className="max-w-[80%] bg-brand text-white text-xs px-4 py-2.5 rounded-2xl rounded-br-sm leading-relaxed shadow-sm">
                       {msg.text}
                     </div>
                   </div>
@@ -948,7 +948,7 @@ export function SupplierAgent({ onRefresh }: { onRefresh?: () => void }) {
                     <div className={`size-7 rounded-full flex items-center justify-center shrink-0 mb-0.5 shadow-sm ${
                       msg.role === "success" ? "bg-emerald-500"
                       : msg.role === "error"   ? "bg-red-500"
-                      : "bg-[#1A2A52]"
+                      : "bg-brand"
                     }`}>
                       {msg.role === "success" ? (
                         <CheckCircle2 className="size-4 text-white" />
@@ -973,9 +973,9 @@ export function SupplierAgent({ onRefresh }: { onRefresh?: () => void }) {
                               key={oi}
                               onClick={() => !busy && handleOption(opt)}
                               disabled={busy}
-                              className="flex items-center gap-2 text-left w-full text-xs font-medium bg-white border border-gray-200 hover:border-[#1A2A52] hover:bg-[#1A2A52]/5 text-gray-700 hover:text-[#1A2A52] px-3 py-2 rounded-xl transition-all duration-150 disabled:opacity-50 shadow-sm"
+                              className="flex items-center gap-2 text-left w-full text-xs font-medium bg-white border border-gray-200 hover:border-brand hover:bg-brand/5 text-gray-700 hover:text-brand px-3 py-2 rounded-xl transition-all duration-150 disabled:opacity-50 shadow-sm"
                             >
-                              <ChevronRight className="size-3 text-[#C8A04D] shrink-0" />
+                              <ChevronRight className="size-3 text-moss shrink-0" />
                               <span>{opt}</span>
                             </button>
                           ))}
@@ -992,7 +992,7 @@ export function SupplierAgent({ onRefresh }: { onRefresh?: () => void }) {
           {/* Input */}
           <div className="px-4 py-3 border-t border-gray-100 shrink-0 bg-white">
             {step === "DOCS_ATTACH" ? (
-              <label className="flex items-center gap-2 bg-gray-50 border border-dashed border-gray-300 rounded-xl px-3 py-2.5 cursor-pointer hover:border-[#1A2A52] transition-colors">
+              <label className="flex items-center gap-2 bg-gray-50 border border-dashed border-gray-300 rounded-xl px-3 py-2.5 cursor-pointer hover:border-brand transition-colors">
                 <Upload className="size-3.5 text-gray-400 shrink-0" />
                 <span className="text-xs text-gray-500 truncate flex-1">{busy ? "Uploading…" : "Click to attach a PDF, JPG, or PNG (max 10MB)"}</span>
                 <input
@@ -1004,7 +1004,7 @@ export function SupplierAgent({ onRefresh }: { onRefresh?: () => void }) {
                 />
               </label>
             ) : (
-              <div className="flex items-center gap-2 bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 focus-within:border-[#1A2A52] focus-within:ring-1 focus-within:ring-[#1A2A52]/15 transition-all">
+              <div className="flex items-center gap-2 bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 focus-within:border-brand focus-within:ring-1 focus-within:ring-brand/15 transition-all">
                 <input
                   ref={inputRef}
                   value={input}
@@ -1028,7 +1028,7 @@ export function SupplierAgent({ onRefresh }: { onRefresh?: () => void }) {
                 <button
                   onClick={() => handleSend()}
                   disabled={!input.trim() || busy}
-                  className="size-7 bg-[#1A2A52] rounded-lg flex items-center justify-center disabled:opacity-30 hover:bg-[#243766] transition-colors shrink-0"
+                  className="size-7 bg-brand rounded-lg flex items-center justify-center disabled:opacity-30 hover:bg-brand-hover transition-colors shrink-0"
                 >
                   {busy
                     ? <Loader2 className="size-3 text-white animate-spin" />
@@ -1037,7 +1037,7 @@ export function SupplierAgent({ onRefresh }: { onRefresh?: () => void }) {
                 </button>
               </div>
             )}
-            <p className="text-[10px] text-gray-400 mt-1 text-center">{step === "DOCS_ATTACH" ? "Or type skip to come back to this later" : "Enter to send · Buttons for quick replies"}</p>
+            <p className="text-[11px] text-gray-400 mt-1 text-center">{step === "DOCS_ATTACH" ? "Or type skip to come back to this later" : "Enter to send · Buttons for quick replies"}</p>
           </div>
         </div>
       )}

@@ -38,7 +38,7 @@ export default function NewSourcingPage() {
         <label className="block"><span className="text-xs text-gray-500">Deliver to</span><input value={f.deliveryLocation} onChange={e => set("deliveryLocation", e.target.value)} className={input} /></label>
       </div>
       <label className="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" checked={ai} onChange={e => setAi(e.target.checked)} />Have the assistant draft the items and shortlist suppliers from my description</label>
-      <button disabled={saving} className="text-sm px-4 py-2 rounded-lg bg-[#1A2A52] text-white hover:bg-[#14203f] disabled:opacity-50">{saving ? "Creating…" : "Create request"}</button>
+      <button disabled={saving} className="text-sm px-4 py-2 rounded-lg bg-brand text-white hover:bg-brand-deep disabled:opacity-50">{saving ? "Creating…" : "Create request"}</button>
     </form>
   );
 }

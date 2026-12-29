@@ -132,7 +132,7 @@ export default function RequisitionDetailPage() {
 
       {/* ... status banners ... */}
       {req.status === "DRAFT" && (
-        <div className="mb-6 bg-white border border-[#C8A04D]/30 rounded-xl p-4 flex items-center justify-between">
+        <div className="mb-6 bg-white border border-moss/30 rounded-xl p-4 flex items-center justify-between">
           <div>
             <p className="text-sm font-medium text-gray-800">
               {req.intakeSource === "PUNCHOUT" ? "Review this punchout cart before submitting it for approval." : "This request is still a draft."}
@@ -141,7 +141,7 @@ export default function RequisitionDetailPage() {
             {submitError && <p className="text-xs text-red-600 mt-1">{submitError}</p>}
           </div>
           <button onClick={submitForApproval} disabled={submitting}
-            className="flex items-center gap-1.5 bg-[#1A2A52] text-white text-sm font-medium px-4 py-2 rounded-lg hover:bg-[#243766] transition-colors disabled:opacity-50 shrink-0">
+            className="flex items-center gap-1.5 bg-brand text-white text-sm font-medium px-4 py-2 rounded-lg hover:bg-brand-hover transition-colors disabled:opacity-50 shrink-0">
             <Send className="size-4" /> {submitting ? "Submitting…" : "Submit for Approval"}
           </button>
         </div>
@@ -219,7 +219,7 @@ export default function RequisitionDetailPage() {
                     </td>
                     <td className="px-4 py-2.5 text-xs">
                       {glString ? (
-                        <span className="font-mono text-[#1A2A52] bg-[#1A2A52]/5 px-1.5 py-0.5 rounded">{glString}</span>
+                        <span className="font-mono text-brand bg-brand/5 px-1.5 py-0.5 rounded">{glString}</span>
                       ) : "—"}
                     </td>
                     <td className="px-4 py-2.5 text-gray-500 text-right">
@@ -261,14 +261,14 @@ export default function RequisitionDetailPage() {
       </div>
 
       {pendingStep && canAct && (
-        <div className="bg-white border border-[#C8A04D]/30 rounded-xl p-5">
+        <div className="bg-white border border-moss/30 rounded-xl p-5">
           <p className="text-sm font-medium text-gray-800 mb-3">Your decision on this {pendingStep.stepType.toLowerCase()} step</p>
           <textarea
             value={comment}
             onChange={(e) => setComment(e.target.value)}
             placeholder="Optional comment…"
             rows={2}
-            className="w-full border border-gray-300 rounded-lg px-3.5 py-2.5 text-sm outline-none focus:border-[#1A2A52] focus:ring-1 focus:ring-[#1A2A52] resize-none mb-3"
+            className="w-full border border-gray-300 rounded-lg px-3.5 py-2.5 text-sm outline-none focus:border-brand focus:ring-1 focus:ring-brand resize-none mb-3"
           />
           <div className="flex gap-2">
             <button

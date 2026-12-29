@@ -88,7 +88,7 @@ export default function HistoryPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F7F8FA]">
+    <div className="min-h-screen bg-canvas">
       <div className="bg-white border-b border-gray-100 px-8 py-5 flex items-center justify-between">
         <div>
           <h1 className="text-lg font-bold text-gray-900">Activity History</h1>
@@ -106,14 +106,14 @@ export default function HistoryPage() {
         {/* Stats */}
         <div className="grid grid-cols-4 gap-4 mb-6">
           {[
-            { label:"Total Events", value:stats.total, color:"bg-[#1A2A52]", icon:Activity },
-            { label:"Today", value:stats.today, color:"bg-purple-600", icon:Activity },
-            { label:"Records Created", value:stats.created, color:"bg-emerald-600", icon:FileText },
+            { label:"Total Events", value:stats.total, color:"bg-brand", icon:Activity },
+            { label:"Today", value:stats.today, color:"bg-brand-light", icon:Activity },
+            { label:"Records Created", value:stats.created, color:"bg-moss", icon:FileText },
             { label:"Approvals", value:stats.approved, color:"bg-amber-500", icon:CheckSquare },
           ].map(s => (
             <div key={s.label} className="bg-white border border-gray-100 rounded-2xl p-5 shadow-sm flex items-center gap-3">
               <div className={`size-10 ${s.color} rounded-xl flex items-center justify-center`}><s.icon className="size-5 text-white"/></div>
-              <div><p className="text-2xl font-bold text-gray-900">{s.value}</p><p className="text-[10px] text-gray-400">{s.label}</p></div>
+              <div><p className="text-2xl font-bold text-gray-900">{s.value}</p><p className="text-[11px] text-gray-400">{s.label}</p></div>
             </div>
           ))}
         </div>
@@ -123,19 +123,19 @@ export default function HistoryPage() {
           <div className="relative flex-1 max-w-sm">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-3.5 text-gray-400"/>
             <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search by user, entity, action..."
-              className="w-full pl-9 pr-3 py-2 text-sm border border-gray-200 rounded-xl outline-none focus:border-[#1A2A52]"/>
+              className="w-full pl-9 pr-3 py-2 text-sm border border-gray-200 rounded-xl outline-none focus:border-brand"/>
           </div>
-          <select value={entity} onChange={e=>setEntity(e.target.value)} className="text-xs border border-gray-200 rounded-xl px-3 py-2 outline-none focus:border-[#1A2A52]">
+          <select value={entity} onChange={e=>setEntity(e.target.value)} className="text-xs border border-gray-200 rounded-xl px-3 py-2 outline-none focus:border-brand">
             {ENTITIES.map(e=><option key={e}>{e}</option>)}
           </select>
-          <select value={action} onChange={e=>setAction(e.target.value)} className="text-xs border border-gray-200 rounded-xl px-3 py-2 outline-none focus:border-[#1A2A52]">
+          <select value={action} onChange={e=>setAction(e.target.value)} className="text-xs border border-gray-200 rounded-xl px-3 py-2 outline-none focus:border-brand">
             {ACTIONS.map(a=><option key={a}>{a}</option>)}
           </select>
         </div>
 
         {/* Log Table */}
         <div className="bg-white border border-gray-100 rounded-2xl shadow-sm overflow-hidden">
-          <div className="grid grid-cols-12 gap-3 px-5 py-3 bg-gray-50 border-b text-[10px] font-semibold text-gray-400 uppercase tracking-wide">
+          <div className="grid grid-cols-12 gap-3 px-5 py-3 bg-gray-50 border-b text-[11px] font-semibold text-gray-400 uppercase tracking-wide">
             <div className="col-span-2">When</div>
             <div className="col-span-2">User</div>
             <div className="col-span-2">Action</div>
@@ -145,12 +145,12 @@ export default function HistoryPage() {
           </div>
 
           {loading ? (
-            <div className="flex items-center justify-center py-16"><div className="size-8 border-2 border-[#1A2A52]/20 border-t-[#1A2A52] rounded-full animate-spin"/></div>
+            <div className="flex items-center justify-center py-16"><div className="size-8 border-2 border-brand/20 border-t-brand rounded-full animate-spin"/></div>
           ) : filtered.length === 0 ? (
             <div className="text-center py-16">
               <Activity className="size-10 text-gray-200 mx-auto mb-3"/>
               <p className="text-sm text-gray-400">No activity logs yet</p>
-              <p className="text-xs text-gray-300 mt-1">Logs appear as users interact with the platform</p>
+              <p className="text-xs text-gray-400 mt-1">Logs appear as users interact with the platform</p>
             </div>
           ) : (
             filtered.map(log => {
@@ -165,37 +165,37 @@ export default function HistoryPage() {
                     onClick={() => setExpanded(expanded===log.id ? null : log.id)}
                     className="grid grid-cols-12 gap-3 px-5 py-3 border-b border-gray-50 last:border-0 items-center hover:bg-gray-50/60 cursor-pointer transition-colors">
                     <div className="col-span-2">
-                      <p className="text-[10px] text-gray-600">{timeAgo(log.createdAt)}</p>
-                      <p className="text-[9px] text-gray-300">{new Date(log.createdAt).toLocaleTimeString("en-IN", {hour:"2-digit",minute:"2-digit"})}</p>
+                      <p className="text-[11px] text-gray-600">{timeAgo(log.createdAt)}</p>
+                      <p className="text-[11px] text-gray-400">{new Date(log.createdAt).toLocaleTimeString("en-IN", {hour:"2-digit",minute:"2-digit"})}</p>
                     </div>
                     <div className="col-span-2 flex items-center gap-1.5">
-                      <div className="size-6 bg-[#1A2A52]/10 rounded-full flex items-center justify-center shrink-0">
-                        <span className="text-[9px] font-bold text-[#1A2A52]">{(req.userName||"S").charAt(0)}</span>
+                      <div className="size-6 bg-brand/10 rounded-full flex items-center justify-center shrink-0">
+                        <span className="text-[11px] font-bold text-brand">{(req.userName||"S").charAt(0)}</span>
                       </div>
-                      <p className="text-[10px] font-medium text-gray-700 truncate">{req.userName||"System"}</p>
+                      <p className="text-[11px] font-medium text-gray-700 truncate">{req.userName||"System"}</p>
                     </div>
                     <div className="col-span-2">
-                      <span className={`text-[9px] font-bold px-2 py-0.5 rounded-full border ${acColor}`}>{act}</span>
+                      <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${acColor}`}>{act}</span>
                     </div>
                     <div className="col-span-3 flex items-center gap-1.5">
                       <Icon className="size-3.5 text-gray-400 shrink-0"/>
                       <div className="min-w-0">
-                        <p className="text-[10px] font-medium text-gray-700 truncate">{req.entityLabel||ent}</p>
-                        <p className="text-[9px] text-gray-400">{ent}</p>
+                        <p className="text-[11px] font-medium text-gray-700 truncate">{req.entityLabel||ent}</p>
+                        <p className="text-[11px] text-gray-400">{ent}</p>
                       </div>
                     </div>
                     <div className="col-span-2">
                       {req.details && Object.keys(req.details).length > 0 ? (
-                        <p className="text-[9px] text-gray-400 truncate">{Object.entries(req.details).slice(0,2).map(([k,v])=>`${k}: ${v}`).join(", ")}</p>
-                      ) : <span className="text-gray-200 text-[9px]">—</span>}
+                        <p className="text-[11px] text-gray-400 truncate">{Object.entries(req.details).slice(0,2).map(([k,v])=>`${k}: ${v}`).join(", ")}</p>
+                      ) : <span className="text-gray-200 text-[11px]">—</span>}
                     </div>
                     <div className="col-span-1">
-                      <p className="text-[9px] text-gray-300 truncate">{req.ipAddress||"—"}</p>
+                      <p className="text-[11px] text-gray-400 truncate">{req.ipAddress||"—"}</p>
                     </div>
                   </div>
                   {expanded===log.id && (
                     <div className="px-5 py-3 bg-gray-50 border-b border-gray-100">
-                      <pre className="text-[10px] text-gray-600 overflow-auto max-h-40 bg-white rounded-lg p-3 border border-gray-100">
+                      <pre className="text-[11px] text-gray-600 overflow-auto max-h-40 bg-white rounded-lg p-3 border border-gray-100">
                         {JSON.stringify(req, null, 2)}
                       </pre>
                     </div>

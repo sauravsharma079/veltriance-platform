@@ -36,7 +36,7 @@ export default function ContractsPage() {
         </div>
         <div className="flex gap-2">
           <Link href="/dashboard/contracts/clauses" className="flex items-center gap-1.5 text-xs px-3 py-2 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50"><BookOpen className="size-3.5" />Clause library</Link>
-          <Link href="/dashboard/contracts/new" className="flex items-center gap-1.5 text-xs px-3 py-2 rounded-lg bg-[#1A2A52] text-white hover:bg-[#14203f]"><Plus className="size-3.5" />New contract</Link>
+          <Link href="/dashboard/contracts/new" className="flex items-center gap-1.5 text-xs px-3 py-2 rounded-lg bg-brand text-white hover:bg-brand-deep"><Plus className="size-3.5" />New contract</Link>
         </div>
       </div>
 
@@ -60,7 +60,7 @@ export default function ContractsPage() {
           <p className="p-10 text-center text-sm text-gray-400">No contracts yet. Create your first one.</p>
         ) : (
           <table className="w-full text-sm">
-            <thead><tr className="text-left text-[11px] uppercase tracking-wide text-gray-400 border-b border-gray-100">
+            <thead><tr className="text-left text-xs uppercase tracking-wide text-gray-400 border-b border-gray-100">
               <th className="px-4 py-3">Contract</th><th className="px-4 py-3">Supplier</th><th className="px-4 py-3">Type</th><th className="px-4 py-3 text-right">Value</th><th className="px-4 py-3">Ends</th><th className="px-4 py-3">Status</th></tr></thead>
             <tbody className="divide-y divide-gray-50">
               {rows.map(r => (
@@ -69,8 +69,8 @@ export default function ContractsPage() {
                   <td className="px-4 py-3 text-gray-600">{r.supplier?.name ?? "—"}</td>
                   <td className="px-4 py-3 text-gray-600">{r.type.replace("_", " ")}</td>
                   <td className="px-4 py-3 text-right text-gray-700">{r.value ? `${r.currency} ${Number(r.value).toLocaleString()}` : "—"}</td>
-                  <td className="px-4 py-3 text-gray-600">{r.endDate ? new Date(r.endDate).toLocaleDateString() : "—"}{r.autoRenew && <span className="ml-1 text-[10px] text-gray-400">auto-renews</span>}</td>
-                  <td className="px-4 py-3"><span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${STATUS_STYLE[r.status]}`}>{r.status.replace("_", " ")}</span></td>
+                  <td className="px-4 py-3 text-gray-600">{r.endDate ? new Date(r.endDate).toLocaleDateString() : "—"}{r.autoRenew && <span className="ml-1 text-[11px] text-gray-400">auto-renews</span>}</td>
+                  <td className="px-4 py-3"><span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${STATUS_STYLE[r.status]}`}>{r.status.replace("_", " ")}</span></td>
                 </tr>
               ))}
             </tbody>

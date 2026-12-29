@@ -61,7 +61,7 @@ export default function SignPage() {
             <textarea value={counter} onChange={e => setCounter(e.target.value)} rows={26} className={`${input} font-mono text-xs leading-relaxed`} />
             <input value={note} onChange={e => setNote(e.target.value)} placeholder="Briefly explain your changes" className={`${input} mt-2`} />
             <div className="flex gap-2 mt-3">
-              <button disabled={busy || counter.trim() === d.body.trim()} onClick={async () => { if (await post({ action: "counter", body: counter, note: note || undefined }, "Your suggested changes were sent.")) setEdit(false); }} className={`${btn} bg-[#1A2A52] text-white`}>Send suggested changes</button>
+              <button disabled={busy || counter.trim() === d.body.trim()} onClick={async () => { if (await post({ action: "counter", body: counter, note: note || undefined }, "Your suggested changes were sent.")) setEdit(false); }} className={`${btn} bg-brand text-white`}>Send suggested changes</button>
               <button onClick={() => { setEdit(false); setCounter(d.body); }} className={`${btn} border border-gray-300 text-gray-600`}>Cancel</button>
             </div>
           </>
@@ -83,13 +83,13 @@ export default function SignPage() {
       )}
 
       {d.canSign && (
-        <div className="mt-8 bg-white border-2 border-[#1A2A52]/20 rounded-xl p-6 space-y-3">
+        <div className="mt-8 bg-white border-2 border-brand/20 rounded-xl p-6 space-y-3">
           <h2 className="text-base font-semibold text-gray-900">Sign this agreement</h2>
           <p className="text-xs text-gray-500">By typing your full name and signing, you agree that this is your electronic signature and that you accept the agreement above. We record the time, your network address and a fingerprint of this exact text.</p>
           <input value={typedName} onChange={e => setTypedName(e.target.value)} placeholder="Type your full name" className={input} />
           <label className="flex items-start gap-2 text-sm text-gray-700"><input type="checkbox" checked={agree} onChange={e => setAgree(e.target.checked)} className="mt-1" />I have read the agreement and agree to be bound by it.</label>
           <div className="flex gap-2">
-            <button disabled={busy || typedName.trim().length < 2 || !agree} onClick={() => post({ action: "sign", typedName, agree: true }, "Thank you — your signature has been recorded.")} className={`${btn} bg-[#1A2A52] text-white`}>Sign</button>
+            <button disabled={busy || typedName.trim().length < 2 || !agree} onClick={() => post({ action: "sign", typedName, agree: true }, "Thank you — your signature has been recorded.")} className={`${btn} bg-brand text-white`}>Sign</button>
             <button disabled={busy} onClick={() => { const reason = prompt("Why are you declining? This goes back to the other party."); if (reason && reason.trim().length >= 3) post({ action: "decline", reason }, "You declined. The agreement has gone back to negotiation."); }} className={`${btn} border border-gray-300 text-gray-600`}>Decline</button>
           </div>
         </div>
@@ -99,5 +99,5 @@ export default function SignPage() {
 }
 
 function Shell({ children }: { children: React.ReactNode }) {
-  return <div className="min-h-screen bg-[#F7F8FA]"><div className="max-w-3xl mx-auto px-5 py-10">{children}<p className="mt-10 text-[11px] text-gray-300">Secured by Veltriance</p></div></div>;
+  return <div className="min-h-screen bg-canvas"><div className="max-w-3xl mx-auto px-5 py-10">{children}<p className="mt-10 text-xs text-gray-400">Secured by Veltriance</p></div></div>;
 }

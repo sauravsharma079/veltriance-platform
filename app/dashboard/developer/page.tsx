@@ -148,7 +148,7 @@ function CredBox({ label, value }: { label: string; value: string }) {
   const [show, setShow] = useState(false);
   return (
     <div className="bg-gray-950 border border-gray-800 rounded-xl px-4 py-3">
-      <p className="text-[10px] text-gray-500 uppercase tracking-wide mb-1">{label}</p>
+      <p className="text-[11px] text-gray-500 uppercase tracking-wide mb-1">{label}</p>
       <div className="flex items-center gap-2">
         <code className="flex-1 text-xs text-green-400 font-mono break-all">
           {show ? value : value.slice(0, 14) + "•".repeat(20)}
@@ -174,13 +174,13 @@ function QuickStart() {
       {steps.map(s => (
         <div key={s.num} className="bg-white border border-gray-100 rounded-2xl p-5 shadow-sm">
           <div className="flex items-start gap-4">
-            <div className="size-9 rounded-xl bg-[#1A2A52] flex items-center justify-center text-[#C8A04D] text-sm font-bold shrink-0">{s.num}</div>
+            <div className="size-9 rounded-xl bg-brand flex items-center justify-center text-celadon text-sm font-bold shrink-0">{s.num}</div>
             <div className="flex-1 min-w-0">
               <p className="text-sm font-semibold text-gray-900 mb-1">{s.title}</p>
               <p className="text-xs text-gray-500 mb-3">{s.desc}</p>
               {s.code && (
                 <div className="relative">
-                  <pre className="bg-gray-900 text-green-400 text-[11px] font-mono rounded-xl px-4 py-3 overflow-x-auto whitespace-pre-wrap">{s.code}</pre>
+                  <pre className="bg-gray-900 text-green-400 text-xs font-mono rounded-xl px-4 py-3 overflow-x-auto whitespace-pre-wrap">{s.code}</pre>
                   <div className="absolute top-2.5 right-2.5"><CopyBtn text={s.code} /></div>
                 </div>
               )}
@@ -196,10 +196,10 @@ function ApiReference() {
   const [expanded, setExpanded] = useState<number | null>(0);
   return (
     <div className="space-y-2">
-      <div className="bg-[#1A2A52] rounded-2xl px-5 py-4 mb-4">
+      <div className="bg-brand rounded-2xl px-5 py-4 mb-4">
         <p className="text-xs font-semibold text-white/70 uppercase tracking-wide mb-1">Base URL</p>
         <div className="flex items-center gap-2 bg-white/10 rounded-xl px-4 py-2.5">
-          <code className="text-sm font-mono text-[#C8A04D] flex-1">http://localhost:3000</code>
+          <code className="text-sm font-mono text-celadon flex-1">http://localhost:3000</code>
           <CopyBtn text="http://localhost:3000" />
         </div>
       </div>
@@ -207,10 +207,10 @@ function ApiReference() {
         <div key={i} className="bg-white border border-gray-100 rounded-2xl overflow-hidden shadow-sm">
           <button onClick={() => setExpanded(expanded === i ? null : i)}
             className="w-full flex items-center gap-3 px-5 py-4 text-left hover:bg-gray-50 transition-colors">
-            <span className={`text-[11px] font-bold px-2.5 py-1 rounded-lg font-mono shrink-0 ${METHOD_COLOR[ep.method]}`}>{ep.method}</span>
+            <span className={`text-xs font-bold px-2.5 py-1 rounded-lg font-mono shrink-0 ${METHOD_COLOR[ep.method]}`}>{ep.method}</span>
             <code className="text-sm font-mono text-gray-800 flex-1">{ep.path}</code>
             {ep.auth && (
-              <span className="flex items-center gap-1 text-[10px] text-gray-400 shrink-0">
+              <span className="flex items-center gap-1 text-[11px] text-gray-400 shrink-0">
                 <Lock className="size-3" /> {(ep as {scope?: string}).scope}
               </span>
             )}
@@ -223,7 +223,7 @@ function ApiReference() {
                 <div>
                   <p className="text-xs font-semibold text-gray-500 mb-1.5">Query parameters</p>
                   <div className="flex flex-wrap gap-2">
-                    {(ep as {params?: string[]}).params!.map(p => <code key={p} className="text-[11px] bg-gray-200 text-gray-700 px-2 py-0.5 rounded font-mono">{p}</code>)}
+                    {(ep as {params?: string[]}).params!.map(p => <code key={p} className="text-xs bg-gray-200 text-gray-700 px-2 py-0.5 rounded font-mono">{p}</code>)}
                   </div>
                 </div>
               )}
@@ -315,7 +315,7 @@ function ApiClients() {
           <h3 className="text-sm font-semibold text-gray-900">OAuth 2.0 API Clients</h3>
           <p className="text-xs text-gray-500 mt-0.5">Create credentials for external systems to authenticate with the Veltriance API.</p>
         </div>
-        <button onClick={() => setCreating(v => !v)} className="flex items-center gap-1.5 bg-[#1A2A52] text-white text-sm font-medium px-3.5 py-2 rounded-xl hover:bg-[#243766]">
+        <button onClick={() => setCreating(v => !v)} className="flex items-center gap-1.5 bg-brand text-white text-sm font-medium px-3.5 py-2 rounded-xl hover:bg-brand-hover">
           <Plus className="size-3.5" /> New client
         </button>
       </div>
@@ -341,19 +341,19 @@ function ApiClients() {
       )}
 
       {creating && (
-        <div className="bg-white border border-[#C8A04D]/30 rounded-2xl p-6 shadow-sm space-y-4">
+        <div className="bg-white border border-moss/30 rounded-2xl p-6 shadow-sm space-y-4">
           <p className="text-sm font-semibold text-gray-900">New API client</p>
           <div className="grid sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-medium text-gray-700 mb-1">Client name *</label>
               <input value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-[#1A2A52]"
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-brand"
                 placeholder="e.g. SAP Ariba Integration" />
             </div>
             <div>
               <label className="block text-xs font-medium text-gray-700 mb-1">Description</label>
               <input value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-[#1A2A52]" placeholder="Optional" />
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-brand" placeholder="Optional" />
             </div>
           </div>
           <div>
@@ -361,16 +361,16 @@ function ApiClients() {
             <div className="space-y-3">
               {SCOPE_GROUPS.map(g => (
                 <div key={g.label}>
-                  <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide mb-1.5">{g.label}</p>
+                  <p className="text-[11px] font-semibold text-gray-400 uppercase tracking-wide mb-1.5">{g.label}</p>
                   <div className="grid sm:grid-cols-2 gap-1.5">
                     {g.scopes.map(s => {
                       const sel = form.scopes.includes(s);
                       return (
-                        <label key={s} className={`flex items-start gap-2.5 px-3 py-2 rounded-xl border cursor-pointer ${sel ? "bg-[#1A2A52]/8 border-[#1A2A52]/30" : "bg-gray-50 border-gray-200"}`}>
-                          <input type="checkbox" checked={sel} onChange={() => toggleScope(s)} className="mt-0.5 size-3.5 accent-[#1A2A52] shrink-0" />
+                        <label key={s} className={`flex items-start gap-2.5 px-3 py-2 rounded-xl border cursor-pointer ${sel ? "bg-brand/8 border-brand/30" : "bg-gray-50 border-gray-200"}`}>
+                          <input type="checkbox" checked={sel} onChange={() => toggleScope(s)} className="mt-0.5 size-3.5 accent-brand shrink-0" />
                           <div>
-                            <p className={`text-xs font-mono font-medium ${sel ? "text-[#1A2A52]" : "text-gray-700"}`}>{s}</p>
-                            <p className="text-[10px] text-gray-400 mt-0.5">{SCOPE_DESC[s]}</p>
+                            <p className={`text-xs font-mono font-medium ${sel ? "text-brand" : "text-gray-700"}`}>{s}</p>
+                            <p className="text-[11px] text-gray-400 mt-0.5">{SCOPE_DESC[s]}</p>
                           </div>
                         </label>
                       );
@@ -382,7 +382,7 @@ function ApiClients() {
           </div>
           <div className="flex gap-2 pt-1">
             <button onClick={create} disabled={saving || !form.name || !form.scopes.length}
-              className="bg-[#1A2A52] text-white text-sm font-medium px-5 py-2 rounded-xl disabled:opacity-50">
+              className="bg-brand text-white text-sm font-medium px-5 py-2 rounded-xl disabled:opacity-50">
               {saving ? "Creating…" : "Create client"}
             </button>
             <button onClick={() => setCreating(false)} className="text-sm text-gray-500 px-4 py-2">Cancel</button>
@@ -405,14 +405,14 @@ function ApiClients() {
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
                     <p className="text-sm font-semibold text-gray-900">{c.name}</p>
-                    <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full ${c.active ? "bg-green-50 text-green-700" : "bg-gray-100 text-gray-500"}`}>{c.active ? "Active" : "Inactive"}</span>
-                    <span className="text-[10px] text-gray-400">{c.scopes.length} scopes · {c._count.tokens} tokens issued</span>
+                    <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${c.active ? "bg-green-50 text-green-700" : "bg-gray-100 text-gray-500"}`}>{c.active ? "Active" : "Inactive"}</span>
+                    <span className="text-[11px] text-gray-400">{c.scopes.length} scopes · {c._count.tokens} tokens issued</span>
                   </div>
-                  <code className="text-[10px] text-gray-400 font-mono mt-0.5 block">{c.clientId}</code>
+                  <code className="text-[11px] text-gray-400 font-mono mt-0.5 block">{c.clientId}</code>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <button onClick={() => setExpandedId(expandedId === c.id ? null : c.id)}
-                    className="text-xs text-[#1A2A52] border border-[#1A2A52]/20 px-2.5 py-1.5 rounded-lg hover:bg-[#1A2A52]/5">
+                    className="text-xs text-brand border border-brand/20 px-2.5 py-1.5 rounded-lg hover:bg-brand/5">
                     {expandedId === c.id ? "Collapse" : "Details"}
                   </button>
                   <button onClick={() => toggleActive(c)}>{c.active ? <ToggleRight className="size-5 text-green-500" /> : <ToggleLeft className="size-5 text-gray-400" />}</button>
@@ -424,19 +424,19 @@ function ApiClients() {
                 <div className="border-t border-gray-100 px-5 py-4 bg-gray-50/40 space-y-3">
                   <div className="flex flex-wrap gap-1.5">
                     {c.scopes.map(s => (
-                      <span key={s} className="flex items-center gap-1 text-[10px] font-mono bg-[#1A2A52]/8 text-[#1A2A52] px-2 py-1 rounded-full">
+                      <span key={s} className="flex items-center gap-1 text-[11px] font-mono bg-brand/8 text-brand px-2 py-1 rounded-full">
                         <Shield className="size-2.5" /> {s}
                       </span>
                     ))}
                   </div>
                   <div className="bg-gray-900 rounded-xl p-4 space-y-2">
-                    <p className="text-[10px] text-gray-500">Get token</p>
+                    <p className="text-[11px] text-gray-500">Get token</p>
                     <div className="flex items-start gap-2">
-                      <pre className="text-[10px] text-green-400 font-mono flex-1 whitespace-pre-wrap">{`curl -X POST /api/oauth2/token \\\n  -d "grant_type=client_credentials" \\\n  -d "client_id=${c.clientId}" \\\n  -d "client_secret=<SECRET>" \\\n  -d "scope=${c.scopes.slice(0,2).join(" ")}"`}</pre>
+                      <pre className="text-[11px] text-green-400 font-mono flex-1 whitespace-pre-wrap">{`curl -X POST /api/oauth2/token \\\n  -d "grant_type=client_credentials" \\\n  -d "client_id=${c.clientId}" \\\n  -d "client_secret=<SECRET>" \\\n  -d "scope=${c.scopes.slice(0,2).join(" ")}"`}</pre>
                       <CopyBtn text={`curl -X POST /api/oauth2/token -d "grant_type=client_credentials&client_id=${c.clientId}&client_secret=SECRET&scope=${c.scopes.join(" ")}"`} />
                     </div>
-                    <p className="text-[10px] text-gray-500 mt-2">Call API</p>
-                    <pre className="text-[10px] text-blue-300 font-mono">{`curl /api/v1/requisitions \\\n  -H "Authorization: Bearer <access_token>"`}</pre>
+                    <p className="text-[11px] text-gray-500 mt-2">Call API</p>
+                    <pre className="text-[11px] text-blue-300 font-mono">{`curl /api/v1/requisitions \\\n  -H "Authorization: Bearer <access_token>"`}</pre>
                   </div>
                 </div>
               )}
@@ -458,23 +458,23 @@ export default function DeveloperPage() {
     { id: "reference",  label: "API reference", icon: Code2 },
   ];
   return (
-    <div className="flex h-screen bg-[#F7F8FA] overflow-hidden">
+    <div className="flex h-screen bg-canvas overflow-hidden">
       <aside className="w-56 bg-white border-r border-gray-100 shrink-0 flex flex-col">
         <div className="px-5 py-5 border-b border-gray-100">
           <div className="flex items-center gap-2.5">
-            <div className="size-8 rounded-lg bg-gradient-to-br from-[#1A2A52] to-[#2D4A8A] flex items-center justify-center">
+            <div className="size-8 rounded-lg bg-gradient-to-br from-brand to-brand-light flex items-center justify-center">
               <Code2 className="size-4 text-white" />
             </div>
             <div>
               <p className="text-sm font-semibold text-gray-900">Developer</p>
-              <p className="text-[10px] text-gray-400">OAuth2 · REST API</p>
+              <p className="text-[11px] text-gray-400">OAuth2 · REST API</p>
             </div>
           </div>
         </div>
         <nav className="p-3 space-y-0.5 flex-1">
           {tabs.map(t => (
             <button key={t.id} onClick={() => setTab(t.id)}
-              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left transition-all ${tab === t.id ? "bg-[#1A2A52]" : "hover:bg-gray-50"}`}>
+              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left transition-all ${tab === t.id ? "bg-brand" : "hover:bg-gray-50"}`}>
               <t.icon className={`size-4 shrink-0 ${tab === t.id ? "text-white" : "text-gray-400"}`} />
               <span className={`text-xs font-semibold ${tab === t.id ? "text-white" : "text-gray-700"}`}>{t.label}</span>
             </button>
@@ -484,21 +484,21 @@ export default function DeveloperPage() {
       <main className="flex-1 overflow-y-auto p-8">
         <div className="max-w-4xl">
           {tab === "quickstart" && (<><div className="flex items-center justify-between mb-6">
-          <a href="/api/developer/postman" download className="flex items-center gap-2 text-xs font-semibold text-[#1A2A52] border border-[#1A2A52]/20 px-4 py-2 rounded-xl hover:bg-[#1A2A52]/5">
+          <a href="/api/developer/postman" download className="flex items-center gap-2 text-xs font-semibold text-brand border border-brand/20 px-4 py-2 rounded-xl hover:bg-brand/5">
             <svg className="size-3.5" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 14.5v-9l6 4.5-6 4.5z"/></svg>
             Download Postman Collection
           </a>
         </div>
         <h1 className="text-xl font-semibold text-gray-900 mb-1">Quick start</h1><p className="text-sm text-gray-500 mb-6">Get your first API call working in under 5 minutes.</p><QuickStart /></>)}
           {tab === "clients"    && (<><div className="flex items-center justify-between mb-6">
-          <a href="/api/developer/postman" download className="flex items-center gap-2 text-xs font-semibold text-[#1A2A52] border border-[#1A2A52]/20 px-4 py-2 rounded-xl hover:bg-[#1A2A52]/5">
+          <a href="/api/developer/postman" download className="flex items-center gap-2 text-xs font-semibold text-brand border border-brand/20 px-4 py-2 rounded-xl hover:bg-brand/5">
             <svg className="size-3.5" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 14.5v-9l6 4.5-6 4.5z"/></svg>
             Download Postman Collection
           </a>
         </div>
         <h1 className="text-xl font-semibold text-gray-900 mb-1">API clients</h1><p className="text-sm text-gray-500 mb-6">Manage OAuth 2.0 credentials for external systems.</p><ApiClients /></>)}
           {tab === "reference"  && (<><div className="flex items-center justify-between mb-6">
-          <a href="/api/developer/postman" download className="flex items-center gap-2 text-xs font-semibold text-[#1A2A52] border border-[#1A2A52]/20 px-4 py-2 rounded-xl hover:bg-[#1A2A52]/5">
+          <a href="/api/developer/postman" download className="flex items-center gap-2 text-xs font-semibold text-brand border border-brand/20 px-4 py-2 rounded-xl hover:bg-brand/5">
             <svg className="size-3.5" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 14.5v-9l6 4.5-6 4.5z"/></svg>
             Download Postman Collection
           </a>

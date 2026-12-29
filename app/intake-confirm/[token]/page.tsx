@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 type Data = { organization: string; number: string; title: string; category: string | null; currency: string; total: number; status: string; lines: { description: string; unit: string | null; quantity: number; unitPrice: number }[] };
 
 function Shell({ children }: { children: React.ReactNode }) {
-  return <div className="min-h-screen bg-[#F7F8FA]"><div className="max-w-xl mx-auto px-5 py-10">{children}<p className="mt-10 text-[11px] text-gray-300">Secured by Veltriance</p></div></div>;
+  return <div className="min-h-screen bg-canvas"><div className="max-w-xl mx-auto px-5 py-10">{children}<p className="mt-10 text-xs text-gray-400">Secured by Veltriance</p></div></div>;
 }
 
 export default function IntakeConfirm() {

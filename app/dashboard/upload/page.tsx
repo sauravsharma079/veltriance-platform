@@ -123,11 +123,11 @@ export default function UploadPage() {
   ];
 
   return (
-    <div className="min-h-screen bg-[#F7F8FA]">
+    <div className="min-h-screen bg-canvas">
       <div className="bg-white border-b border-gray-100 px-8 py-5">
         <div className="flex items-center justify-between">
           <div><h1 className="text-lg font-bold text-gray-900">Bulk Upload</h1><p className="text-xs text-gray-400 mt-0.5">Import data via CSV — suppliers, lookups, catalog items</p></div>
-          <button onClick={() => downloadTemplate(tab)} className="flex items-center gap-2 text-xs font-semibold text-[#1A2A52] border border-[#1A2A52]/20 px-4 py-2 rounded-xl hover:bg-[#1A2A52]/5">
+          <button onClick={() => downloadTemplate(tab)} className="flex items-center gap-2 text-xs font-semibold text-brand border border-brand/20 px-4 py-2 rounded-xl hover:bg-brand/5">
             <Download className="size-3.5"/>Download Template
           </button>
         </div>
@@ -138,9 +138,9 @@ export default function UploadPage() {
         <div className="flex gap-2 mb-6">
           {TABS.map(t => (
             <button key={t.id} onClick={() => { setTab(t.id); setFile(null); setPreview([]); setResult(null); setError(""); }}
-              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold border transition-all ${tab===t.id?"bg-[#1A2A52] text-white border-[#1A2A52]":"bg-white text-gray-600 border-gray-200 hover:border-gray-300"}`}>
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold border transition-all ${tab===t.id?"bg-brand text-white border-brand":"bg-white text-gray-600 border-gray-200 hover:border-gray-300"}`}>
               <t.icon className="size-3.5"/>{t.label}
-              <span className={`text-[9px] ${tab===t.id?"text-white/60":"text-gray-400"}`}>{t.desc}</span>
+              <span className={`text-[11px] ${tab===t.id?"text-white/60":"text-gray-400"}`}>{t.desc}</span>
             </button>
           ))}
         </div>
@@ -153,8 +153,8 @@ export default function UploadPage() {
               onDragLeave={()=>setDragging(false)}
               onDrop={handleDrop}
               onClick={() => fileRef.current?.click()}
-              className={`border-2 border-dashed rounded-2xl p-12 text-center cursor-pointer transition-all ${dragging?"border-[#1A2A52] bg-[#1A2A52]/5":"border-gray-200 hover:border-gray-300 bg-white"}`}>
-              <Upload className={`size-10 mx-auto mb-3 ${dragging?"text-[#1A2A52]":"text-gray-300"}`}/>
+              className={`border-2 border-dashed rounded-2xl p-12 text-center cursor-pointer transition-all ${dragging?"border-brand bg-brand/5":"border-gray-200 hover:border-gray-300 bg-white"}`}>
+              <Upload className={`size-10 mx-auto mb-3 ${dragging?"text-brand":"text-gray-300"}`}/>
               {file ? (
                 <div>
                   <p className="text-sm font-semibold text-gray-900">{file.name}</p>
@@ -174,7 +174,7 @@ export default function UploadPage() {
             {tab==="catalogs" && file && (
               <div className="bg-white border border-gray-200 rounded-2xl p-4">
                 <label className="block text-xs font-semibold text-gray-700 mb-2">Select target catalog *</label>
-                <select value={selectedCatalog} onChange={e=>setSelectedCatalog(e.target.value)} className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:border-[#1A2A52]">
+                <select value={selectedCatalog} onChange={e=>setSelectedCatalog(e.target.value)} className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:border-brand">
                   <option value="">Select catalog...</option>
                   {catalogs.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
                 </select>
@@ -188,7 +188,7 @@ export default function UploadPage() {
                   <p className="text-xs font-semibold text-gray-700">Preview — first {preview.length} rows</p>
                 </div>
                 <div className="overflow-x-auto">
-                  <table className="w-full text-[10px]">
+                  <table className="w-full text-[11px]">
                     <thead><tr className="bg-gray-50 border-b border-gray-100">{Object.keys(preview[0]).map(h=><th key={h} className="px-3 py-2 text-left font-semibold text-gray-500 uppercase tracking-wide">{h}</th>)}</tr></thead>
                     <tbody>{preview.map((row,i)=><tr key={i} className="border-b border-gray-50 last:border-0">{Object.values(row).map((v,j)=><td key={j} className="px-3 py-2 text-gray-600 truncate max-w-32">{v||"—"}</td>)}</tr>)}</tbody>
                   </table>
@@ -205,12 +205,12 @@ export default function UploadPage() {
                 <div className="flex items-center gap-2 mb-3"><CheckCircle className="size-5 text-emerald-600"/><p className="text-sm font-bold text-emerald-800">Upload Complete</p></div>
                 <div className="grid grid-cols-3 gap-3">
                   {[["Created",result.created,"text-emerald-700"],["Updated/Existing",result.updated??result.skipped,"text-amber-700"],["Errors",result.errors?.length||0,"text-red-700"]].map(([l,v,c])=>(
-                    <div key={String(l)} className="bg-white rounded-xl p-3 text-center"><p className={`text-xl font-bold ${c}`}>{v}</p><p className="text-[10px] text-gray-500">{l}</p></div>
+                    <div key={String(l)} className="bg-white rounded-xl p-3 text-center"><p className={`text-xl font-bold ${c}`}>{v}</p><p className="text-[11px] text-gray-500">{l}</p></div>
                   ))}
                 </div>
                 {result.errors && result.errors.length > 0 && (
                   <div className="mt-3 bg-red-50 rounded-xl p-3 max-h-32 overflow-y-auto">
-                    {result.errors.map((e,i)=><p key={i} className="text-[10px] text-red-600">{e}</p>)}
+                    {result.errors.map((e,i)=><p key={i} className="text-[11px] text-red-600">{e}</p>)}
                   </div>
                 )}
               </div>
@@ -218,7 +218,7 @@ export default function UploadPage() {
 
             {/* Upload button */}
             {file && !result && (
-              <button onClick={uploadFile} disabled={loading} className="w-full bg-[#1A2A52] text-white text-sm font-semibold py-3 rounded-xl hover:bg-[#243766] disabled:opacity-50 flex items-center justify-center gap-2">
+              <button onClick={uploadFile} disabled={loading} className="w-full bg-brand text-white text-sm font-semibold py-3 rounded-xl hover:bg-brand-hover disabled:opacity-50 flex items-center justify-center gap-2">
                 {loading ? <><div className="size-4 border-2 border-white/30 border-t-white rounded-full animate-spin"/>Processing...</> : <><Upload className="size-4"/>Upload {tab.charAt(0).toUpperCase()+tab.slice(1)}</>}
               </button>
             )}
@@ -231,16 +231,16 @@ export default function UploadPage() {
               <div className="space-y-1.5">
                 {TEMPLATES[tab].headers.map((h,i) => (
                   <div key={h} className="flex items-center gap-2">
-                    <span className={`size-4 rounded-full text-[8px] font-bold flex items-center justify-center ${i<3?"bg-[#1A2A52] text-white":"bg-gray-100 text-gray-500"}`}>{i<3?"R":"O"}</span>
-                    <code className="text-[10px] font-mono text-gray-700">{h}</code>
+                    <span className={`size-4 rounded-full text-[11px] font-bold flex items-center justify-center ${i<3?"bg-brand text-white":"bg-gray-100 text-gray-500"}`}>{i<3?"R":"O"}</span>
+                    <code className="text-[11px] font-mono text-gray-700">{h}</code>
                   </div>
                 ))}
               </div>
-              <p className="text-[10px] text-gray-400 mt-3"><span className="bg-[#1A2A52] text-white px-1 rounded text-[8px] font-bold">R</span> Required &nbsp;<span className="bg-gray-100 text-gray-500 px-1 rounded text-[8px] font-bold">O</span> Optional</p>
+              <p className="text-[11px] text-gray-400 mt-3"><span className="bg-brand text-white px-1 rounded text-[11px] font-bold">R</span> Required &nbsp;<span className="bg-gray-100 text-gray-500 px-1 rounded text-[11px] font-bold">O</span> Optional</p>
             </div>
-            <div className="bg-[#1A2A52]/5 border border-[#1A2A52]/10 rounded-2xl p-4">
-              <p className="text-xs font-bold text-[#1A2A52] mb-2">Tips</p>
-              <ul className="space-y-1.5 text-[10px] text-gray-600">
+            <div className="bg-brand/5 border border-brand/10 rounded-2xl p-4">
+              <p className="text-xs font-bold text-brand mb-2">Tips</p>
+              <ul className="space-y-1.5 text-[11px] text-gray-600">
                 <li>• First row must be column headers</li>
                 <li>• UTF-8 encoding recommended</li>
                 <li>• Duplicate codes are skipped safely</li>

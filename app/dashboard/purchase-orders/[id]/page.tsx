@@ -189,7 +189,7 @@ export default function PODetailPage() {
           </a>
           {canRevise && !reviseMode && (
             <button onClick={startRevise}
-              className="flex items-center gap-1.5 bg-white border border-[#C8A04D]/40 text-[#8a6d1f] text-sm font-medium px-3.5 py-1.5 rounded-lg hover:bg-[#C8A04D]/5 transition-colors">
+              className="flex items-center gap-1.5 bg-white border border-moss/40 text-moss text-sm font-medium px-3.5 py-1.5 rounded-lg hover:bg-moss/5 transition-colors">
               <History className="size-3.5" /> Revise / Change Order
             </button>
           )}
@@ -200,8 +200,8 @@ export default function PODetailPage() {
       </div>
       <p className="text-sm text-gray-500 mb-6">
         Created by {po.createdBy.name}
-        {po.requisition && <> · from requisition <Link href={`/dashboard/requisitions`} className="text-[#1A2A52] hover:underline">{po.requisition.requisitionNumber}</Link></>}
-        {po.changeOrderNumber > 0 && <> · <span className="text-[#8a6d1f] font-medium">change order #{po.changeOrderNumber}</span></>}
+        {po.requisition && <> · from requisition <Link href={`/dashboard/requisitions`} className="text-brand hover:underline">{po.requisition.requisitionNumber}</Link></>}
+        {po.changeOrderNumber > 0 && <> · <span className="text-moss font-medium">change order #{po.changeOrderNumber}</span></>}
       </p>
 
       {/* Info cards — all pre-filled from requisition */}
@@ -225,25 +225,25 @@ export default function PODetailPage() {
             <div>
               <label className="block text-xs font-medium text-gray-600 mb-1">Override supplier email</label>
               <input value={overrideEmail} onChange={e => setOverrideEmail(e.target.value)}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-[#1A2A52] bg-white"
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-brand bg-white"
                 placeholder={po.supplier?.contactEmail ?? "supplier@company.com"} />
             </div>
             <div>
               <label className="block text-xs font-medium text-gray-600 mb-1">Override payment terms</label>
               <input value={editPaymentTerms} onChange={e => setEditPaymentTerms(e.target.value)}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-[#1A2A52] bg-white"
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-brand bg-white"
                 placeholder={po.paymentTerms ?? "Net 30"} />
             </div>
           </div>
           <div>
             <label className="block text-xs font-medium text-gray-600 mb-1">Additional notes to supplier</label>
             <textarea rows={2} value={editNotes} onChange={e => setEditNotes(e.target.value)}
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-[#1A2A52] resize-none bg-white"
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-brand resize-none bg-white"
               placeholder={po.notes ?? "Any special instructions for this order…"} />
           </div>
           {(overrideEmail !== (po.supplierEmail ?? "") || editPaymentTerms !== (po.paymentTerms ?? "") || editNotes !== (po.notes ?? "")) && (
             <button onClick={handleSave} disabled={saving}
-              className="bg-[#1A2A52] text-white text-sm font-medium px-4 py-2 rounded-lg hover:bg-[#243766] transition-colors disabled:opacity-50">
+              className="bg-brand text-white text-sm font-medium px-4 py-2 rounded-lg hover:bg-brand-hover transition-colors disabled:opacity-50">
               {saving ? "Saving…" : "Save changes"}
             </button>
           )}
@@ -284,12 +284,12 @@ export default function PODetailPage() {
                         <td className="px-4 py-2 text-right">
                           <input type="number" min="0.01" step="0.01" value={rl.quantity}
                             onChange={e => setReviseLines(rows => rows.map(r => r.id === li.id ? { ...r, quantity: e.target.value } : r))}
-                            className="w-20 border border-gray-300 rounded-lg px-2 py-1 text-sm text-right outline-none focus:border-[#1A2A52]" />
+                            className="w-20 border border-gray-300 rounded-lg px-2 py-1 text-sm text-right outline-none focus:border-brand" />
                         </td>
                         <td className="px-4 py-2 text-right">
                           <input type="number" min="0" step="0.01" value={rl.unitPrice}
                             onChange={e => setReviseLines(rows => rows.map(r => r.id === li.id ? { ...r, unitPrice: e.target.value } : r))}
-                            className="w-24 border border-gray-300 rounded-lg px-2 py-1 text-sm text-right outline-none focus:border-[#1A2A52]" />
+                            className="w-24 border border-gray-300 rounded-lg px-2 py-1 text-sm text-right outline-none focus:border-brand" />
                         </td>
                         <td className="px-4 py-2.5 text-gray-700 text-right font-medium">
                           {(Number(rl.quantity || 0) * Number(rl.unitPrice || 0)).toLocaleString()}
@@ -322,26 +322,26 @@ export default function PODetailPage() {
 
       {/* Send routing panel — only shown for DRAFT POs */}
       {isDraft && (
-        <div className="bg-white border border-[#C8A04D]/30 rounded-xl p-5">
+        <div className="bg-white border border-moss/30 rounded-xl p-5">
           <p className="text-sm font-medium text-gray-800 mb-4">Route this PO to supplier</p>
 
           <div className="grid sm:grid-cols-3 gap-3">
             {/* Email */}
             <div className="border border-gray-200 rounded-xl p-4">
               <div className="flex items-center gap-2 mb-3">
-                <Mail className="size-4 text-[#1A2A52]" />
+                <Mail className="size-4 text-brand" />
                 <span className="text-sm font-medium text-gray-800">Send by email</span>
               </div>
               <input
                 value={overrideEmail || defaultEmail}
                 onChange={e => setOverrideEmail(e.target.value)}
                 placeholder={defaultEmail || "supplier@example.com"}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-[#1A2A52] mb-3"
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-brand mb-3"
               />
               <button
                 onClick={() => handleSend("EMAIL")}
                 disabled={sending}
-                className="w-full flex items-center justify-center gap-1.5 bg-[#1A2A52] text-white text-sm font-medium py-2 rounded-lg hover:bg-[#243766] transition-colors disabled:opacity-50"
+                className="w-full flex items-center justify-center gap-1.5 bg-brand text-white text-sm font-medium py-2 rounded-lg hover:bg-brand-hover transition-colors disabled:opacity-50"
               >
                 <Send className="size-3.5" /> Send email
               </button>
@@ -350,19 +350,19 @@ export default function PODetailPage() {
             {/* cXML */}
             <div className="border border-gray-200 rounded-xl p-4">
               <div className="flex items-center gap-2 mb-3">
-                <FileCode className="size-4 text-[#1A2A52]" />
+                <FileCode className="size-4 text-brand" />
                 <span className="text-sm font-medium text-gray-800">Send via cXML</span>
               </div>
               <input
                 value={cxmlEndpointInput}
                 onChange={e => setCxmlEndpointInput(e.target.value)}
                 placeholder="https://supplier.example.com/cxml"
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-[#1A2A52] mb-3"
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-brand mb-3"
               />
               <button
                 onClick={() => handleSend("CXML")}
                 disabled={sending || !cxmlEndpointInput}
-                className="w-full flex items-center justify-center gap-1.5 bg-[#1A2A52] text-white text-sm font-medium py-2 rounded-lg hover:bg-[#243766] transition-colors disabled:opacity-50"
+                className="w-full flex items-center justify-center gap-1.5 bg-brand text-white text-sm font-medium py-2 rounded-lg hover:bg-brand-hover transition-colors disabled:opacity-50"
               >
                 <Send className="size-3.5" /> Send cXML
               </button>
@@ -397,7 +397,7 @@ export default function PODetailPage() {
       )}
 
       {reviseMode && (
-        <div className="mb-6 bg-[#C8A04D]/5 border border-[#C8A04D]/30 rounded-xl p-5 space-y-3">
+        <div className="mb-6 bg-moss/5 border border-moss/30 rounded-xl p-5 space-y-3">
           <div>
             <p className="text-sm font-semibold text-gray-900 mb-0.5">Revise this PO — Change Order #{po.changeOrderNumber + 1}</p>
             <p className="text-xs text-gray-500">Adjust quantities/prices above and any of the fields below, then send — the supplier gets the updated PO re-transmitted via {po.routingMethod}.</p>
@@ -406,23 +406,23 @@ export default function PODetailPage() {
             <div>
               <label className="block text-xs font-medium text-gray-600 mb-1">Payment terms</label>
               <input value={revisePaymentTerms} onChange={e => setRevisePaymentTerms(e.target.value)}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-[#1A2A52] bg-white" />
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-brand bg-white" />
             </div>
             <div>
               <label className="block text-xs font-medium text-gray-600 mb-1">Delivery address</label>
               <input value={reviseDelivery} onChange={e => setReviseDelivery(e.target.value)}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-[#1A2A52] bg-white" />
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-brand bg-white" />
             </div>
           </div>
           <div>
             <label className="block text-xs font-medium text-gray-600 mb-1">Notes to supplier</label>
             <textarea rows={2} value={reviseNotes} onChange={e => setReviseNotes(e.target.value)}
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-[#1A2A52] resize-none bg-white" />
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-brand resize-none bg-white" />
           </div>
           {reviseError && <p className="text-xs text-red-600">{reviseError}</p>}
           <div className="flex gap-3">
             <button onClick={sendChangeOrder} disabled={revising}
-              className="flex items-center gap-1.5 bg-[#1A2A52] text-white text-sm font-medium px-4 py-2 rounded-lg hover:bg-[#243766] transition-colors disabled:opacity-50">
+              className="flex items-center gap-1.5 bg-brand text-white text-sm font-medium px-4 py-2 rounded-lg hover:bg-brand-hover transition-colors disabled:opacity-50">
               <Send className="size-3.5" /> {revising ? "Sending…" : "Send change order"}
             </button>
             <button onClick={() => setReviseMode(false)} disabled={revising}

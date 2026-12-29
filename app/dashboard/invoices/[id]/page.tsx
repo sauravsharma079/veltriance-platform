@@ -14,7 +14,7 @@ type Inv = {
   supplier: { id: string; name: string; status: string }; purchaseOrder: { id: string; poNumber: string; status: string } | null; createdBy: { name: string };
 };
 const btn = "text-xs px-3 py-1.5 rounded-lg disabled:opacity-50";
-const primary = `${btn} bg-[#1A2A52] text-white hover:bg-[#14203f]`;
+const primary = `${btn} bg-brand text-white hover:bg-brand-deep`;
 const ghost = `${btn} border border-gray-200 text-gray-600 hover:bg-gray-50`;
 const money = (n: string | number, c: string) => `${c} ${Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -56,7 +56,7 @@ export default function InvoicePage() {
         <div className="flex items-start justify-between gap-4 mt-1">
           <div><h1 className="text-xl font-semibold text-gray-900">Invoice {v.invoiceNumber}</h1>
             <p className="text-xs text-gray-400 mt-1">{v.internalNumber} · {v.supplier.name} · {v.purchaseOrder ? <Link href={`/dashboard/purchase-orders/${v.purchaseOrder.id}`} className="hover:underline">{v.purchaseOrder.poNumber}</Link> : "no PO"} · entered by {v.createdBy.name}</p></div>
-          <span className={`text-[11px] font-semibold px-2.5 py-1 rounded-full ${INVOICE_STATUS_STYLE[v.status]}`}>{v.status.toLowerCase()}{v.overridden ? " · overridden" : ""}</span>
+          <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${INVOICE_STATUS_STYLE[v.status]}`}>{v.status.toLowerCase()}{v.overridden ? " · overridden" : ""}</span>
         </div>
       </div>
 
@@ -91,7 +91,7 @@ export default function InvoicePage() {
         <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Three-way match</p>
         <div className="bg-white border border-gray-200 rounded-xl overflow-x-auto">
           <table className="w-full text-sm">
-            <thead><tr className="text-left text-[11px] text-gray-400 border-b border-gray-100"><th className="px-3 py-2">Item</th><th className="px-3 py-2 text-right">Ordered</th><th className="px-3 py-2 text-right">Received</th><th className="px-3 py-2 text-right">Billed before</th><th className="px-3 py-2 text-right">On this invoice</th><th className="px-3 py-2 text-right">PO price</th><th className="px-3 py-2 text-right">Invoice price</th><th className="px-3 py-2 w-8" /></tr></thead>
+            <thead><tr className="text-left text-xs text-gray-400 border-b border-gray-100"><th className="px-3 py-2">Item</th><th className="px-3 py-2 text-right">Ordered</th><th className="px-3 py-2 text-right">Received</th><th className="px-3 py-2 text-right">Billed before</th><th className="px-3 py-2 text-right">On this invoice</th><th className="px-3 py-2 text-right">PO price</th><th className="px-3 py-2 text-right">Invoice price</th><th className="px-3 py-2 w-8" /></tr></thead>
             <tbody className="divide-y divide-gray-50">
               {(m?.lines ?? []).map((l, i) => (
                 <tr key={i} className={l.ok ? "" : "bg-red-50/40"}>

@@ -42,12 +42,12 @@ export function PoReceiving({ poId, onReceived }: { poId: string; onReceived?: (
     <div className="bg-white border border-gray-200 rounded-xl p-5 mb-6 space-y-4">
       <div className="flex items-center justify-between">
         <p className="text-xs font-medium text-gray-500 uppercase tracking-wide flex items-center gap-1.5"><PackageCheck className="size-4" />Goods receipt</p>
-        {d.canReceive && <button onClick={() => setOpen(o => !o)} className="text-xs px-3 py-1.5 rounded-lg bg-[#1A2A52] text-white hover:bg-[#14203f]">{open ? "Cancel" : "Receive goods"}</button>}
+        {d.canReceive && <button onClick={() => setOpen(o => !o)} className="text-xs px-3 py-1.5 rounded-lg bg-brand text-white hover:bg-brand-deep">{open ? "Cancel" : "Receive goods"}</button>}
       </div>
       {msg && <div className={`text-xs px-3 py-2 rounded-lg border ${msg.ok ? "bg-emerald-50 border-emerald-200 text-emerald-800" : "bg-red-50 border-red-200 text-red-700"}`}>{msg.text}</div>}
 
       <table className="w-full text-sm">
-        <thead><tr className="text-left text-[11px] text-gray-400 border-b border-gray-100"><th className="py-2">Item</th><th className="py-2 text-right">Ordered</th><th className="py-2 text-right">Received</th><th className="py-2 text-right">Outstanding</th>{open && <><th className="py-2 w-28 text-right">Accept now</th><th className="py-2 w-28 text-right">Reject</th></>}</tr></thead>
+        <thead><tr className="text-left text-xs text-gray-400 border-b border-gray-100"><th className="py-2">Item</th><th className="py-2 text-right">Ordered</th><th className="py-2 text-right">Received</th><th className="py-2 text-right">Outstanding</th>{open && <><th className="py-2 w-28 text-right">Accept now</th><th className="py-2 w-28 text-right">Reject</th></>}</tr></thead>
         <tbody className="divide-y divide-gray-50">
           {d.lines.map(l => (
             <tr key={l.id}>
@@ -73,14 +73,14 @@ export function PoReceiving({ poId, onReceived }: { poId: string; onReceived?: (
             <label className="text-xs text-gray-500">Delivery note / challan no.<input value={dn} onChange={e => setDn(e.target.value)} className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 bg-white" /></label>
             <label className="text-xs text-gray-500">Notes<input value={note} onChange={e => setNote(e.target.value)} className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 bg-white" /></label>
           </div>
-          <p className="text-[11px] text-gray-400 flex items-center gap-1"><AlertTriangle className="size-3" />Only accepted quantity counts as received and can be invoiced. Rejected goods are recorded but never paid for.</p>
+          <p className="text-xs text-gray-400 flex items-center gap-1"><AlertTriangle className="size-3" />Only accepted quantity counts as received and can be invoiced. Rejected goods are recorded but never paid for.</p>
           <button disabled={busy} onClick={submit} className="text-sm px-4 py-2 rounded-lg bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-50">{busy ? "Recording…" : "Record receipt"}</button>
         </div>
       )}
 
       {d.receipts.length > 0 && (
         <div className="border-t border-gray-100 pt-3 space-y-2">
-          <p className="text-[11px] font-semibold text-gray-400 uppercase tracking-wide">Receipts</p>
+          <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Receipts</p>
           {d.receipts.map(r => (
             <p key={r.id} className="text-xs text-gray-600">
               <span className="font-medium text-gray-800">{r.receiptNumber}</span> · {new Date(r.receivedAt).toLocaleString()} · {r.receivedBy}{r.deliveryNote ? ` · DN ${r.deliveryNote}` : ""} — {r.lines.map(l => `${d.lines.find(x => x.id === l.poLineId)?.description ?? "item"}: ${l.accepted} accepted${l.rejected ? `, ${l.rejected} rejected (${l.reason})` : ""}`).join("; ")}

@@ -41,7 +41,7 @@ export default function OnboardingPage() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#0B0F19] px-4 py-10">
+    <div className="min-h-screen flex items-center justify-center bg-ink px-4 py-10">
       <div className="w-full max-w-lg bg-white rounded-2xl shadow-2xl p-8">
         <h1 className="text-lg font-semibold text-gray-900 mb-1">Complete your profile</h1>
         <p className="text-sm text-gray-500 mb-6">
@@ -117,7 +117,7 @@ export default function OnboardingPage() {
           <button
             type="submit"
             disabled={loading}
-            className="w-full bg-[#1A2A52] text-white rounded-lg py-2.5 text-sm font-medium hover:bg-[#243766] transition-colors disabled:opacity-50"
+            className="w-full bg-brand text-white rounded-lg py-2.5 text-sm font-medium hover:bg-brand-hover transition-colors disabled:opacity-50"
           >
             {loading ? "Saving…" : "Continue to dashboard"}
           </button>
@@ -133,8 +133,8 @@ export default function OnboardingPage() {
           outline: none;
         }
         .input:focus {
-          border-color: #1a2a52;
-          box-shadow: 0 0 0 1px #1a2a52;
+          border-color: var(--color-brand);
+          box-shadow: 0 0 0 1px var(--color-brand);
         }
       `}</style>
     </div>

@@ -20,7 +20,7 @@ type BidLink = { inviteId: string; name: string; email: string; link: string; em
 const TABS = ["Request", "Suppliers", "Bids", "Activity"] as const;
 const input = "w-full text-sm border border-gray-200 rounded-lg px-3 py-2 bg-white";
 const btn = "text-xs px-3 py-1.5 rounded-lg disabled:opacity-50";
-const primary = `${btn} bg-[#1A2A52] text-white hover:bg-[#14203f]`;
+const primary = `${btn} bg-brand text-white hover:bg-brand-deep`;
 const ghost = `${btn} border border-gray-200 text-gray-600 hover:bg-gray-50`;
 const toLocalInput = (iso: string | null) => { if (!iso) return ""; const d = new Date(iso); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 const money = (n: number | string, cur: string) => `${cur} ${Number(n).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
@@ -120,7 +120,7 @@ export default function SourcingEventPage() {
         <div className="flex items-start justify-between gap-4 mt-1">
           <div><h1 className="text-xl font-semibold text-gray-900">{ev.title}</h1>
             <p className="text-xs text-gray-400 mt-1">{ev.eventNumber} · {ev.type} · owner {ev.owner.name}{ev.deadline ? ` · bids due ${new Date(ev.deadline).toLocaleString()}` : ""}</p></div>
-          <span className={`text-[11px] font-semibold px-2.5 py-1 rounded-full ${SOURCING_STATUS_STYLE[ev.status]}`}>{ev.status.toLowerCase()}</span>
+          <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${SOURCING_STATUS_STYLE[ev.status]}`}>{ev.status.toLowerCase()}</span>
         </div>
       </div>
 
@@ -148,11 +148,11 @@ export default function SourcingEventPage() {
             <div key={i.inviteId} className="flex items-center gap-2 text-xs">
               <span className="w-40 truncate text-gray-700">{i.name}</span>
               <span className={i.emailed ? "text-emerald-700" : "text-amber-700"}>{i.emailed ? "emailed" : "not emailed"}</span>
-              <input readOnly value={i.link} className="flex-1 min-w-0 text-[11px] border border-gray-200 rounded px-2 py-1 bg-white font-mono" />
+              <input readOnly value={i.link} className="flex-1 min-w-0 text-xs border border-gray-200 rounded px-2 py-1 bg-white font-mono" />
               <button onClick={() => copy(i.link, i.inviteId)} className={ghost}>{copied === i.inviteId ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}</button>
             </div>
           ))}
-          {links.some(i => !i.emailed) && <p className="text-[11px] text-emerald-700">{links.find(i => !i.emailed)?.emailNote}</p>}
+          {links.some(i => !i.emailed) && <p className="text-xs text-emerald-700">{links.find(i => !i.emailed)?.emailNote}</p>}
         </div>
       )}
 
@@ -177,7 +177,7 @@ export default function SourcingEventPage() {
       {proposals.length > shown.length && <p className="text-xs text-gray-400">{proposals.length - shown.length} more assistant proposal(s) waiting — see Agents.</p>}
 
       <div className="border-b border-gray-200 flex gap-5">
-        {TABS.map(t => <button key={t} onClick={() => setTab(t)} className={`pb-2 text-sm ${tab === t ? "border-b-2 border-[#1A2A52] text-gray-900 font-medium" : "text-gray-400"}`}>{t}{t === "Bids" && bidders.length ? ` (${bidders.length})` : ""}</button>)}
+        {TABS.map(t => <button key={t} onClick={() => setTab(t)} className={`pb-2 text-sm ${tab === t ? "border-b-2 border-brand text-gray-900 font-medium" : "text-gray-400"}`}>{t}{t === "Bids" && bidders.length ? ` (${bidders.length})` : ""}</button>)}
       </div>
 
       {tab === "Request" && (
@@ -202,7 +202,7 @@ export default function SourcingEventPage() {
             <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Items to quote</p>
             <div className="bg-white border border-gray-200 rounded-xl overflow-x-auto">
               <table className="w-full text-sm">
-                <thead><tr className="text-left text-[11px] text-gray-400 border-b border-gray-100"><th className="px-3 py-2">Description</th><th className="px-3 py-2 w-24">Qty</th><th className="px-3 py-2 w-24">Unit</th><th className="px-3 py-2">Specification</th><th className="px-3 py-2 w-32" title="Internal only — never shown to suppliers">Target price (internal)</th><th className="w-8" /></tr></thead>
+                <thead><tr className="text-left text-xs text-gray-400 border-b border-gray-100"><th className="px-3 py-2">Description</th><th className="px-3 py-2 w-24">Qty</th><th className="px-3 py-2 w-24">Unit</th><th className="px-3 py-2">Specification</th><th className="px-3 py-2 w-32" title="Internal only — never shown to suppliers">Target price (internal)</th><th className="w-8" /></tr></thead>
                 <tbody className="divide-y divide-gray-50">
                   {form.items.map((it, i) => (
                     <tr key={i}>
@@ -244,11 +244,11 @@ export default function SourcingEventPage() {
             {ev.invites.length === 0 && <p className="p-6 text-center text-sm text-gray-400">No suppliers invited yet.</p>}
             {ev.invites.map(i => (
               <div key={i.id} className="p-4 flex items-start justify-between gap-3">
-                <div className="min-w-0"><p className="text-sm font-medium text-gray-900">{i.name}{i.supplier?.riskLevel && <span className="ml-2 text-[10px] text-gray-400">risk {i.supplier.riskLevel.toLowerCase()}</span>}{i.supplier && i.supplier.status !== "ACTIVE" && <span className="ml-2 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700" title="New vendor — must finish supplier onboarding before a contract can be signed or an order placed">new vendor · onboarding</span>}</p>
+                <div className="min-w-0"><p className="text-sm font-medium text-gray-900">{i.name}{i.supplier?.riskLevel && <span className="ml-2 text-[11px] text-gray-400">risk {i.supplier.riskLevel.toLowerCase()}</span>}{i.supplier && i.supplier.status !== "ACTIVE" && <span className="ml-2 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700" title="New vendor — must finish supplier onboarding before a contract can be signed or an order placed">new vendor · onboarding</span>}</p>
                   <p className="text-xs text-gray-400">{i.email}</p>
                   {i.declineReason && <p className="text-xs text-red-600 mt-1">Declined: {i.declineReason}</p>}</div>
                 <div className="flex items-center gap-2 shrink-0">
-                  <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${i.status === "SUBMITTED" ? "bg-emerald-50 text-emerald-700" : i.status === "DECLINED" ? "bg-red-50 text-red-600" : "bg-gray-100 text-gray-500"}`}>{i.status === "SUBMITTED" ? "bid in" : i.status.toLowerCase()}</span>
+                  <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${i.status === "SUBMITTED" ? "bg-emerald-50 text-emerald-700" : i.status === "DECLINED" ? "bg-red-50 text-red-600" : "bg-gray-100 text-gray-500"}`}>{i.status === "SUBMITTED" ? "bid in" : i.status.toLowerCase()}</span>
                   {ev.status === "OPEN" && i.status !== "DECLINED" && <button disabled={!!busy} onClick={() => call(`s-${i.id}`, `/api/sourcing/${id}/invites/${i.id}/send`, "POST", undefined, d => setLinks([d.invite]))} className={ghost}>Re-issue link</button>}
                   {editable && <button onClick={() => call(`d-${i.id}`, `/api/sourcing/${id}/invites/${i.id}`, "DELETE")} className="p-1.5 text-gray-400 hover:text-red-600"><Trash2 className="size-3.5" /></button>}
                 </div>
@@ -262,7 +262,7 @@ export default function SourcingEventPage() {
               <div className="flex gap-2 items-end"><label className="flex-1 text-xs text-gray-500">Or a new supplier — name<input value={ext.name} onChange={e => setExt({ ...ext, name: e.target.value })} className={input} /></label>
                 <label className="flex-1 text-xs text-gray-500">Email<input type="email" value={ext.email} onChange={e => setExt({ ...ext, email: e.target.value })} className={input} /></label>
                 <button disabled={!ext.name || !ext.email || !!busy} onClick={() => call("addext", `/api/sourcing/${id}/invites`, "POST", ext, d => { setExt({ name: "", email: "" }); if (d.newVendor) setInfo("Added — and registered as a new vendor in your supplier list. They can bid now, but must complete supplier onboarding before you can contract or order from them."); })} className={primary}>Add</button></div>
-              <p className="text-[11px] text-gray-400">A vendor who isn&apos;t in your supplier list is registered automatically as a new supplier and goes through onboarding. They can bid, but nothing can be signed or ordered until they&apos;re approved.</p>
+              <p className="text-xs text-gray-400">A vendor who isn&apos;t in your supplier list is registered automatically as a new supplier and goes through onboarding. They can bid, but nothing can be signed or ordered until they&apos;re approved.</p>
             </div>
           )}
         </div>
@@ -280,12 +280,12 @@ export default function SourcingEventPage() {
                 <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 space-y-1">
                   <p className="text-sm font-medium text-blue-900 flex items-center gap-1.5"><Sparkles className="size-4" />Assistant&apos;s evaluation — recommends {ev.invites.find(i => i.id === ev.evaluation!.recommendedInviteId)?.name ?? "a bidder"}</p>
                   <p className="text-sm text-gray-700 whitespace-pre-wrap">{ev.evaluation.summary}</p>
-                  <p className="text-[11px] text-blue-700">A recommendation only. The award is your decision.</p>
+                  <p className="text-xs text-blue-700">A recommendation only. The award is your decision.</p>
                 </div>
               )}
               <div className="bg-white border border-gray-200 rounded-xl overflow-x-auto">
                 <table className="w-full text-sm">
-                  <thead><tr className="text-left text-[11px] text-gray-400 border-b border-gray-100">
+                  <thead><tr className="text-left text-xs text-gray-400 border-b border-gray-100">
                     <th className="px-3 py-2">Item</th><th className="px-3 py-2 text-right">Target</th>
                     {ranked.map(i => <th key={i.id} className="px-3 py-2 text-right min-w-32">{i.name}{scoreOf(i.id)?.rank === 1 && <Trophy className="size-3 inline ml-1 text-amber-500" />}{ev.awardedInviteId === i.id && <span className="ml-1 text-emerald-600">awarded</span>}</th>)}</tr></thead>
                   <tbody className="divide-y divide-gray-50">
@@ -305,7 +305,7 @@ export default function SourcingEventPage() {
                     <tr><td className="px-3 py-2 text-gray-500">Payment terms</td><td />{ranked.map(b => <td key={b.id} className="px-3 py-2 text-right text-gray-700">{b.bid!.paymentTerms ?? "—"}</td>)}</tr>
                     <tr><td className="px-3 py-2 text-gray-500">Bid valid for</td><td />{ranked.map(b => <td key={b.id} className="px-3 py-2 text-right text-gray-700">{b.bid!.validityDays ? `${b.bid!.validityDays} days` : "—"}</td>)}</tr>
                     <tr><td className="px-3 py-2 text-gray-500">Supplier risk</td><td />{ranked.map(b => <td key={b.id} className="px-3 py-2 text-right text-gray-700">{b.supplier?.riskLevel?.toLowerCase() ?? "unknown"}</td>)}</tr>
-                    <tr className="bg-[#1A2A52]/5"><td className="px-3 py-2 font-medium">Score <span className="text-[10px] font-normal text-gray-400">(price 60 · lead time 20 · risk 20)</span></td><td />{ranked.map(b => <td key={b.id} className="px-3 py-2 text-right font-medium">{scoreOf(b.id)?.score.toFixed(1)} <span className="text-[10px] text-gray-400">#{scoreOf(b.id)?.rank}</span></td>)}</tr>
+                    <tr className="bg-brand/5"><td className="px-3 py-2 font-medium">Score <span className="text-[11px] font-normal text-gray-400">(price 60 · lead time 20 · risk 20)</span></td><td />{ranked.map(b => <td key={b.id} className="px-3 py-2 text-right font-medium">{scoreOf(b.id)?.score.toFixed(1)} <span className="text-[11px] text-gray-400">#{scoreOf(b.id)?.rank}</span></td>)}</tr>
                     {ev.status === "EVALUATION" && <tr><td className="px-3 py-2" /><td />{ranked.map(b => <td key={b.id} className="px-3 py-2 text-right"><button disabled={!!busy} onClick={() => { const isLowest = Number(b.bid!.totalAmount) === lowest; let reason: string | undefined; if (!isLowest) { const r = prompt("This isn't the lowest bid. Why are you choosing it? (required for the audit trail)"); if (!r) return; reason = r; } if (confirm(`Award to ${b.name}?`)) transition("award", { inviteId: b.id, reason }); }} className={primary}>Award</button></td>)}</tr>}
                   </tbody>
                 </table>

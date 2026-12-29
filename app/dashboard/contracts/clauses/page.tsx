@@ -40,7 +40,7 @@ export default function ClausesPage() {
           <h1 className="text-xl font-semibold text-gray-900 flex items-center gap-2 mt-1"><BookOpen className="size-5" />Clause library</h1>
           <p className="text-sm text-gray-500 mt-1">Your standard wording and negotiation limits. The assistant drafts from this and checks every counter-proposal against it.</p>
         </div>
-        <button onClick={() => setAdding(a => !a)} className="flex items-center gap-1.5 text-xs px-3 py-2 rounded-lg bg-[#1A2A52] text-white"><Plus className="size-3.5" />Add clause</button>
+        <button onClick={() => setAdding(a => !a)} className="flex items-center gap-1.5 text-xs px-3 py-2 rounded-lg bg-brand text-white"><Plus className="size-3.5" />Add clause</button>
       </div>
 
       {adding && (
@@ -54,7 +54,7 @@ export default function ClausesPage() {
           <label className="block"><span className="text-xs text-gray-500">Approved fallback wording (optional)</span><textarea rows={3} value={f.fallbackBody} onChange={e => setF({ ...f, fallbackBody: e.target.value })} className={input} /></label>
           <label className="block"><span className="text-xs text-gray-500">Guidance: when may we concede? (optional)</span><textarea rows={2} value={f.guidance} onChange={e => setF({ ...f, guidance: e.target.value })} className={input} placeholder="e.g. Accept a cap of 12 months' fees for contracts under ₹10L; never accept uncapped liability." /></label>
           <label className="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" checked={f.required} onChange={e => setF({ ...f, required: e.target.checked })} />Required in every contract</label>
-          <button className="text-sm px-4 py-2 rounded-lg bg-[#1A2A52] text-white">Save clause</button>
+          <button className="text-sm px-4 py-2 rounded-lg bg-brand text-white">Save clause</button>
         </form>
       )}
 
@@ -64,7 +64,7 @@ export default function ClausesPage() {
             <div key={c.id} className={`p-4 ${c.active ? "" : "opacity-50"}`}>
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="text-sm font-medium text-gray-900">{c.title} <span className="text-xs text-gray-400 font-normal">· {c.category}</span>{c.required && <span className="ml-2 text-[10px] bg-red-50 text-red-600 px-1.5 py-0.5 rounded">required</span>}</p>
+                  <p className="text-sm font-medium text-gray-900">{c.title} <span className="text-xs text-gray-400 font-normal">· {c.category}</span>{c.required && <span className="ml-2 text-[11px] bg-red-50 text-red-600 px-1.5 py-0.5 rounded">required</span>}</p>
                   <p className="text-xs text-gray-600 mt-1 whitespace-pre-wrap">{c.body}</p>
                   {c.fallbackBody && <p className="text-xs text-gray-500 mt-2 whitespace-pre-wrap"><span className="font-medium">Fallback:</span> {c.fallbackBody}</p>}
                   {c.guidance && <p className="text-xs text-gray-400 mt-2 italic">{c.guidance}</p>}

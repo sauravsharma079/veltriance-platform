@@ -191,7 +191,7 @@ export default function NewPOPage() {
               </div>
             ))}
           </div>
-          <button type="button" onClick={addLine} className="mt-3 flex items-center gap-1.5 text-sm text-[#1A2A52] hover:underline">
+          <button type="button" onClick={addLine} className="mt-3 flex items-center gap-1.5 text-sm text-brand hover:underline">
             <Plus className="size-3.5" /> Add line item
           </button>
           <div className="flex justify-end mt-4 pt-3 border-t border-gray-100">
@@ -201,14 +201,14 @@ export default function NewPOPage() {
 
         {error && <p className="text-xs text-red-600">{error}</p>}
 
-        <button type="submit" disabled={loading} className="w-full bg-[#1A2A52] text-white text-sm font-medium py-2.5 rounded-lg hover:bg-[#243766] transition-colors disabled:opacity-50">
+        <button type="submit" disabled={loading} className="w-full bg-brand text-white text-sm font-medium py-2.5 rounded-lg hover:bg-brand-hover transition-colors disabled:opacity-50">
           {loading ? "Creating…" : "Create purchase order"}
         </button>
       </form>
 
       <style jsx global>{`
-        .input { width: 100%; border: 1px solid #d1d5db; border-radius: 0.5rem; padding: 0.5rem 0.75rem; font-size: 0.875rem; outline: none; }
-        .input:focus { border-color: #1a2a52; box-shadow: 0 0 0 1px #1a2a52; }
+        .input { width: 100%; border: 1px solid var(--color-gray-300); border-radius: 0.5rem; padding: 0.5rem 0.75rem; font-size: 0.875rem; outline: none; }
+        .input:focus { border-color: var(--color-brand); box-shadow: 0 0 0 1px var(--color-brand); }
       `}</style>
     </div>
   );

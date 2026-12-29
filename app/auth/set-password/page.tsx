@@ -53,16 +53,16 @@ export default function SetPasswordPage() {
     router.refresh();
   }
 
-  const input = "w-full border border-gray-300 rounded-lg px-3.5 py-2.5 text-sm outline-none focus:border-[#1A2A52] focus:ring-1 focus:ring-[#1A2A52]";
+  const input = "w-full border border-gray-300 rounded-lg px-3.5 py-2.5 text-sm outline-none focus:border-brand focus:ring-1 focus:ring-brand";
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#0B0F19] px-4 py-10">
+    <div className="min-h-screen flex items-center justify-center bg-ink px-4 py-10">
       <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl p-8">
         {stage === "checking" && <p className="text-sm text-gray-400">One moment…</p>}
         {stage === "expired" && (
           <>
             <h1 className="text-lg font-semibold text-gray-900 mb-1">This link has expired</h1>
             <p className="text-sm text-gray-500">Links can only be used once and don&apos;t last long. Request a new one and we&apos;ll email it straight away.</p>
-            <Link href="/forgot-password" className="inline-block mt-5 bg-[#1A2A52] text-white rounded-lg px-4 py-2.5 text-sm font-medium hover:bg-[#243766]">Email me a new link</Link>
+            <Link href="/forgot-password" className="inline-block mt-5 bg-brand text-white rounded-lg px-4 py-2.5 text-sm font-medium hover:bg-brand-hover">Email me a new link</Link>
           </>
         )}
         {stage === "form" && (
@@ -73,7 +73,7 @@ export default function SetPasswordPage() {
               <input type="password" required minLength={8} autoComplete="new-password" placeholder="New password" value={password} onChange={(e) => setPassword(e.target.value)} className={input} />
               <input type="password" required minLength={8} autoComplete="new-password" placeholder="Confirm password" value={confirm} onChange={(e) => setConfirm(e.target.value)} className={input} />
               {error && <p className="text-xs text-red-600">{error}</p>}
-              <button disabled={loading} className="w-full bg-[#1A2A52] text-white rounded-lg py-2.5 text-sm font-medium hover:bg-[#243766] transition-colors disabled:opacity-50">{loading ? "Saving…" : welcome ? "Continue" : "Save password"}</button>
+              <button disabled={loading} className="w-full bg-brand text-white rounded-lg py-2.5 text-sm font-medium hover:bg-brand-hover transition-colors disabled:opacity-50">{loading ? "Saving…" : welcome ? "Continue" : "Save password"}</button>
             </form>
           </>
         )}

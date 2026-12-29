@@ -174,11 +174,11 @@ export default function SupplierOnboardingBot({ onClose }: { onClose?: () => voi
 
   return (
     <div className="flex flex-col h-full bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-      <div className="bg-gradient-to-r from-[#1A2A52] to-[#2D5A9B] px-5 py-4 shrink-0">
+      <div className="bg-gradient-to-r from-brand to-brand-light px-5 py-4 shrink-0">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="size-10 rounded-xl bg-white/15 flex items-center justify-center"><Building2 className="size-5 text-[#C8A04D]"/></div>
-            <div><p className="text-sm font-bold text-white">Supplier Onboarding</p><p className="text-[10px] text-white/60">Register as an approved vendor</p></div>
+            <div className="size-10 rounded-xl bg-white/15 flex items-center justify-center"><Building2 className="size-5 text-celadon"/></div>
+            <div><p className="text-sm font-bold text-white">Supplier Onboarding</p><p className="text-[11px] text-white/60">Register as an approved vendor</p></div>
           </div>
           <div className="flex gap-2">
             <button onClick={restart} className="size-8 rounded-xl bg-white/10 flex items-center justify-center hover:bg-white/20"><RotateCcw className="size-3.5 text-white"/></button>
@@ -190,8 +190,8 @@ export default function SupplierOnboardingBot({ onClose }: { onClose?: () => voi
             {PROG.map((g, i) => (
               <div key={g.l} className="flex items-center gap-1 flex-1">
                 <div className="flex-1">
-                  <div className={`h-1 rounded-full ${i <= pg ? "bg-[#C8A04D]" : "bg-white/20"}`}/>
-                  <p className={`text-[8px] mt-0.5 text-center ${i <= pg ? "text-white/80" : "text-white/30"}`}>{g.l}</p>
+                  <div className={`h-1 rounded-full ${i <= pg ? "bg-celadon" : "bg-white/20"}`}/>
+                  <p className={`text-[11px] mt-0.5 text-center ${i <= pg ? "text-white/80" : "text-white/30"}`}>{g.l}</p>
                 </div>
                 {i < PROG.length - 1 && <ChevronRight className="size-2.5 text-white/20 shrink-0 mb-3"/>}
               </div>
@@ -204,12 +204,12 @@ export default function SupplierOnboardingBot({ onClose }: { onClose?: () => voi
         {msgs.map((m, i) => (
           <div key={i}>
             {m.role === "status" ? (
-              <div className="flex justify-center"><span className="text-[10px] text-gray-400 bg-gray-50 border border-gray-100 px-3 py-1 rounded-full flex items-center gap-1.5"><Loader2 className="size-2.5 animate-spin"/>{m.text}</span></div>
+              <div className="flex justify-center"><span className="text-[11px] text-gray-400 bg-gray-50 border border-gray-100 px-3 py-1 rounded-full flex items-center gap-1.5"><Loader2 className="size-2.5 animate-spin"/>{m.text}</span></div>
             ) : m.role === "user" ? (
-              <div className="flex justify-end"><div className="max-w-[78%] bg-[#1A2A52] text-white text-xs px-4 py-2.5 rounded-2xl rounded-br-sm leading-relaxed">{m.text}</div></div>
+              <div className="flex justify-end"><div className="max-w-[78%] bg-brand text-white text-xs px-4 py-2.5 rounded-2xl rounded-br-sm leading-relaxed">{m.text}</div></div>
             ) : (
               <div className="flex gap-2.5">
-                <div className="size-7 rounded-xl bg-[#1A2A52] flex items-center justify-center shrink-0 mt-0.5"><Building2 className="size-3.5 text-[#C8A04D]"/></div>
+                <div className="size-7 rounded-xl bg-brand flex items-center justify-center shrink-0 mt-0.5"><Building2 className="size-3.5 text-celadon"/></div>
                 <div className="flex-1 min-w-0">
                   <div className="bg-white border border-gray-100 text-gray-800 text-xs px-4 py-3 rounded-2xl rounded-bl-sm shadow-sm leading-relaxed">
                     {m.text.split("\n").map((line, j) => <p key={j} className={j > 0 ? (line ? "mt-1" : "h-1") : ""}>{line}</p>)}
@@ -218,7 +218,7 @@ export default function SupplierOnboardingBot({ onClose }: { onClose?: () => voi
                     <div className="flex flex-wrap gap-1.5 mt-2">
                       {m.options.map(opt => (
                         <button key={opt.value} onClick={() => handleOption(opt.value, opt.label)}
-                          className="text-[11px] font-medium px-3 py-1.5 bg-white border border-gray-200 rounded-xl hover:bg-[#1A2A52] hover:text-white hover:border-[#1A2A52] transition-colors shadow-sm">
+                          className="text-xs font-medium px-3 py-1.5 bg-white border border-gray-200 rounded-xl hover:bg-brand hover:text-white hover:border-brand transition-colors shadow-sm">
                           {opt.label}
                         </button>
                       ))}
@@ -231,8 +231,8 @@ export default function SupplierOnboardingBot({ onClose }: { onClose?: () => voi
         ))}
         {loading && (
           <div className="flex gap-2.5">
-            <div className="size-7 rounded-xl bg-[#1A2A52] flex items-center justify-center shrink-0"><Building2 className="size-3.5 text-[#C8A04D]"/></div>
-            <div className="bg-white border border-gray-100 px-4 py-3 rounded-2xl shadow-sm"><div className="flex gap-1">{[0,150,300].map(d => <div key={d} className="size-1.5 bg-[#1A2A52] rounded-full animate-bounce" style={{animationDelay:`${d}ms`}}/>)}</div></div>
+            <div className="size-7 rounded-xl bg-brand flex items-center justify-center shrink-0"><Building2 className="size-3.5 text-celadon"/></div>
+            <div className="bg-white border border-gray-100 px-4 py-3 rounded-2xl shadow-sm"><div className="flex gap-1">{[0,150,300].map(d => <div key={d} className="size-1.5 bg-brand rounded-full animate-bounce" style={{animationDelay:`${d}ms`}}/>)}</div></div>
           </div>
         )}
         <div ref={bottomRef}/>
@@ -240,14 +240,14 @@ export default function SupplierOnboardingBot({ onClose }: { onClose?: () => voi
 
       {showInput && (
         <div className="px-4 pb-4 pt-2 border-t border-gray-100 shrink-0">
-          <div className="flex items-center gap-2 bg-gray-50 border border-gray-200 rounded-2xl px-4 py-2.5 focus-within:border-[#1A2A52] focus-within:bg-white transition-colors">
+          <div className="flex items-center gap-2 bg-gray-50 border border-gray-200 rounded-2xl px-4 py-2.5 focus-within:border-brand focus-within:bg-white transition-colors">
             <input value={input} onChange={e => setInput(e.target.value)}
               onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !loading) { e.preventDefault(); handleSend(); } }}
               placeholder={step === "NAME" ? "Enter full company legal name..." : step === "EMAIL" ? "e.g. procurement@company.com..." : step === "PHONE" ? "e.g. +91 98765 43210..." : step === "CONTACT" ? "e.g. Rajesh Kumar..." : step === "CITY" ? "e.g. Bengaluru..." : "Type your answer..."}
               disabled={loading}
               className="flex-1 text-xs bg-transparent outline-none text-gray-800 placeholder:text-gray-400 disabled:opacity-40"/>
             <button onClick={handleSend} disabled={!input.trim() || loading}
-              className="size-7 bg-[#1A2A52] rounded-xl flex items-center justify-center disabled:opacity-30 hover:bg-[#243766] transition-colors">
+              className="size-7 bg-brand rounded-xl flex items-center justify-center disabled:opacity-30 hover:bg-brand-hover transition-colors">
               {loading ? <Loader2 className="size-3 text-white animate-spin"/> : <Send className="size-3 text-white"/>}
             </button>
           </div>

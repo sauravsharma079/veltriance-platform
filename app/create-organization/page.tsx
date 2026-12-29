@@ -1,5 +1,6 @@
 "use client";
 
+import { BrandMark } from "@/components/BrandMark";
 import { useState, useEffect } from "react";
 
 function slugify(value: string) {
@@ -65,7 +66,7 @@ export default function CreateOrganizationPage() {
 
   if (pendingConfirmation) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#0B0F19] px-4">
+      <div className="min-h-screen flex items-center justify-center bg-ink px-4">
         <div className="w-full max-w-sm text-center bg-white rounded-2xl shadow-2xl p-8">
           <h1 className="text-lg font-semibold text-gray-900 mb-2">Check your email</h1>
           <p className="text-sm text-gray-500">
@@ -78,10 +79,10 @@ export default function CreateOrganizationPage() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#0B0F19] px-4 py-10">
+    <div className="min-h-screen flex items-center justify-center bg-ink px-4 py-10">
       <div className="w-full max-w-sm">
         <div className="text-center mb-8">
-          <div className="size-8 rounded bg-gradient-to-br from-[#1A2A52] to-[#C8A04D] mx-auto mb-3" />
+          <BrandMark className="size-8 mx-auto mb-3" />
           <h1 className="text-xl font-semibold text-white">Create your workspace</h1>
           <p className="text-sm text-white/40 mt-1">Set up Veltriance Procurement for your company.</p>
         </div>
@@ -98,7 +99,7 @@ export default function CreateOrganizationPage() {
           </Field>
 
           <Field label="Workspace URL">
-            <div className="flex items-center border border-gray-300 rounded-lg overflow-hidden focus-within:border-[#1A2A52] focus-within:ring-1 focus-within:ring-[#1A2A52]">
+            <div className="flex items-center border border-gray-300 rounded-lg overflow-hidden focus-within:border-brand focus-within:ring-1 focus-within:ring-brand">
               <input
                 required
                 value={slug}
@@ -127,7 +128,7 @@ export default function CreateOrganizationPage() {
           <button
             type="submit"
             disabled={loading}
-            className="w-full bg-[#1A2A52] text-white rounded-lg py-2.5 text-sm font-medium hover:bg-[#243766] transition-colors disabled:opacity-50 !mt-5"
+            className="w-full bg-brand text-white rounded-lg py-2.5 text-sm font-medium hover:bg-brand-hover transition-colors disabled:opacity-50 !mt-5"
           >
             {loading ? "Creating workspace…" : "Create workspace"}
           </button>
@@ -137,8 +138,8 @@ export default function CreateOrganizationPage() {
         </form>
       </div>
       <style jsx global>{`
-        .input { width: 100%; border: 1px solid #d1d5db; border-radius: 0.5rem; padding: 0.625rem 0.875rem; font-size: 0.875rem; outline: none; }
-        .input:focus { border-color: #1a2a52; box-shadow: 0 0 0 1px #1a2a52; }
+        .input { width: 100%; border: 1px solid var(--color-gray-300); border-radius: 0.5rem; padding: 0.625rem 0.875rem; font-size: 0.875rem; outline: none; }
+        .input:focus { border-color: var(--color-brand); box-shadow: 0 0 0 1px var(--color-brand); }
       `}</style>
     </div>
   );

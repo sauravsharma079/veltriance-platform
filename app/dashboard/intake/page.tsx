@@ -14,7 +14,7 @@ export default function IntakePage() {
   return (
     <>
     <IntakeAgent open={ariaOpen} onClose={() => setAriaOpen(false)} />
-    <div className="min-h-screen bg-[#F7F8FA] flex flex-col">
+    <div className="min-h-screen bg-canvas flex flex-col">
 
       {/* Top bar */}
       <div className="bg-white border-b border-gray-100 px-8 py-4 shrink-0 flex items-center justify-between">
@@ -24,11 +24,11 @@ export default function IntakePage() {
         </div>
         <div className="flex items-center gap-3">
           <Link href="/dashboard/requisitions"
-            className="flex items-center gap-1.5 text-sm text-gray-500 hover:text-[#1A2A52] transition-colors">
+            className="flex items-center gap-1.5 text-sm text-gray-500 hover:text-brand transition-colors">
             <FileText className="size-4" /> View requisitions
           </Link>
           <Link href="/dashboard/purchase-orders"
-            className="flex items-center gap-1.5 text-sm text-gray-500 hover:text-[#1A2A52] transition-colors">
+            className="flex items-center gap-1.5 text-sm text-gray-500 hover:text-brand transition-colors">
             <Package className="size-4" /> Purchase orders
           </Link>
         </div>
@@ -38,15 +38,15 @@ export default function IntakePage() {
 
         {/* LEFT: Start CTA */}
         <div className="flex-1 p-6 flex flex-col items-center justify-center min-w-0" style={{ maxWidth: 640 }}>
-          <div className="size-16 rounded-2xl bg-[#1A2A52]/8 flex items-center justify-center mb-5">
-            <Sparkles className="size-7 text-[#1A2A52]" />
+          <div className="size-16 rounded-2xl bg-brand/8 flex items-center justify-center mb-5">
+            <Sparkles className="size-7 text-brand" />
           </div>
           <h2 className="text-lg font-semibold text-gray-900 mb-1.5">Start a new request</h2>
           <p className="text-sm text-gray-500 text-center max-w-sm mb-6">
             Tell Aria what you need in plain English — it checks the catalog and supplier directory, fills in the rest, and submits it for approval.
           </p>
           <button onClick={() => setAriaOpen(true)}
-            className="flex items-center gap-2 bg-[#1A2A52] text-white text-sm font-semibold px-5 py-2.5 rounded-xl hover:bg-[#243766] transition-colors">
+            className="flex items-center gap-2 bg-brand text-white text-sm font-semibold px-5 py-2.5 rounded-xl hover:bg-brand-hover transition-colors">
             <Sparkles className="size-4" /> Ask Aria
           </button>
           <Link href="/dashboard/intake/form"
@@ -103,7 +103,7 @@ export default function IntakePage() {
               ].map(r => (
                 <div key={r.range} className="flex items-center justify-between bg-gray-50 rounded-xl px-3 py-2.5">
                   <span className="text-xs font-semibold text-gray-800">{r.range}</span>
-                  <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full ${r.color}`}>{r.route}</span>
+                  <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${r.color}`}>{r.route}</span>
                 </div>
               ))}
             </div>
@@ -122,7 +122,7 @@ export default function IntakePage() {
                 "Submit for approval instantly",
               ].map(f => (
                 <div key={f} className="flex items-center gap-2 text-xs text-gray-700">
-                  <Zap className="size-3 text-[#C8A04D] shrink-0" />
+                  <Zap className="size-3 text-moss shrink-0" />
                   {f}
                 </div>
               ))}
@@ -140,10 +140,10 @@ export default function IntakePage() {
                 { href: "/dashboard/suppliers",     label: "Supplier directory",     icon: Shield       },
               ].map(l => (
                 <Link key={l.href} href={l.href}
-                  className="flex items-center gap-2.5 text-xs text-gray-600 hover:text-[#1A2A52] hover:bg-gray-50 px-3 py-2.5 rounded-xl transition-all group">
-                  <l.icon className="size-4 text-gray-400 group-hover:text-[#1A2A52] transition-colors" />
+                  className="flex items-center gap-2.5 text-xs text-gray-600 hover:text-brand hover:bg-gray-50 px-3 py-2.5 rounded-xl transition-all group">
+                  <l.icon className="size-4 text-gray-400 group-hover:text-brand transition-colors" />
                   <span className="flex-1">{l.label}</span>
-                  <ArrowRight className="size-3 text-gray-300 group-hover:text-[#1A2A52]" />
+                  <ArrowRight className="size-3 text-gray-300 group-hover:text-brand" />
                 </Link>
               ))}
             </div>

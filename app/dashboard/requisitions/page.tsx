@@ -58,7 +58,7 @@ export default function RequisitionsPage() {
           </a>
           <button
             onClick={() => setShowReqUpload(true)}
-            className="flex items-center gap-1.5 text-sm font-medium text-[#1A2A52] border border-[#1A2A52]/20 px-3 py-1.5 rounded-lg hover:bg-[#1A2A52]/5"
+            className="flex items-center gap-1.5 text-sm font-medium text-brand border border-brand/20 px-3 py-1.5 rounded-lg hover:bg-brand/5"
           >
             <Upload className="size-3.5" />Upload CSV
           </button>
@@ -86,7 +86,7 @@ export default function RequisitionsPage() {
           <div className="px-5 py-10 text-center">
             <FileText className="size-8 text-gray-300 mx-auto mb-2" />
             <p className="text-sm text-gray-400">No requisitions yet.</p>
-            <Link href="/dashboard/intake" className="text-sm text-[#1A2A52] font-medium hover:underline mt-1 inline-block">
+            <Link href="/dashboard/intake" className="text-sm text-brand font-medium hover:underline mt-1 inline-block">
               Submit your first request
             </Link>
           </div>
@@ -105,7 +105,7 @@ export default function RequisitionsPage() {
               {requisitions.map((r) => (
                 <tr key={r.id} className="border-b border-gray-50 last:border-0 hover:bg-gray-50/60">
                   <td className="px-5 py-3.5">
-                    <Link href={`/dashboard/requisitions/${r.id}`} className="font-medium text-[#1A2A52] hover:underline">
+                    <Link href={`/dashboard/requisitions/${r.id}`} className="font-medium text-brand hover:underline">
                       {r.requisitionNumber}
                     </Link>
                   </td>

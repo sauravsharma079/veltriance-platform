@@ -69,7 +69,7 @@ export default function OnboardPage() {
   const setF = (k: string, v: string | boolean) => setForm(f => ({ ...f, [k]: v }));
   // A plain function returning JSX, not a component: a component defined here would be re-created on every
   // keystroke, remounting the input and dropping focus after each character typed.
-  const fieldEl = (f: Field) => <label key={f.key} className="block text-xs text-gray-500">{f.label}<input disabled={!edit} value={str(f.key)} placeholder={f.placeholder} onChange={e => setF(f.key, e.target.value)} className={input} />{f.helpText && <span className="text-[11px] text-gray-400">{f.helpText}</span>}</label>;
+  const fieldEl = (f: Field) => <label key={f.key} className="block text-xs text-gray-500">{f.label}<input disabled={!edit} value={str(f.key)} placeholder={f.placeholder} onChange={e => setF(f.key, e.target.value)} className={input} />{f.helpText && <span className="text-xs text-gray-400">{f.helpText}</span>}</label>;
   const fieldStatus = (key: string) => cl.items.find(i => i.key === key);
   const detailsPayload = { action: "save_details", country, fields: form };
 
@@ -81,7 +81,7 @@ export default function OnboardPage() {
 
       <div className="mt-5 bg-white border border-gray-300 rounded-xl p-4">
         <div className="flex items-center justify-between text-xs text-gray-500"><span>{cl.percent}% complete</span><span>{cl.missing.length === 0 ? "Everything required is in" : `${cl.missing.length} item${cl.missing.length > 1 ? "s" : ""} left`}</span></div>
-        <div className="h-2 bg-gray-100 rounded-full mt-2 overflow-hidden"><div className="h-full bg-[#1A2A52] transition-all" style={{ width: `${cl.percent}%` }} /></div>
+        <div className="h-2 bg-gray-100 rounded-full mt-2 overflow-hidden"><div className="h-full bg-brand transition-all" style={{ width: `${cl.percent}%` }} /></div>
         {cl.missing.length > 0 && <ul className="mt-3 text-xs text-gray-600 grid sm:grid-cols-2 gap-x-6 gap-y-1">{cl.missing.map(m => <li key={m.key}><span className={m.status === "invalid" ? "text-red-600" : "text-amber-600"}>●</span> {m.label}{m.detail ? <span className="text-gray-400"> — {m.detail}</span> : ""}</li>)}</ul>}
       </div>
 
@@ -93,7 +93,7 @@ export default function OnboardPage() {
         <section className={card}>
           <h2 className="text-sm font-semibold text-gray-900">1. Company, tax &amp; bank details</h2>
           <div className="grid sm:grid-cols-2 gap-3">
-            <label className="block text-xs text-gray-500">Country of registration<select disabled={!edit} value={country} onChange={e => setCountry(e.target.value)} className={input}>{d.countries.map(c => <option key={c}>{c}</option>)}</select><span className="text-[11px] text-gray-400">Save after changing — the tax and document requirements depend on it.</span></label>
+            <label className="block text-xs text-gray-500">Country of registration<select disabled={!edit} value={country} onChange={e => setCountry(e.target.value)} className={input}>{d.countries.map(c => <option key={c}>{c}</option>)}</select><span className="text-xs text-gray-400">Save after changing — the tax and document requirements depend on it.</span></label>
             <label className="block text-xs text-gray-500">Legal company name<input disabled={!edit} value={str("legalName")} onChange={e => setF("legalName", e.target.value)} className={input} /></label>
             <label className="block text-xs text-gray-500">Type of business<select disabled={!edit} value={str("businessType")} onChange={e => setF("businessType", e.target.value)} className={input}><option value="">Select…</option>{["Private Limited Company", "Public Limited Company", "Partnership / LLP", "Sole Proprietorship", "Other"].map(t => <option key={t}>{t}</option>)}</select></label>
             {rq.taxFields.map(fieldEl)}
@@ -103,7 +103,7 @@ export default function OnboardPage() {
           <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wide pt-2">Registered address</h3>
           <div className="grid sm:grid-cols-2 gap-3">{fieldEl({ key: "regAddressLine1", label: "Address" })}{fieldEl({ key: "regCity", label: "City" })}{fieldEl({ key: "regState", label: "State / region" })}{fieldEl({ key: "regPostal", label: "Postal code" })}</div>
           <div className="flex flex-wrap gap-4 text-xs text-gray-600 pt-1">{[["womenOwned", "Women-owned"], ["minorityOwned", "Minority-owned"], ["smallBusiness", "Small business"]].map(([k, l]) => <label key={k} className="flex items-center gap-1.5"><input disabled={!edit} type="checkbox" checked={!!form[k]} onChange={e => setF(k, e.target.checked)} />{l}</label>)}</div>
-          {edit && <button disabled={!!busy} onClick={() => post("details", detailsPayload, "Details saved.")} className={`${btn} bg-[#1A2A52] text-white`}>{busy === "details" ? "Saving…" : "Save details"}</button>}
+          {edit && <button disabled={!!busy} onClick={() => post("details", detailsPayload, "Details saved.")} className={`${btn} bg-brand text-white`}>{busy === "details" ? "Saving…" : "Save details"}</button>}
         </section>
 
         <section className={card}>
@@ -116,7 +116,7 @@ export default function OnboardPage() {
               return (
                 <div key={doc.type} className="py-3 flex flex-wrap items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="text-sm text-gray-900">{doc.label} {doc.required ? <span className="text-[10px] text-red-500">required</span> : <span className="text-[10px] text-gray-400">optional</span>}</p>
+                    <p className="text-sm text-gray-900">{doc.label} {doc.required ? <span className="text-[11px] text-red-500">required</span> : <span className="text-[11px] text-gray-400">optional</span>}</p>
                     {mine.map(x => <p key={x.id} className="text-xs text-gray-500">{x.name} · <span className={x.status === "REJECTED" ? "text-red-600" : x.status === "VERIFIED" ? "text-emerald-600" : "text-gray-500"}>{x.status.toLowerCase()}</span>{x.rejectedNote ? ` — ${x.rejectedNote}` : ""}</p>)}
                     {it?.status === "invalid" && it.detail && <p className="text-xs text-red-600">{it.detail}</p>}
                   </div>
@@ -135,8 +135,8 @@ export default function OnboardPage() {
               <span className="flex gap-4 shrink-0">{[true, false].map(v => <label key={String(v)} className="flex items-center gap-1"><input disabled={!edit} type="radio" name={x.key} checked={decl[x.key] === v} onChange={() => setDecl({ ...decl, [x.key]: v })} />{v ? "Yes" : "No"}</label>)}</span>
             </div>
           ))}
-          <p className="text-[11px] text-gray-400">These are your own statements and may be checked. Please answer honestly.</p>
-          {edit && <button disabled={!!busy || Object.values(decl).some(v => v === null)} onClick={() => post("decl", { action: "save_declarations", values: Object.fromEntries(Object.entries(decl).filter(([, v]) => v !== null)) }, "Declarations saved.")} className={`${btn} bg-[#1A2A52] text-white`}>{busy === "decl" ? "Saving…" : "Save declarations"}</button>}
+          <p className="text-xs text-gray-400">These are your own statements and may be checked. Please answer honestly.</p>
+          {edit && <button disabled={!!busy || Object.values(decl).some(v => v === null)} onClick={() => post("decl", { action: "save_declarations", values: Object.fromEntries(Object.entries(decl).filter(([, v]) => v !== null)) }, "Declarations saved.")} className={`${btn} bg-brand text-white`}>{busy === "decl" ? "Saving…" : "Save declarations"}</button>}
         </section>
 
         {d.questions.length > 0 && (
@@ -146,9 +146,9 @@ export default function OnboardPage() {
               <label key={q.fieldKey} className="block text-xs text-gray-600">{q.name}{q.required && <span className="text-red-500"> *</span>}
                 {q.options?.length ? <select disabled={!edit} value={answers[q.fieldKey] ?? ""} onChange={e => setAnswers({ ...answers, [q.fieldKey]: e.target.value })} className={input}><option value="">Select…</option>{q.options.map(o => <option key={o}>{o}</option>)}</select>
                   : <input disabled={!edit} value={answers[q.fieldKey] ?? ""} onChange={e => setAnswers({ ...answers, [q.fieldKey]: e.target.value })} className={input} />}
-                {q.helpText && <span className="text-[11px] text-gray-400">{q.helpText}</span>}</label>
+                {q.helpText && <span className="text-xs text-gray-400">{q.helpText}</span>}</label>
             ))}
-            {edit && <button disabled={!!busy} onClick={() => post("ans", { action: "save_answers", answers }, "Answers saved.")} className={`${btn} bg-[#1A2A52] text-white`}>{busy === "ans" ? "Saving…" : "Save answers"}</button>}
+            {edit && <button disabled={!!busy} onClick={() => post("ans", { action: "save_answers", answers }, "Answers saved.")} className={`${btn} bg-brand text-white`}>{busy === "ans" ? "Saving…" : "Save answers"}</button>}
           </section>
         )}
 
@@ -176,5 +176,5 @@ function UploadButton({ label, busy, onFile }: { label: string; busy: boolean; o
 }
 
 function Shell({ children }: { children: React.ReactNode }) {
-  return <div className="min-h-screen bg-[#F7F8FA]"><div className="max-w-3xl mx-auto px-5 py-10">{children}<p className="mt-10 text-[11px] text-gray-300">Secured by Veltriance</p></div></div>;
+  return <div className="min-h-screen bg-canvas"><div className="max-w-3xl mx-auto px-5 py-10">{children}<p className="mt-10 text-xs text-gray-400">Secured by Veltriance</p></div></div>;
 }

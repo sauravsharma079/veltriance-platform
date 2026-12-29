@@ -13,7 +13,7 @@ const TYPE_ICON: Record<string, React.ReactNode> = {
   approval_needed: <CheckSquare className="size-4 text-amber-500" />,
   approved: <CheckSquare className="size-4 text-green-500" />,
   rejected: <X className="size-4 text-red-500" />,
-  suppliers: <Building2 className="size-4 text-[#1A2A52]" />,
+  suppliers: <Building2 className="size-4 text-brand" />,
   default: <FileText className="size-4 text-gray-400" />,
 };
 
@@ -65,7 +65,7 @@ export function NotificationCenter() {
       >
         <Bell className="size-4.5" />
         {unread > 0 && (
-          <span className="absolute top-1 right-1 size-4 bg-red-500 text-white text-[9px] font-bold rounded-full flex items-center justify-center">
+          <span className="absolute top-1 right-1 size-4 bg-red-500 text-white text-[11px] font-bold rounded-full flex items-center justify-center">
             {unread > 9 ? "9+" : unread}
           </span>
         )}
@@ -96,7 +96,7 @@ export function NotificationCenter() {
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium text-gray-800">{n.title}</p>
                     <p className="text-xs text-gray-500 truncate mt-0.5">{n.body}</p>
-                    <p className="text-[10px] text-gray-400 mt-1">{timeAgo(n.createdAt)}</p>
+                    <p className="text-[11px] text-gray-400 mt-1">{timeAgo(n.createdAt)}</p>
                   </div>
                   {n.urgent && <span className="size-2 rounded-full bg-amber-500 shrink-0 mt-2" />}
                 </Link>
@@ -106,7 +106,7 @@ export function NotificationCenter() {
 
           <div className="px-4 py-2.5 border-t border-gray-100">
             <Link href="/dashboard/approvals" onClick={() => setOpen(false)}
-              className="text-xs text-[#1A2A52] font-medium hover:underline">
+              className="text-xs text-brand font-medium hover:underline">
               View all approvals →
             </Link>
           </div>

@@ -595,9 +595,9 @@ export function IntakeAgent({ open, onClose }: { open: boolean; onClose: () => v
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={e => e.target === e.currentTarget && onClose()}>
       <div className="relative w-full max-w-lg bg-white rounded-2xl shadow-2xl border border-gray-100 flex flex-col overflow-hidden" style={{ height: "min(680px, 90vh)" }}>
-        <div className="bg-gradient-to-r from-[#1A2A52] to-[#2D5A9B] px-5 py-4 flex items-center gap-3 shrink-0">
+        <div className="bg-gradient-to-r from-brand to-brand-light px-5 py-4 flex items-center gap-3 shrink-0">
           <div className="size-9 rounded-xl bg-white/15 flex items-center justify-center shrink-0"><Sparkles className="size-4 text-white" /></div>
-          <div className="flex-1"><p className="text-sm font-bold text-white">Aria</p><p className="text-[10px] text-white/60">Conversational procurement intake</p></div>
+          <div className="flex-1"><p className="text-sm font-bold text-white">Aria</p><p className="text-[11px] text-white/60">Conversational procurement intake</p></div>
           <button onClick={onClose} className="text-white/60 hover:text-white"><X className="size-4" /></button>
         </div>
 
@@ -605,12 +605,12 @@ export function IntakeAgent({ open, onClose }: { open: boolean; onClose: () => v
           {messages.map((msg, i) => (
             <div key={i}>
               {msg.role === "loading" ? (
-                <div className="flex items-center gap-2 text-xs text-gray-400 py-1 pl-1"><Loader2 className="size-3.5 animate-spin shrink-0 text-[#1A2A52]" /><span>{msg.text}</span></div>
+                <div className="flex items-center gap-2 text-xs text-gray-400 py-1 pl-1"><Loader2 className="size-3.5 animate-spin shrink-0 text-brand" /><span>{msg.text}</span></div>
               ) : msg.role === "user" ? (
-                <div className="flex justify-end"><div className="max-w-[80%] bg-[#1A2A52] text-white text-xs px-4 py-2.5 rounded-2xl rounded-br-sm leading-relaxed shadow-sm">{msg.text}</div></div>
+                <div className="flex justify-end"><div className="max-w-[80%] bg-brand text-white text-xs px-4 py-2.5 rounded-2xl rounded-br-sm leading-relaxed shadow-sm">{msg.text}</div></div>
               ) : (
                 <div className="flex gap-2.5 items-end">
-                  <div className={`size-7 rounded-full flex items-center justify-center shrink-0 mb-0.5 shadow-sm ${msg.role === "success" ? "bg-emerald-500" : msg.role === "error" ? "bg-red-500" : "bg-[#1A2A52]"}`}>
+                  <div className={`size-7 rounded-full flex items-center justify-center shrink-0 mb-0.5 shadow-sm ${msg.role === "success" ? "bg-emerald-500" : msg.role === "error" ? "bg-red-500" : "bg-brand"}`}>
                     {msg.role === "success" ? <CheckCircle2 className="size-4 text-white" /> : msg.role === "error" ? <AlertCircle className="size-4 text-white" /> : <Sparkles className="size-3.5 text-white" />}
                   </div>
                   <div className="flex-1 min-w-0 space-y-2">
@@ -621,8 +621,8 @@ export function IntakeAgent({ open, onClose }: { open: boolean; onClose: () => v
                       <div className="space-y-1.5 pl-0.5">
                         {msg.options.map((opt, oi) => (
                           <button key={oi} onClick={() => !busy && handleOption(opt)} disabled={busy}
-                            className="flex items-center gap-2 text-left w-full text-xs font-medium bg-white border border-gray-200 hover:border-[#1A2A52] hover:bg-[#1A2A52]/5 text-gray-700 hover:text-[#1A2A52] px-3 py-2 rounded-xl transition-all duration-150 disabled:opacity-50 shadow-sm">
-                            <ChevronRight className="size-3 text-[#C8A04D] shrink-0" /><span>{opt}</span>
+                            className="flex items-center gap-2 text-left w-full text-xs font-medium bg-white border border-gray-200 hover:border-brand hover:bg-brand/5 text-gray-700 hover:text-brand px-3 py-2 rounded-xl transition-all duration-150 disabled:opacity-50 shadow-sm">
+                            <ChevronRight className="size-3 text-moss shrink-0" /><span>{opt}</span>
                           </button>
                         ))}
                       </div>
@@ -634,7 +634,7 @@ export function IntakeAgent({ open, onClose }: { open: boolean; onClose: () => v
           ))}
           {step === "COA_PICK" && draft && (
             <div className="flex gap-2.5 items-end">
-              <div className="size-7 rounded-full flex items-center justify-center shrink-0 mb-0.5 shadow-sm bg-[#1A2A52]"><Sparkles className="size-3.5 text-white" /></div>
+              <div className="size-7 rounded-full flex items-center justify-center shrink-0 mb-0.5 shadow-sm bg-brand"><Sparkles className="size-3.5 text-white" /></div>
               <div className="flex-1 min-w-0 bg-white border border-gray-100 rounded-2xl rounded-bl-sm shadow-sm p-3">
                 <GlCodingPanel
                   chartOfAccountId={draft.chartOfAccountId}
@@ -644,7 +644,7 @@ export function IntakeAgent({ open, onClose }: { open: boolean; onClose: () => v
                   compact
                 />
                 <button onClick={confirmCoaStep} disabled={busy}
-                  className="mt-3 w-full bg-[#1A2A52] text-white text-xs font-medium py-2 rounded-lg hover:bg-[#243766] transition-colors disabled:opacity-50">
+                  className="mt-3 w-full bg-brand text-white text-xs font-medium py-2 rounded-lg hover:bg-brand-hover transition-colors disabled:opacity-50">
                   Confirm & continue
                 </button>
               </div>
@@ -654,7 +654,7 @@ export function IntakeAgent({ open, onClose }: { open: boolean; onClose: () => v
         </div>
 
         <div className="px-4 py-3 border-t border-gray-100 shrink-0 bg-white">
-          <div className="flex items-center gap-2 bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 focus-within:border-[#1A2A52] focus-within:ring-1 focus-within:ring-[#1A2A52]/15 transition-all">
+          <div className="flex items-center gap-2 bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 focus-within:border-brand focus-within:ring-1 focus-within:ring-brand/15 transition-all">
             <input
               ref={inputRef} value={input} onChange={e => setInput(e.target.value)}
               onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !busy) { e.preventDefault(); handleSend(); } }}
@@ -662,11 +662,11 @@ export function IntakeAgent({ open, onClose }: { open: boolean; onClose: () => v
               disabled={busy || !!missingConfig}
               className="flex-1 text-xs bg-transparent outline-none text-gray-800 placeholder:text-gray-400 disabled:opacity-40"
             />
-            <button onClick={() => handleSend()} disabled={!input.trim() || busy || !!missingConfig} className="size-7 bg-[#1A2A52] rounded-lg flex items-center justify-center disabled:opacity-30 hover:bg-[#243766] transition-colors shrink-0">
+            <button onClick={() => handleSend()} disabled={!input.trim() || busy || !!missingConfig} className="size-7 bg-brand rounded-lg flex items-center justify-center disabled:opacity-30 hover:bg-brand-hover transition-colors shrink-0">
               {busy ? <Loader2 className="size-3 text-white animate-spin" /> : <Send className="size-3 text-white" />}
             </button>
           </div>
-          {confidence === "heuristic" && step !== "WELCOME" && <p className="text-[9px] text-amber-500 mt-1 text-center">No LLM connected — using keyword extraction. Set GROQ_API_KEY (free, no card) for real understanding.</p>}
+          {confidence === "heuristic" && step !== "WELCOME" && <p className="text-[11px] text-amber-500 mt-1 text-center">No LLM connected — using keyword extraction. Set GROQ_API_KEY (free, no card) for real understanding.</p>}
         </div>
 
         {missingConfig && (
@@ -679,7 +679,7 @@ export function IntakeAgent({ open, onClose }: { open: boolean; onClose: () => v
                 Contact your Admin team to configure this under <strong>Admin → Lookups</strong> (type: {missingConfig.lookupType}).
               </p>
               <button onClick={dismissMissingConfig}
-                className="w-full bg-[#1A2A52] text-white text-xs font-medium py-2 rounded-lg hover:bg-[#243766] transition-colors">
+                className="w-full bg-brand text-white text-xs font-medium py-2 rounded-lg hover:bg-brand-hover transition-colors">
                 OK, continue without it
               </button>
             </div>

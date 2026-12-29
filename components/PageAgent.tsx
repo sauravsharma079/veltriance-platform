@@ -273,7 +273,7 @@ export function PageAgent() {
       <button
         onClick={() => setOpen(v => !v)}
         className={`fixed bottom-6 right-6 z-40 size-13 rounded-full shadow-lg flex items-center justify-center transition-all ${
-          open ? "bg-gray-700 rotate-45" : "bg-gradient-to-br from-[#1A2A52] to-[#2D5A9B] hover:scale-105"
+          open ? "bg-gray-700 rotate-45" : "bg-gradient-to-br from-brand to-brand-light hover:scale-105"
         }`}
         style={{ width: 52, height: 52 }}
         aria-label="Open assistant">
@@ -283,7 +283,7 @@ export function PageAgent() {
         }
         {/* Pulse ring */}
         {!open && (
-          <span className="absolute inset-0 rounded-full ring-4 ring-[#1A2A52]/30 animate-ping" style={{ animationDuration: "2.5s" }} />
+          <span className="absolute inset-0 rounded-full ring-4 ring-brand/30 animate-ping" style={{ animationDuration: "2.5s" }} />
         )}
       </button>
 
@@ -293,13 +293,13 @@ export function PageAgent() {
           style={{ maxHeight: "min(520px, calc(100vh - 120px))" }}>
 
           {/* Header */}
-          <div className="bg-gradient-to-r from-[#1A2A52] to-[#2D5A9B] px-4 py-3 flex items-center gap-3">
+          <div className="bg-gradient-to-r from-brand to-brand-light px-4 py-3 flex items-center gap-3">
             <div className="size-8 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
               <Sparkles className="size-4 text-white" />
             </div>
             <div className="flex-1 min-w-0">
               <p className="text-sm font-semibold text-white leading-tight">Veltriance Assistant</p>
-              <p className="text-[10px] text-white/60 truncate">{ctx.page}</p>
+              <p className="text-[11px] text-white/60 truncate">{ctx.page}</p>
             </div>
             <button onClick={() => setOpen(false)} className="text-white/50 hover:text-white transition-colors">
               <X className="size-4" />
@@ -308,28 +308,28 @@ export function PageAgent() {
 
           {/* Quick actions */}
           <div className="px-3 pt-3 pb-2 border-b border-gray-100 space-y-1">
-            <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide px-1 mb-1.5">Quick actions</p>
+            <p className="text-[11px] font-semibold text-gray-400 uppercase tracking-wide px-1 mb-1.5">Quick actions</p>
             {ctx.actions.map((a, i) => (
               a.href ? (
                 <Link key={i} href={a.href} onClick={() => setOpen(false)}
-                  className="flex items-center justify-between px-3 py-2 rounded-xl hover:bg-[#1A2A52]/5 transition-colors group">
+                  className="flex items-center justify-between px-3 py-2 rounded-xl hover:bg-brand/5 transition-colors group">
                   <div className="min-w-0">
-                    <p className="text-xs font-medium text-gray-800 group-hover:text-[#1A2A52]">{a.label}</p>
-                    <p className="text-[10px] text-gray-400">{a.description}</p>
+                    <p className="text-xs font-medium text-gray-800 group-hover:text-brand">{a.label}</p>
+                    <p className="text-[11px] text-gray-400">{a.description}</p>
                   </div>
-                  <ExternalLink className="size-3 text-gray-300 group-hover:text-[#1A2A52] shrink-0 ml-2" />
+                  <ExternalLink className="size-3 text-gray-300 group-hover:text-brand shrink-0 ml-2" />
                 </Link>
               ) : (
                 <button key={i} onClick={() => {
                   const reply = respond(a.label);
                   setMessages(m => [...m, { role: "user", text: a.label }, { role: "agent", text: reply }]);
                 }}
-                  className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-[#1A2A52]/5 transition-colors group text-left">
+                  className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-brand/5 transition-colors group text-left">
                   <div className="min-w-0">
-                    <p className="text-xs font-medium text-gray-800 group-hover:text-[#1A2A52]">{a.label}</p>
-                    <p className="text-[10px] text-gray-400">{a.description}</p>
+                    <p className="text-xs font-medium text-gray-800 group-hover:text-brand">{a.label}</p>
+                    <p className="text-[11px] text-gray-400">{a.description}</p>
                   </div>
-                  <ChevronRight className="size-3 text-gray-300 group-hover:text-[#1A2A52] shrink-0 ml-2" />
+                  <ChevronRight className="size-3 text-gray-300 group-hover:text-brand shrink-0 ml-2" />
                 </button>
               )
             ))}
@@ -340,13 +340,13 @@ export function PageAgent() {
             {messages.map((msg, i) => (
               <div key={i} className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}>
                 {msg.role === "agent" && (
-                  <div className="size-6 rounded-full bg-gradient-to-br from-[#1A2A52] to-[#2D5A9B] flex items-center justify-center shrink-0 mr-1.5 mt-0.5">
+                  <div className="size-6 rounded-full bg-gradient-to-br from-brand to-brand-light flex items-center justify-center shrink-0 mr-1.5 mt-0.5">
                     <Sparkles className="size-3 text-white" />
                   </div>
                 )}
                 <div className={`max-w-[85%] px-3 py-2 rounded-2xl text-xs leading-relaxed space-y-0.5 ${
                   msg.role === "user"
-                    ? "bg-[#1A2A52] text-white rounded-br-sm"
+                    ? "bg-brand text-white rounded-br-sm"
                     : "bg-gray-100 text-gray-800 rounded-bl-sm"
                 }`}>
                   {renderText(msg.text)}
@@ -358,7 +358,7 @@ export function PageAgent() {
 
           {/* Input */}
           <div className="px-3 pb-3 pt-2 border-t border-gray-100">
-            <div className="flex items-center gap-2 bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 focus-within:border-[#1A2A52] focus-within:ring-1 focus-within:ring-[#1A2A52]/20 transition-all">
+            <div className="flex items-center gap-2 bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 focus-within:border-brand focus-within:ring-1 focus-within:ring-brand/20 transition-all">
               <input
                 value={input}
                 onChange={e => setInput(e.target.value)}
@@ -366,7 +366,7 @@ export function PageAgent() {
                 placeholder="Ask me anything…"
                 className="flex-1 text-xs bg-transparent outline-none text-gray-700 placeholder:text-gray-400" />
               <button onClick={send} disabled={!input.trim()}
-                className="size-6 rounded-lg bg-[#1A2A52] flex items-center justify-center disabled:opacity-30 transition-opacity shrink-0">
+                className="size-6 rounded-lg bg-brand flex items-center justify-center disabled:opacity-30 transition-opacity shrink-0">
                 <Send className="size-3 text-white" />
               </button>
             </div>

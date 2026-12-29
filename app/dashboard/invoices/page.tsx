@@ -43,7 +43,7 @@ export default function InvoicesPage() {
         </div>
         <div className="flex gap-2">
           {settings && <button onClick={() => setShowRules(s => !s)} className="flex items-center gap-1.5 text-xs px-3 py-2 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50"><Settings2 className="size-3.5" />Match rules</button>}
-          <Link href="/dashboard/invoices/new" className="flex items-center gap-1.5 text-xs px-3 py-2 rounded-lg bg-[#1A2A52] text-white hover:bg-[#14203f]"><Plus className="size-3.5" />Enter invoice</Link>
+          <Link href="/dashboard/invoices/new" className="flex items-center gap-1.5 text-xs px-3 py-2 rounded-lg bg-brand text-white hover:bg-brand-deep"><Plus className="size-3.5" />Enter invoice</Link>
         </div>
       </div>
 
@@ -55,8 +55,8 @@ export default function InvoicesPage() {
             <label>Quantity may exceed what was received by (%)<br /><input disabled={!settings.canEdit} type="number" min="0" max="25" step="0.5" value={settings.qtyPct} onChange={e => setSettings({ ...settings, qtyPct: Number(e.target.value) })} className={`${input} w-24 mt-1`} /></label>
             <label className="flex items-center gap-2"><input disabled={!settings.canEdit} type="checkbox" checked={settings.autoApprove} onChange={e => setSettings({ ...settings, autoApprove: e.target.checked })} />Approve clean matches automatically</label>
           </div>
-          <p className="text-[11px] text-gray-400">A price or quantity outside these limits becomes an exception for a person to decide. With automatic approval off, even clean matches wait for someone other than the person who entered them.</p>
-          {settings.canEdit ? <div className="flex items-center gap-3"><button onClick={saveRules} className="text-xs px-3 py-1.5 rounded-lg bg-[#1A2A52] text-white">Save rules</button>{saved && <span className="text-xs text-gray-500">{saved}</span>}</div> : <p className="text-[11px] text-gray-400">Only an Admin can change these.</p>}
+          <p className="text-xs text-gray-400">A price or quantity outside these limits becomes an exception for a person to decide. With automatic approval off, even clean matches wait for someone other than the person who entered them.</p>
+          {settings.canEdit ? <div className="flex items-center gap-3"><button onClick={saveRules} className="text-xs px-3 py-1.5 rounded-lg bg-brand text-white">Save rules</button>{saved && <span className="text-xs text-gray-500">{saved}</span>}</div> : <p className="text-xs text-gray-400">Only an Admin can change these.</p>}
         </div>
       )}
 
@@ -71,7 +71,7 @@ export default function InvoicesPage() {
       <div className="bg-white border border-gray-200 rounded-xl overflow-x-auto">
         {loading ? <p className="p-8 text-sm text-gray-400">Loading…</p> : rows.length === 0 ? <p className="p-10 text-center text-sm text-gray-400">No invoices yet.</p> : (
           <table className="w-full text-sm">
-            <thead><tr className="text-left text-[11px] uppercase tracking-wide text-gray-400 border-b border-gray-100"><th className="px-4 py-3">Invoice</th><th className="px-4 py-3">Supplier</th><th className="px-4 py-3">PO</th><th className="px-4 py-3 text-right">Total</th><th className="px-4 py-3">Due</th><th className="px-4 py-3">Status</th></tr></thead>
+            <thead><tr className="text-left text-xs uppercase tracking-wide text-gray-400 border-b border-gray-100"><th className="px-4 py-3">Invoice</th><th className="px-4 py-3">Supplier</th><th className="px-4 py-3">PO</th><th className="px-4 py-3 text-right">Total</th><th className="px-4 py-3">Due</th><th className="px-4 py-3">Status</th></tr></thead>
             <tbody className="divide-y divide-gray-50">
               {rows.map(r => (
                 <tr key={r.id} className="hover:bg-gray-50/60">
@@ -80,7 +80,7 @@ export default function InvoicesPage() {
                   <td className="px-4 py-3 text-gray-600">{r.purchaseOrder ? <Link href={`/dashboard/purchase-orders/${r.purchaseOrder.id}`} className="hover:underline">{r.purchaseOrder.poNumber}</Link> : "—"}</td>
                   <td className="px-4 py-3 text-right text-gray-700">{r.currency} {Number(r.totalAmount).toLocaleString()}</td>
                   <td className="px-4 py-3 text-gray-600">{r.dueDate ? new Date(r.dueDate).toLocaleDateString() : "—"}</td>
-                  <td className="px-4 py-3"><span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${INVOICE_STATUS_STYLE[r.status]}`}>{r.status.toLowerCase()}</span>{r.status === "EXCEPTION" && <span className="ml-2 text-[10px] text-red-600">{r.issues} issue{r.issues > 1 ? "s" : ""}</span>}{r.overridden && <span className="ml-2 text-[10px] text-amber-600">overridden</span>}</td>
+                  <td className="px-4 py-3"><span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${INVOICE_STATUS_STYLE[r.status]}`}>{r.status.toLowerCase()}</span>{r.status === "EXCEPTION" && <span className="ml-2 text-[11px] text-red-600">{r.issues} issue{r.issues > 1 ? "s" : ""}</span>}{r.overridden && <span className="ml-2 text-[11px] text-amber-600">overridden</span>}</td>
                 </tr>
               ))}
             </tbody>

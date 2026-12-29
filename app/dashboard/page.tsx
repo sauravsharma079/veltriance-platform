@@ -19,7 +19,7 @@ type DashboardData = {
   kpis: {
     totalSpend: number; pendingApprovals: number;
     activeSuppliers: number; openPOs: number;
-    spendChange: number; approvalsUrgent: number;
+    spendChange: number | null; approvalsUrgent: number;
   };
   spendByCategory: { name: string; value: number; color: string }[];
   monthlySpend: { month: string; spend: number; pos: number }[];
@@ -66,13 +66,24 @@ function fmt(n: number) {
 function StatusBadge({ status }: { status: string }) {
   const cfg = STATUS_CONFIG[status] ?? STATUS_CONFIG.DRAFT;
   return (
-    <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${cfg.bg} ${cfg.color}`}>
+    <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${cfg.bg} ${cfg.color}`}>
       {cfg.label}
     </span>
   );
 }
 
-const CHART_COLORS = ["#1A2A52", "#C8A04D", "#059669", "#7C3AED", "#0891B2", "#DC2626"];
+const CHART_COLORS = [1, 2, 3, 4, 5, 6].map(n => `var(--color-chart-${n})`);
+
+/** Order value this month so far against the same days of last month; null when last month has nothing to compare with. */
+function monthToDateChange(pos: { totalAmount: number; createdAt: string }[], now = new Date()): number | null {
+  const thisStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  const lastStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  // Clamped so that e.g. 31 March compares with all of February rather than spilling into March.
+  const lastEnd = new Date(Math.min(lastStart.getTime() + (now.getTime() - thisStart.getTime()), thisStart.getTime()));
+  const sum = (from: Date, to: Date) => pos.reduce((s, p) => { const d = new Date(p.createdAt); return d >= from && d < to ? s + Number(p.totalAmount ?? 0) : s; }, 0);
+  const before = sum(lastStart, lastEnd);
+  return before > 0 ? Math.round(((sum(thisStart, now) - before) / before) * 1000) / 10 : null;
+}
 
 // ─── Fetch dashboard data ─────────────────────────────────────────────────────
 
@@ -156,7 +167,7 @@ async function fetchDashboard(): Promise<DashboardData | null> {
       .slice(0, 5);
 
     return {
-      kpis: { totalSpend, pendingApprovals, activeSuppliers, openPOs, spendChange: 12.4, approvalsUrgent },
+      kpis: { totalSpend, pendingApprovals, activeSuppliers, openPOs, spendChange: monthToDateChange(pos), approvalsUrgent },
       spendByCategory,
       monthlySpend,
       recentRequisitions: reqs.slice(0, 5) as DashboardData["recentRequisitions"],
@@ -185,9 +196,9 @@ export default function DashboardPage() {
   }, []);
 
   if (loading) return (
-    <div className="flex items-center justify-center h-screen bg-[#F7F8FA]">
+    <div className="flex items-center justify-center h-screen bg-canvas">
       <div className="flex flex-col items-center gap-4">
-        <div className="size-10 border-2 border-[#1A2A52]/20 border-t-[#1A2A52] rounded-full animate-spin" />
+        <div className="size-10 border-2 border-brand/20 border-t-brand rounded-full animate-spin" />
         <p className="text-sm text-gray-400 font-medium">Loading dashboard…</p>
       </div>
     </div>
@@ -196,7 +207,7 @@ export default function DashboardPage() {
   const d = data;
 
   return (
-    <div className="min-h-screen bg-[#F7F8FA] p-8">
+    <div className="min-h-screen bg-canvas p-8">
       <div className="max-w-7xl">
 
         {/* Header */}
@@ -208,7 +219,7 @@ export default function DashboardPage() {
             </p>
           </div>
           <Link href="/dashboard/intake"
-            className="flex items-center gap-2 bg-[#1A2A52] text-white text-sm font-semibold px-5 py-2.5 rounded-xl hover:bg-[#243766] shadow-sm">
+            className="flex items-center gap-2 bg-brand text-white text-sm font-semibold px-5 py-2.5 rounded-xl hover:bg-brand-hover shadow-sm">
             <FileText className="size-4" /> New Request
           </Link>
         </div>
@@ -218,8 +229,8 @@ export default function DashboardPage() {
           {[
             {
               label: "Total Spend", value: fmt(d?.kpis.totalSpend ?? 0),
-              sub: `+${d?.kpis.spendChange ?? 0}% vs last month`,
-              icon: IndianRupee, color: "bg-[#1A2A52]", trend: "up",
+              sub: d?.kpis.spendChange == null ? "All purchase orders" : `${d.kpis.spendChange > 0 ? "+" : ""}${d.kpis.spendChange}% vs same point last month`,
+              icon: IndianRupee, color: "bg-brand", trend: (d?.kpis.spendChange ?? 0) > 0 ? "up" : "neutral",
               link: "/dashboard/purchase-orders",
             },
             {
@@ -231,13 +242,13 @@ export default function DashboardPage() {
             {
               label: "Active Suppliers", value: String(d?.kpis.activeSuppliers ?? 0),
               sub: "Across all categories",
-              icon: Building2, color: "bg-[#059669]", trend: "neutral",
+              icon: Building2, color: "bg-moss", trend: "neutral",
               link: "/dashboard/suppliers",
             },
             {
               label: "Open Purchase Orders", value: String(d?.kpis.openPOs ?? 0),
               sub: "Awaiting delivery",
-              icon: Package, color: "bg-[#7C3AED]", trend: "neutral",
+              icon: Package, color: "bg-brand-light", trend: "neutral",
               link: "/dashboard/purchase-orders",
             },
           ].map(kpi => (
@@ -267,23 +278,20 @@ export default function DashboardPage() {
                 <p className="text-sm font-semibold text-gray-900">Spend Trend</p>
                 <p className="text-xs text-gray-400 mt-0.5">Last 6 months</p>
               </div>
-              <span className="flex items-center gap-1 text-xs font-medium text-emerald-600 bg-emerald-50 px-2.5 py-1 rounded-full">
-                <TrendingUp className="size-3" /> +12.4%
-              </span>
             </div>
             <ResponsiveContainer width="100%" height={200}>
               <AreaChart data={d?.monthlySpend ?? []} margin={{ top: 0, right: 0, left: 0, bottom: 0 }}>
                 <defs>
                   <linearGradient id="spendGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%"  stopColor="#1A2A52" stopOpacity={0.15} />
-                    <stop offset="95%" stopColor="#1A2A52" stopOpacity={0}    />
+                    <stop offset="5%"  stopColor="var(--color-brand)" stopOpacity={0.15} />
+                    <stop offset="95%" stopColor="var(--color-brand)" stopOpacity={0}    />
                   </linearGradient>
                 </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-                <XAxis dataKey="month" tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} tickFormatter={v => `₹${(v/100000).toFixed(0)}L`} />
-                <Tooltip formatter={(v: number) => [fmt(v), "Spend"]} contentStyle={{ fontSize: 12, borderRadius: 12, border: "1px solid #e2e8f0" }} />
-                <Area type="monotone" dataKey="spend" stroke="#1A2A52" strokeWidth={2.5} fill="url(#spendGrad)" />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--color-gray-100)" />
+                <XAxis dataKey="month" tick={{ fontSize: 11, fill: "var(--color-gray-400)" }} axisLine={false} tickLine={false} />
+                <YAxis tick={{ fontSize: 11, fill: "var(--color-gray-400)" }} axisLine={false} tickLine={false} tickFormatter={v => `₹${(v/100000).toFixed(0)}L`} />
+                <Tooltip formatter={(v: number) => [fmt(v), "Spend"]} contentStyle={{ fontSize: 12, borderRadius: 12, border: "1px solid var(--color-gray-200)" }} />
+                <Area type="monotone" dataKey="spend" stroke="var(--color-brand)" strokeWidth={2.5} fill="url(#spendGrad)" />
               </AreaChart>
             </ResponsiveContainer>
           </div>
@@ -309,15 +317,15 @@ export default function DashboardPage() {
                     <div key={i} className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
                         <div className="size-2 rounded-full shrink-0" style={{ backgroundColor: c.color }} />
-                        <p className="text-[11px] text-gray-600">{c.name}</p>
+                        <p className="text-xs text-gray-600">{c.name}</p>
                       </div>
-                      <p className="text-[11px] font-semibold text-gray-900">{fmt(c.value)}</p>
+                      <p className="text-xs font-semibold text-gray-900">{fmt(c.value)}</p>
                     </div>
                   ))}
                 </div>
               </>
             ) : (
-              <div className="flex flex-col items-center justify-center h-40 text-gray-300">
+              <div className="flex flex-col items-center justify-center h-40 text-gray-400">
                 <Activity className="size-8 mb-2" />
                 <p className="text-xs">No spend data yet</p>
               </div>
@@ -334,12 +342,12 @@ export default function DashboardPage() {
                 <p className="text-sm font-semibold text-gray-900">Pending Approvals</p>
                 <p className="text-xs text-gray-400">Action required from you</p>
               </div>
-              <Link href="/dashboard/approvals" className="flex items-center gap-1 text-xs font-medium text-[#1A2A52] hover:underline">
+              <Link href="/dashboard/approvals" className="flex items-center gap-1 text-xs font-medium text-brand hover:underline">
                 View all <ChevronRight className="size-3.5" />
               </Link>
             </div>
             {(d?.pendingApprovalItems?.length ?? 0) === 0 ? (
-              <div className="flex flex-col items-center justify-center py-12 text-gray-300">
+              <div className="flex flex-col items-center justify-center py-12 text-gray-400">
                 <CheckSquare className="size-8 mb-2" />
                 <p className="text-xs text-gray-400">No pending approvals</p>
               </div>
@@ -353,13 +361,13 @@ export default function DashboardPage() {
                       <div className={`size-2 rounded-full shrink-0 ${r.priority === "CRITICAL" ? "bg-red-500" : r.priority === "HIGH" ? "bg-orange-500" : "bg-blue-400"}`} />
                       <div className="flex-1 min-w-0">
                         <p className="text-xs font-semibold text-gray-900 truncate">{r.title}</p>
-                        <p className="text-[10px] text-gray-400 mt-0.5">{r.requestor?.name} · {r.requisitionNumber}</p>
+                        <p className="text-[11px] text-gray-400 mt-0.5">{r.requestor?.name} · {r.requisitionNumber}</p>
                       </div>
                       <div className="text-right shrink-0">
                         <p className="text-xs font-bold text-gray-900">{fmt(Number(r.totalAmount ?? 0))}</p>
-                        <p className={`text-[10px] font-semibold ${p.color}`}>{p.label}</p>
+                        <p className={`text-[11px] font-semibold ${p.color}`}>{p.label}</p>
                       </div>
-                      <ChevronRight className="size-4 text-gray-300 group-hover:text-[#1A2A52] shrink-0" />
+                      <ChevronRight className="size-4 text-gray-300 group-hover:text-brand shrink-0" />
                     </Link>
                   );
                 })}
@@ -374,15 +382,15 @@ export default function DashboardPage() {
                 <p className="text-sm font-semibold text-gray-900">Recent Requisitions</p>
                 <p className="text-xs text-gray-400">Latest purchase requests</p>
               </div>
-              <Link href="/dashboard/requisitions" className="flex items-center gap-1 text-xs font-medium text-[#1A2A52] hover:underline">
+              <Link href="/dashboard/requisitions" className="flex items-center gap-1 text-xs font-medium text-brand hover:underline">
                 View all <ChevronRight className="size-3.5" />
               </Link>
             </div>
             {(d?.recentRequisitions?.length ?? 0) === 0 ? (
-              <div className="flex flex-col items-center justify-center py-12 text-gray-300">
+              <div className="flex flex-col items-center justify-center py-12 text-gray-400">
                 <FileText className="size-8 mb-2" />
                 <p className="text-xs text-gray-400">No requisitions yet</p>
-                <Link href="/dashboard/intake" className="mt-2 text-xs text-[#1A2A52] font-medium hover:underline">Create your first</Link>
+                <Link href="/dashboard/intake" className="mt-2 text-xs text-brand font-medium hover:underline">Create your first</Link>
               </div>
             ) : (
               <div className="divide-y divide-gray-50">
@@ -391,12 +399,12 @@ export default function DashboardPage() {
                     className="flex items-center gap-3 px-5 py-3.5 hover:bg-gray-50/60 transition-colors group">
                     <div className="flex-1 min-w-0">
                       <p className="text-xs font-semibold text-gray-900 truncate">{r.title}</p>
-                      <p className="text-[10px] text-gray-400 mt-0.5">{r.requestor?.name} · {r.requisitionNumber}</p>
+                      <p className="text-[11px] text-gray-400 mt-0.5">{r.requestor?.name} · {r.requisitionNumber}</p>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       <StatusBadge status={r.status} />
                       <p className="text-xs font-bold text-gray-900 w-16 text-right">{fmt(Number(r.totalAmount ?? 0))}</p>
-                      <ChevronRight className="size-4 text-gray-300 group-hover:text-[#1A2A52]" />
+                      <ChevronRight className="size-4 text-gray-300 group-hover:text-brand" />
                     </div>
                   </Link>
                 ))}
@@ -410,19 +418,19 @@ export default function DashboardPage() {
           <div className="mt-4 bg-white border border-gray-100 rounded-2xl shadow-sm overflow-hidden">
             <div className="flex items-center justify-between px-5 py-4 border-b border-gray-50">
               <p className="text-sm font-semibold text-gray-900">Top Suppliers by Spend</p>
-              <Link href="/dashboard/suppliers" className="flex items-center gap-1 text-xs font-medium text-[#1A2A52] hover:underline">
+              <Link href="/dashboard/suppliers" className="flex items-center gap-1 text-xs font-medium text-brand hover:underline">
                 All suppliers <ChevronRight className="size-3.5" />
               </Link>
             </div>
             <div className="p-5">
               <ResponsiveContainer width="100%" height={160}>
                 <BarChart data={d?.topSuppliers ?? []} margin={{ top: 0, right: 0, left: 0, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" vertical={false} />
-                  <XAxis dataKey="name" tick={{ fontSize: 10, fill: "#94a3b8" }} axisLine={false} tickLine={false}
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--color-gray-100)" vertical={false} />
+                  <XAxis dataKey="name" tick={{ fontSize: 10, fill: "var(--color-gray-400)" }} axisLine={false} tickLine={false}
                     tickFormatter={v => v.split(" ")[0]} />
-                  <YAxis tick={{ fontSize: 10, fill: "#94a3b8" }} axisLine={false} tickLine={false} tickFormatter={v => fmt(v)} />
+                  <YAxis tick={{ fontSize: 10, fill: "var(--color-gray-400)" }} axisLine={false} tickLine={false} tickFormatter={v => fmt(v)} />
                   <Tooltip formatter={(v: number) => fmt(v)} contentStyle={{ fontSize: 11, borderRadius: 8 }} />
-                  <Bar dataKey="spend" fill="#1A2A52" radius={[6, 6, 0, 0]} />
+                  <Bar dataKey="spend" fill="var(--color-brand)" radius={[6, 6, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -432,12 +440,12 @@ export default function DashboardPage() {
         {/* Quick actions */}
         <div className="mt-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
           {[
-            { label: "New Request",      desc: "Submit a purchase request",    icon: FileText,   href: "/dashboard/intake",           color: "bg-[#1A2A52]" },
-            { label: "Catalog",          desc: "Browse products & suppliers",  icon: Package,    href: "/dashboard/catalogs",          color: "bg-[#0891B2]" },
-            ...(hasActivePunchouts ? [{ label: "Punchouts", desc: "Launch a supplier catalog", icon: Zap, href: "/dashboard/catalogs", color: "bg-[#C8A04D]" }] : []),
-            { label: "Add Supplier",     desc: "Onboard a new vendor",         icon: Building2,  href: "/dashboard/suppliers",         color: "bg-[#059669]" },
+            { label: "New Request",      desc: "Submit a purchase request",    icon: FileText,   href: "/dashboard/intake",           color: "bg-brand" },
+            { label: "Catalog",          desc: "Browse products & suppliers",  icon: Package,    href: "/dashboard/catalogs",          color: "bg-brand-deep" },
+            ...(hasActivePunchouts ? [{ label: "Punchouts", desc: "Launch a supplier catalog", icon: Zap, href: "/dashboard/catalogs", color: "bg-moss" }] : []),
+            { label: "Add Supplier",     desc: "Onboard a new vendor",         icon: Building2,  href: "/dashboard/suppliers",         color: "bg-moss" },
             { label: "View Approvals",   desc: "Review pending requests",      icon: CheckSquare,href: "/dashboard/approvals",         color: "bg-amber-500" },
-            { label: "Connections",      desc: "Manage ERP & platform links",  icon: Zap,        href: "/dashboard/integrations",      color: "bg-[#7C3AED]" },
+            { label: "Connections",      desc: "Manage ERP & platform links",  icon: Zap,        href: "/dashboard/integrations",      color: "bg-brand-light" },
           ].map(a => (
             <Link key={a.label} href={a.href}
               className="flex items-center gap-3 bg-white border border-gray-100 rounded-2xl px-4 py-3.5 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all group">
@@ -446,9 +454,9 @@ export default function DashboardPage() {
               </div>
               <div className="min-w-0">
                 <p className="text-xs font-semibold text-gray-900">{a.label}</p>
-                <p className="text-[10px] text-gray-400 truncate">{a.desc}</p>
+                <p className="text-[11px] text-gray-400 truncate">{a.desc}</p>
               </div>
-              <ArrowUpRight className="size-3.5 text-gray-300 group-hover:text-[#1A2A52] ml-auto shrink-0" />
+              <ArrowUpRight className="size-3.5 text-gray-300 group-hover:text-brand ml-auto shrink-0" />
             </Link>
           ))}
         </div>

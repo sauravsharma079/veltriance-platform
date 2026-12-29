@@ -72,7 +72,7 @@ export default function NewContractPage() {
       </div>
       <label className="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" checked={f.autoRenew} onChange={e => set("autoRenew", e.target.checked)} />Renews automatically unless cancelled</label>
       <label className="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" checked={draftWithAi} onChange={e => setDraftWithAi(e.target.checked)} />Have the assistant write a first draft from my clause library</label>
-      <button disabled={saving} className="text-sm px-4 py-2 rounded-lg bg-[#1A2A52] text-white hover:bg-[#14203f] disabled:opacity-50">{saving ? "Creating…" : "Create contract"}</button>
+      <button disabled={saving} className="text-sm px-4 py-2 rounded-lg bg-brand text-white hover:bg-brand-deep disabled:opacity-50">{saving ? "Creating…" : "Create contract"}</button>
     </form>
   );
 }

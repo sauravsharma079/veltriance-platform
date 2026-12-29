@@ -104,13 +104,13 @@ export default function AgentsPage() {
         <div className="grid sm:grid-cols-3 gap-3">
           {AUTONOMY.map(o => (
             <button key={o.value} disabled={!canConfigure} onClick={() => changeAutonomy(o.value)}
-              className={`text-left p-4 rounded-xl border transition-colors ${autonomy === o.value ? "border-[#1A2A52] bg-[#1A2A52]/5" : "border-gray-200 bg-white hover:bg-gray-50"} ${!canConfigure ? "cursor-default" : ""}`}>
+              className={`text-left p-4 rounded-xl border transition-colors ${autonomy === o.value ? "border-brand bg-brand/5" : "border-gray-200 bg-white hover:bg-gray-50"} ${!canConfigure ? "cursor-default" : ""}`}>
               <p className="text-sm font-medium text-gray-900">{o.label}</p>
               <p className="text-xs text-gray-500 mt-1">{o.desc}</p>
             </button>
           ))}
         </div>
-        {!canConfigure && <p className="text-[11px] text-gray-400 mt-2">Only an admin can change this.</p>}
+        {!canConfigure && <p className="text-xs text-gray-400 mt-2">Only an admin can change this.</p>}
       </section>
 
       {/* Approvals inbox */}
@@ -134,12 +134,12 @@ export default function AgentsPage() {
                       <>
                         <p className="text-sm font-medium text-gray-900 mt-1">Recommendation for {String(a.input.supplierName ?? "the vendor")}: {String(a.input.decision).replace("_", " ")}</p>
                         <p className="text-sm text-gray-600 mt-1 whitespace-pre-wrap">{String(a.input.reasoning ?? "")}</p>
-                        <a href={`/dashboard/suppliers/${String(a.input.supplierId)}`} className="text-xs text-[#1A2A52] underline">Open the supplier</a>
+                        <a href={`/dashboard/suppliers/${String(a.input.supplierId)}`} className="text-xs text-brand underline">Open the supplier</a>
                       </>
                     ) : a.tool === "propose_revision" ? (
                       <>
                         <p className="text-sm font-medium text-gray-900 mt-1">Proposed contract revision: {String(a.input.changeNote ?? "")}</p>
-                        <a href={`/dashboard/contracts/${String(a.input.contractId)}`} className="text-xs text-[#1A2A52] underline">Open the contract</a>
+                        <a href={`/dashboard/contracts/${String(a.input.contractId)}`} className="text-xs text-brand underline">Open the contract</a>
                         <details className="mt-2"><summary className="text-xs text-gray-500 cursor-pointer">Show the proposed text</summary>
                           <pre className="text-xs text-gray-600 mt-2 whitespace-pre-wrap max-h-72 overflow-auto bg-gray-50 rounded-lg p-3">{String(a.input.body ?? "")}</pre></details>
                       </>
@@ -147,7 +147,7 @@ export default function AgentsPage() {
                       <>
                         <p className="text-sm font-medium text-gray-900 mt-1">{a.tool === "flag_contract_renewal" ? "Renewal alert" : a.input.internal ? "Internal contract note" : "Comment shown to the supplier"}</p>
                         <p className="text-sm text-gray-600 mt-1 whitespace-pre-wrap">{String(a.input.body ?? a.input.message ?? "")}</p>
-                        <a href={`/dashboard/contracts/${String(a.input.contractId)}`} className="text-xs text-[#1A2A52] underline">Open the contract</a>
+                        <a href={`/dashboard/contracts/${String(a.input.contractId)}`} className="text-xs text-brand underline">Open the contract</a>
                       </>
                     ) : typeof a.input.subject === "string" ? (
                       <>
@@ -163,7 +163,7 @@ export default function AgentsPage() {
                     <button disabled={deciding === a.id} onClick={() => decide(a.id, "reject")}
                       className="flex items-center gap-1 text-xs px-3 py-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 disabled:opacity-50"><X className="size-3.5" />Reject</button>
                     <button disabled={deciding === a.id} onClick={() => decide(a.id, "approve")}
-                      className="flex items-center gap-1 text-xs px-3 py-1.5 rounded-lg bg-[#1A2A52] text-white hover:bg-[#14203f] disabled:opacity-50"><Check className="size-3.5" />Approve</button>
+                      className="flex items-center gap-1 text-xs px-3 py-1.5 rounded-lg bg-brand text-white hover:bg-brand-deep disabled:opacity-50"><Check className="size-3.5" />Approve</button>
                   </div>
                 </div>
               </div>
@@ -182,19 +182,19 @@ export default function AgentsPage() {
                 <div>
                   <p className="text-sm font-medium text-gray-900">{a.title}</p>
                   <p className="text-xs text-gray-500 mt-1">{a.description}</p>
-                  {a.schedule && <p className="text-[11px] text-gray-400 mt-2">Runs automatically {a.schedule}</p>}
+                  {a.schedule && <p className="text-xs text-gray-400 mt-2">Runs automatically {a.schedule}</p>}
                 </div>
                 {a.launch ? (
                   <a href={a.launch.href} className="flex items-center gap-1 text-xs px-3 py-1.5 rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50 shrink-0">{a.launch.label} →</a>
                 ) : (
                   <button disabled={!a.licensed || !llm.configured || running === a.key} onClick={() => runNow(a.key)}
                     title={!a.licensed ? "Not included in your license" : undefined}
-                    className="flex items-center gap-1 text-xs px-3 py-1.5 rounded-lg bg-[#1A2A52] text-white hover:bg-[#14203f] disabled:opacity-40 shrink-0">
+                    className="flex items-center gap-1 text-xs px-3 py-1.5 rounded-lg bg-brand text-white hover:bg-brand-deep disabled:opacity-40 shrink-0">
                     {running === a.key ? <Loader2 className="size-3.5 animate-spin" /> : <Play className="size-3.5" />}Run now
                 </button>
                 )}
               </div>
-              {a.lastRun && <p className="text-[11px] text-gray-400 mt-3">Last run {new Date(a.lastRun.startedAt).toLocaleString()} — {a.lastRun.status.replace("_", " ").toLowerCase()}</p>}
+              {a.lastRun && <p className="text-xs text-gray-400 mt-3">Last run {new Date(a.lastRun.startedAt).toLocaleString()} — {a.lastRun.status.replace("_", " ").toLowerCase()}</p>}
             </div>
           ))}
         </div>
@@ -215,7 +215,7 @@ export default function AgentsPage() {
                     <p className="text-sm text-gray-900">{titleOf(r.agentKey)} <span className="text-xs text-gray-400">· {r.trigger.toLowerCase()} · {new Date(r.startedAt).toLocaleString()}</span></p>
                     <p className="text-xs text-gray-500 truncate">{r.error ?? r.summary ?? "…"}</p>
                   </div>
-                  <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${STATUS_STYLE[r.status] ?? "bg-gray-100 text-gray-600"}`}>{r.status.replace("_", " ")}</span>
+                  <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${STATUS_STYLE[r.status] ?? "bg-gray-100 text-gray-600"}`}>{r.status.replace("_", " ")}</span>
                 </button>
                 {open === r.id && (
                   <div className="px-11 pb-4 space-y-2">
@@ -225,7 +225,7 @@ export default function AgentsPage() {
                         {s.tool && <p className="text-gray-400 font-mono mt-0.5">→ {s.tool}({JSON.stringify(s.input)})</p>}
                       </div>
                     ))}
-                    <p className="text-[11px] text-gray-400">{r.llmCalls} model call{r.llmCalls === 1 ? "" : "s"}</p>
+                    <p className="text-xs text-gray-400">{r.llmCalls} model call{r.llmCalls === 1 ? "" : "s"}</p>
                   </div>
                 )}
               </div>

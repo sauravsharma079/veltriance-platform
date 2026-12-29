@@ -19,7 +19,7 @@ const TABS = ["Document", "Negotiation", "Signatures", "Details"] as const;
 const EDITABLE = ["DRAFT", "NEGOTIATION"];
 const input = "w-full text-sm border border-gray-200 rounded-lg px-3 py-2 bg-white";
 const btn = "text-xs px-3 py-1.5 rounded-lg disabled:opacity-50";
-const primary = `${btn} bg-[#1A2A52] text-white hover:bg-[#14203f]`;
+const primary = `${btn} bg-brand text-white hover:bg-brand-deep`;
 const ghost = `${btn} border border-gray-200 text-gray-600 hover:bg-gray-50`;
 
 export default function ContractPage() {
@@ -172,7 +172,7 @@ export default function ContractPage() {
             <h1 className="text-xl font-semibold text-gray-900">{c.title}</h1>
             <p className="text-xs text-gray-400 mt-1">{c.contractNumber} · {c.type.replace("_", " ")} · {c.supplier?.name ?? "No supplier"} · owner {c.owner.name} · v{c.currentVersion}</p>
           </div>
-          <span className={`text-[11px] font-semibold px-2.5 py-1 rounded-full ${STATUS_STYLE[c.status]}`}>{statusLabel(c.status)}</span>
+          <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${STATUS_STYLE[c.status]}`}>{statusLabel(c.status)}</span>
         </div>
       </div>
 
@@ -237,11 +237,11 @@ export default function ContractPage() {
             <div key={i.signatoryId} className="flex items-center gap-2 text-xs">
               <span className="w-40 truncate text-gray-700">{i.name} <span className="text-gray-400">({i.party.toLowerCase()})</span></span>
               <span className={i.emailed ? "text-emerald-700" : "text-amber-700"}>{i.emailed ? "emailed" : "not emailed"}</span>
-              <input readOnly value={i.link} className="flex-1 min-w-0 text-[11px] border border-gray-200 rounded px-2 py-1 bg-white font-mono" />
+              <input readOnly value={i.link} className="flex-1 min-w-0 text-xs border border-gray-200 rounded px-2 py-1 bg-white font-mono" />
               <button onClick={() => copy(i.link, i.signatoryId)} className={ghost}>{copied === i.signatoryId ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}</button>
             </div>
           ))}
-          {invites.some(i => !i.emailed) && <p className="text-[11px] text-emerald-700">{invites.find(i => !i.emailed)?.emailNote}</p>}
+          {invites.some(i => !i.emailed) && <p className="text-xs text-emerald-700">{invites.find(i => !i.emailed)?.emailNote}</p>}
         </div>
       )}
 
@@ -278,7 +278,7 @@ export default function ContractPage() {
       })}
 
       <div className="border-b border-gray-200 flex gap-5">
-        {TABS.map(t => <button key={t} onClick={() => setTab(t)} className={`pb-2 text-sm ${tab === t ? "border-b-2 border-[#1A2A52] text-gray-900 font-medium" : "text-gray-400"}`}>{t}{t === "Signatures" && c.signatories.length > 0 ? ` (${c.signatories.filter(s => s.status === "SIGNED").length}/${c.signatories.length})` : ""}</button>)}
+        {TABS.map(t => <button key={t} onClick={() => setTab(t)} className={`pb-2 text-sm ${tab === t ? "border-b-2 border-brand text-gray-900 font-medium" : "text-gray-400"}`}>{t}{t === "Signatures" && c.signatories.length > 0 ? ` (${c.signatories.filter(s => s.status === "SIGNED").length}/${c.signatories.length})` : ""}</button>)}
       </div>
 
       {tab === "Document" && (
@@ -340,7 +340,7 @@ export default function ContractPage() {
                 <div key={v.versionNumber} className="p-3 text-xs">
                   <p className="text-gray-900 font-medium">v{v.versionNumber} <span className="font-normal text-gray-400">· {v.source.toLowerCase()} · {v.createdByName}</span></p>
                   <p className="text-gray-500 mt-0.5">{v.changeNote ?? "—"}</p>
-                  <p className="text-gray-300 mt-0.5">{new Date(v.createdAt).toLocaleString()}</p>
+                  <p className="text-gray-400 mt-0.5">{new Date(v.createdAt).toLocaleString()}</p>
                 </div>
               ))}
             </div>
@@ -361,7 +361,7 @@ export default function ContractPage() {
                   {s.declineReason && s.status === "PENDING" && <p className="text-xs text-red-600 mt-1">Declined: {s.declineReason}</p>}
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
-                  <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${s.status === "SIGNED" ? "bg-emerald-50 text-emerald-700" : "bg-gray-100 text-gray-500"}`}>{s.status.toLowerCase()}</span>
+                  <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${s.status === "SIGNED" ? "bg-emerald-50 text-emerald-700" : "bg-gray-100 text-gray-500"}`}>{s.status.toLowerCase()}</span>
                   {!isApprover && s.status !== "SIGNED" && (c.status === "PENDING_SIGNATURE" || (c.status === "NEGOTIATION" && s.party === "SUPPLIER")) && (
                     <button disabled={!!busy} onClick={() => call(`inv-${s.id}`, `/api/contracts/${id}/signatories/${s.id}/invite`, "POST", undefined, d => setInvites([d.invite]))} className={ghost}>{s.invitedAt ? "Re-issue link" : "Send link"}</button>
                   )}
@@ -378,7 +378,7 @@ export default function ContractPage() {
               <label className="text-xs text-gray-500">Title<input value={sig.title} onChange={e => setSig({ ...sig, title: e.target.value })} className={input} /></label>
               <button disabled={!!busy} className={primary}>Add signatory</button>
               {sig.party === "SUPPLIER" && suppliers.length === 0 && c.supplier?.contactEmail && (
-                <button type="button" onClick={() => setSig({ party: "SUPPLIER", name: c.supplier?.contactName ?? c.supplier!.name, email: c.supplier!.contactEmail!, title: "" })} className="text-[11px] text-[#1A2A52] underline text-left col-span-2">Use {c.supplier.name}&apos;s contact on file</button>
+                <button type="button" onClick={() => setSig({ party: "SUPPLIER", name: c.supplier?.contactName ?? c.supplier!.name, email: c.supplier!.contactEmail!, title: "" })} className="text-xs text-brand underline text-left col-span-2">Use {c.supplier.name}&apos;s contact on file</button>
               )}
             </form>
           )}
@@ -389,7 +389,7 @@ export default function ContractPage() {
         <div className="grid md:grid-cols-2 gap-5">
           <div className="md:col-span-2 bg-white border border-gray-200 rounded-xl p-5 space-y-3">
             <p className="text-sm font-medium text-gray-900">Vendor</p>
-            <p className="text-sm text-gray-700">{c.supplier ? <>{c.supplier.name} <span className={`ml-2 text-[10px] font-semibold px-2 py-0.5 rounded-full ${c.supplier.status === "ACTIVE" ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}>{c.supplier.status === "ACTIVE" ? "approved supplier" : `onboarding — ${(c.supplier.onboardingStage ?? "registration").toLowerCase().replace(/_/g, " ")}`}</span></> : <span className="text-gray-400">None linked</span>}</p>
+            <p className="text-sm text-gray-700">{c.supplier ? <>{c.supplier.name} <span className={`ml-2 text-[11px] font-semibold px-2 py-0.5 rounded-full ${c.supplier.status === "ACTIVE" ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}>{c.supplier.status === "ACTIVE" ? "approved supplier" : `onboarding — ${(c.supplier.onboardingStage ?? "registration").toLowerCase().replace(/_/g, " ")}`}</span></> : <span className="text-gray-400">None linked</span>}</p>
             {editable ? (
               <div className="grid md:grid-cols-2 gap-4">
                 <div className="flex gap-2"><select value={vendorPick} onChange={e => setVendorPick(e.target.value)} className={input}><option value="">Choose an existing supplier…</option>{vendors.map(v => <option key={v.id} value={v.id}>{v.name}{v.status !== "ACTIVE" ? " (onboarding)" : ""}</option>)}</select>
@@ -397,7 +397,7 @@ export default function ContractPage() {
                 <div className="flex gap-2 items-end"><label className="flex-1 text-xs text-gray-500">New vendor — name<input value={newVendor.name} onChange={e => setNewVendor({ ...newVendor, name: e.target.value })} className={input} /></label>
                   <label className="flex-1 text-xs text-gray-500">Email<input type="email" value={newVendor.email} onChange={e => setNewVendor({ ...newVendor, email: e.target.value })} className={input} /></label>
                   <button disabled={!newVendor.name || !newVendor.email || !!busy} onClick={addVendor} className={primary}>Add</button></div>
-                <p className="md:col-span-2 text-[11px] text-gray-400">A vendor you add here is registered as a new supplier and enters your supplier onboarding process. Signature is held until they&apos;re approved.</p>
+                <p className="md:col-span-2 text-xs text-gray-400">A vendor you add here is registered as a new supplier and enters your supplier onboarding process. Signature is held until they&apos;re approved.</p>
               </div>
             ) : <p className="text-xs text-gray-400">The vendor can&apos;t be changed at this stage. To change it, withdraw the contract from signature first.</p>}
           </div>

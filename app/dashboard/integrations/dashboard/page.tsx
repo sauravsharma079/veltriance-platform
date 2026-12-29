@@ -71,17 +71,17 @@ function LogRow({ log }: { log: LogEntry }) {
       <Icon className={`size-4 shrink-0 mt-0.5 ${cfg.color}`} />
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 mb-0.5">
-          <span className={`text-[10px] font-bold uppercase ${cfg.color}`}>{log.level}</span>
-          <span className="text-[10px] font-medium text-gray-500 bg-white/60 px-1.5 py-0.5 rounded">{log.event}</span>
+          <span className={`text-[11px] font-bold uppercase ${cfg.color}`}>{log.level}</span>
+          <span className="text-[11px] font-medium text-gray-500 bg-white/60 px-1.5 py-0.5 rounded">{log.event}</span>
         </div>
         <p className="text-xs text-gray-700">{log.message}</p>
         {log.meta && Object.keys(log.meta).length > 0 && (
-          <pre className="mt-1.5 text-[10px] text-gray-500 bg-white/60 rounded-lg px-2 py-1 overflow-x-auto">
+          <pre className="mt-1.5 text-[11px] text-gray-500 bg-white/60 rounded-lg px-2 py-1 overflow-x-auto">
             {JSON.stringify(log.meta, null, 2)}
           </pre>
         )}
       </div>
-      <time className="text-[10px] text-gray-400 shrink-0">{new Date(log.createdAt).toLocaleTimeString()}</time>
+      <time className="text-[11px] text-gray-400 shrink-0">{new Date(log.createdAt).toLocaleTimeString()}</time>
     </div>
   );
 }
@@ -106,11 +106,11 @@ function IntegrationRow({ integration, onClick }: { integration: Integration; on
       {/* Name + category */}
       <div className="w-36 shrink-0">
         <p className="text-sm font-semibold text-gray-900">{integration.name}</p>
-        <p className="text-[10px] text-gray-400">{integration.category}</p>
+        <p className="text-[11px] text-gray-400">{integration.category}</p>
       </div>
 
       {/* Status */}
-      <div className={`flex items-center gap-1.5 text-[10px] font-semibold px-2.5 py-1 rounded-full border w-28 shrink-0 ${cfg.bg} ${cfg.color}`}>
+      <div className={`flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full border w-28 shrink-0 ${cfg.bg} ${cfg.color}`}>
         <span className={`size-1.5 rounded-full shrink-0 ${cfg.dot}`} />
         {cfg.label}
       </div>
@@ -119,7 +119,7 @@ function IntegrationRow({ integration, onClick }: { integration: Integration; on
       <div className="flex-1 min-w-0">
         {connected ? (
           <div>
-            <div className="flex justify-between text-[10px] text-gray-400 mb-1">
+            <div className="flex justify-between text-[11px] text-gray-400 mb-1">
               <span>{integration.syncCount} syncs</span>
               {health !== null && <span className={health >= 90 ? "text-green-600" : health >= 70 ? "text-amber-600" : "text-red-600"}>{health}% healthy</span>}
             </div>
@@ -143,12 +143,12 @@ function IntegrationRow({ integration, onClick }: { integration: Integration; on
 
       {/* Last sync */}
       <div className="w-32 text-right shrink-0">
-        <p className="text-[10px] text-gray-400">
+        <p className="text-[11px] text-gray-400">
           {integration.lastSyncAt ? new Date(integration.lastSyncAt).toLocaleString([], { month:"short", day:"numeric", hour:"2-digit", minute:"2-digit" }) : "—"}
         </p>
       </div>
 
-      <ChevronRight className="size-4 text-gray-300 group-hover:text-[#1A2A52] shrink-0" />
+      <ChevronRight className="size-4 text-gray-300 group-hover:text-brand shrink-0" />
     </div>
   );
 }
@@ -174,11 +174,11 @@ function DetailPanel({ integration, onClose, onSync }: {
         </div>
         <div className="flex-1">
           <p className="text-sm font-semibold text-gray-900">{integration.name}</p>
-          <span className={`flex items-center gap-1 text-[10px] font-semibold w-fit mt-0.5 ${cfg.color}`}>
+          <span className={`flex items-center gap-1 text-[11px] font-semibold w-fit mt-0.5 ${cfg.color}`}>
             <Icon className="size-3" /> {cfg.label}
           </span>
         </div>
-        <button onClick={onSync} className="flex items-center gap-1.5 text-xs text-[#1A2A52] border border-[#1A2A52]/20 px-3 py-1.5 rounded-lg hover:bg-[#1A2A52]/5">
+        <button onClick={onSync} className="flex items-center gap-1.5 text-xs text-brand border border-brand/20 px-3 py-1.5 rounded-lg hover:bg-brand/5">
           <RefreshCw className="size-3" /> Sync now
         </button>
         <button onClick={onClose} className="text-gray-400 hover:text-gray-600">
@@ -191,17 +191,17 @@ function DetailPanel({ integration, onClose, onSync }: {
         <div className="grid grid-cols-3 gap-3 mb-4">
           <div className="bg-gray-50 rounded-xl p-3 text-center">
             <p className="text-xl font-bold text-gray-900">{integration.syncCount}</p>
-            <p className="text-[10px] text-gray-400 mt-0.5">Total syncs</p>
+            <p className="text-[11px] text-gray-400 mt-0.5">Total syncs</p>
           </div>
           <div className={`rounded-xl p-3 text-center ${integration.errorCount > 0 ? "bg-red-50" : "bg-gray-50"}`}>
             <p className={`text-xl font-bold ${integration.errorCount > 0 ? "text-red-600" : "text-gray-900"}`}>{integration.errorCount}</p>
-            <p className="text-[10px] text-gray-400 mt-0.5">Errors</p>
+            <p className="text-[11px] text-gray-400 mt-0.5">Errors</p>
           </div>
           <div className={`rounded-xl p-3 text-center ${health !== null && health >= 90 ? "bg-green-50" : health !== null && health >= 70 ? "bg-amber-50" : "bg-gray-50"}`}>
             <p className={`text-xl font-bold ${health !== null && health >= 90 ? "text-green-700" : health !== null && health >= 70 ? "text-amber-700" : "text-gray-900"}`}>
               {health !== null ? `${health}%` : "—"}
             </p>
-            <p className="text-[10px] text-gray-400 mt-0.5">Health</p>
+            <p className="text-[11px] text-gray-400 mt-0.5">Health</p>
           </div>
         </div>
         {integration.syncCount > 0 && (
@@ -240,7 +240,7 @@ function DetailPanel({ integration, onClose, onSync }: {
       {/* Footer */}
       {integration.lastSyncAt && (
         <div className="px-5 py-3 border-t border-gray-100 bg-gray-50/50">
-          <p className="text-[10px] text-gray-400">Last sync: {new Date(integration.lastSyncAt).toLocaleString()}</p>
+          <p className="text-[11px] text-gray-400">Last sync: {new Date(integration.lastSyncAt).toLocaleString()}</p>
         </div>
       )}
     </div>
@@ -304,17 +304,17 @@ export default function IntegrationsDashboard() {
   }
 
   return (
-    <div className="flex h-screen bg-[#F7F8FA] overflow-hidden">
+    <div className="flex h-screen bg-canvas overflow-hidden">
       {/* Main content */}
       <div className="flex-1 flex flex-col overflow-hidden">
         {/* Top bar */}
         <div className="bg-white border-b border-gray-100 px-8 py-5 shrink-0">
           <div className="flex items-center gap-3 mb-1">
             <button onClick={() => router.push("/dashboard/integrations")}
-              className="flex items-center gap-1.5 text-xs text-gray-400 hover:text-[#1A2A52] transition-colors">
+              className="flex items-center gap-1.5 text-xs text-gray-400 hover:text-brand transition-colors">
               <ArrowLeft className="size-3.5" /> Connections
             </button>
-            <span className="text-gray-300">/</span>
+            <span className="text-gray-400">/</span>
             <span className="text-xs font-semibold text-gray-700">Dashboard</span>
           </div>
           <div className="flex items-center justify-between">
@@ -357,9 +357,9 @@ export default function IntegrationsDashboard() {
             { id: "disconnected" as const, label: "Disconnected",      count: disconnected.filter(i=>i.id).length },
           ].map(f => (
             <button key={f.id} onClick={() => setFilter(f.id)}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-medium transition-colors ${filter === f.id ? "bg-[#1A2A52] text-white shadow-sm" : "bg-white border border-gray-200 text-gray-600 hover:border-gray-300"}`}>
+              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-medium transition-colors ${filter === f.id ? "bg-brand text-white shadow-sm" : "bg-white border border-gray-200 text-gray-600 hover:border-gray-300"}`}>
               {f.label}
-              <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${filter === f.id ? "bg-white/20 text-white" : "bg-gray-100 text-gray-500"}`}>{f.count}</span>
+              <span className={`px-1.5 py-0.5 rounded-full text-[11px] font-bold ${filter === f.id ? "bg-white/20 text-white" : "bg-gray-100 text-gray-500"}`}>{f.count}</span>
             </button>
           ))}
         </div>
@@ -370,17 +370,17 @@ export default function IntegrationsDashboard() {
             {/* Table header */}
             <div className="flex items-center gap-4 px-5 py-3 border-b border-gray-100 bg-gray-50/50">
               <div className="w-9 shrink-0" />
-              <div className="w-36 shrink-0"><p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide">Integration</p></div>
-              <div className="w-28 shrink-0"><p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide">Status</p></div>
-              <div className="flex-1"><p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide">Health</p></div>
-              <div className="w-20 text-right shrink-0"><p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide">Errors</p></div>
-              <div className="w-32 text-right shrink-0"><p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide">Last sync</p></div>
+              <div className="w-36 shrink-0"><p className="text-[11px] font-semibold text-gray-400 uppercase tracking-wide">Integration</p></div>
+              <div className="w-28 shrink-0"><p className="text-[11px] font-semibold text-gray-400 uppercase tracking-wide">Status</p></div>
+              <div className="flex-1"><p className="text-[11px] font-semibold text-gray-400 uppercase tracking-wide">Health</p></div>
+              <div className="w-20 text-right shrink-0"><p className="text-[11px] font-semibold text-gray-400 uppercase tracking-wide">Errors</p></div>
+              <div className="w-32 text-right shrink-0"><p className="text-[11px] font-semibold text-gray-400 uppercase tracking-wide">Last sync</p></div>
               <div className="w-4 shrink-0" />
             </div>
 
             {loading ? (
               <div className="flex items-center justify-center py-16">
-                <div className="size-6 border-2 border-[#1A2A52]/20 border-t-[#1A2A52] rounded-full animate-spin" />
+                <div className="size-6 border-2 border-brand/20 border-t-brand rounded-full animate-spin" />
               </div>
             ) : filtered.length === 0 ? (
               <div className="text-center py-16">
@@ -409,11 +409,11 @@ export default function IntegrationsDashboard() {
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 mb-1">
                         <p className="text-sm font-semibold text-red-900">{i.name}</p>
-                        <span className="text-[10px] font-bold text-red-600 bg-red-100 px-2 py-0.5 rounded-full">{i.errorCount} error{i.errorCount !== 1 ? "s" : ""}</span>
+                        <span className="text-[11px] font-bold text-red-600 bg-red-100 px-2 py-0.5 rounded-full">{i.errorCount} error{i.errorCount !== 1 ? "s" : ""}</span>
                       </div>
                       {i.lastError && <p className="text-xs text-red-700">{i.lastError}</p>}
                       {i.logs.filter(l => l.level === "ERROR").slice(0, 2).map(log => (
-                        <p key={log.id} className="text-[11px] text-red-600 mt-1 flex items-center gap-1">
+                        <p key={log.id} className="text-xs text-red-600 mt-1 flex items-center gap-1">
                           <span className="text-red-400">·</span> {log.message}
                           <span className="text-red-400 ml-1">{new Date(log.createdAt).toLocaleTimeString()}</span>
                         </p>

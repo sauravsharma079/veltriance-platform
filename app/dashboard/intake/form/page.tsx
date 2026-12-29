@@ -225,7 +225,7 @@ function IntakeForm() {
             <div key={s} className="flex items-center gap-1">
               <button onClick={() => i < step && setStep(i)}
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-colors ${
-                  i === step ? "bg-[#1A2A52] text-white" :
+                  i === step ? "bg-brand text-white" :
                   i < step ? "bg-green-50 text-green-700 cursor-pointer" :
                   "bg-gray-100 text-gray-400"
                 }`}>
@@ -355,7 +355,7 @@ function IntakeForm() {
                 <input type="date" value={header.requiredDate} onChange={e => setH("requiredDate", e.target.value)} className="input" />
               </Field>
               <Field label="Approved budget (optional)">
-                <div className="flex items-center border border-gray-300 rounded-lg overflow-hidden focus-within:border-[#1A2A52] focus-within:ring-1 focus-within:ring-[#1A2A52]">
+                <div className="flex items-center border border-gray-300 rounded-lg overflow-hidden focus-within:border-brand focus-within:ring-1 focus-within:ring-brand">
                   <span className="px-3 text-sm text-gray-500 bg-gray-50 border-r border-gray-300 whitespace-nowrap">{header.currency}</span>
                   <input type="number" min="0" value={header.budget} onChange={e => setH("budget", e.target.value)}
                     className="flex-1 px-3 py-2 text-sm outline-none bg-white" placeholder="0.00" />
@@ -396,7 +396,7 @@ function IntakeForm() {
               <p className="text-sm text-gray-500">Add every item or service you need. Each line has its own supplier and GL coding.</p>
             </div>
             <button onClick={addLine}
-              className="flex items-center gap-1.5 bg-[#1A2A52] text-white text-sm font-medium px-4 py-2 rounded-xl hover:bg-[#243766] transition-colors shrink-0">
+              className="flex items-center gap-1.5 bg-brand text-white text-sm font-medium px-4 py-2 rounded-xl hover:bg-brand-hover transition-colors shrink-0">
               <Plus className="size-3.5" /> Add another line
               {lines.length > 1 && <span className="bg-white/20 text-white text-xs px-1.5 rounded-full">{lines.length}</span>}
             </button>
@@ -436,7 +436,7 @@ function IntakeForm() {
                     {(["GOODS", "SERVICES"] as const).map(t => (
                       <button key={t} type="button" onClick={() => setLine(idx, "itemType", t)}
                         className={`flex-1 py-2 rounded-lg text-xs font-medium border transition-all ${
-                          li.itemType === t ? "bg-[#1A2A52]/10 text-[#1A2A52] border-[#1A2A52]" : "bg-white border-gray-200 text-gray-500 hover:border-gray-300"
+                          li.itemType === t ? "bg-brand/10 text-brand border-brand" : "bg-white border-gray-200 text-gray-500 hover:border-gray-300"
                         }`}>
                         {t === "GOODS" ? "Goods" : "Service"}
                       </button>
@@ -455,7 +455,7 @@ function IntakeForm() {
                       {([["QUANTITY", "Quantity"], ["AMOUNT", "Fixed amount"]] as const).map(([t, label]) => (
                         <button key={t} type="button" onClick={() => setLine(idx, "pricingType", t)}
                           className={`flex-1 py-2 rounded-lg text-xs font-medium border transition-all ${
-                            li.pricingType === t ? "bg-[#1A2A52]/10 text-[#1A2A52] border-[#1A2A52]" : "bg-white border-gray-200 text-gray-500 hover:border-gray-300"
+                            li.pricingType === t ? "bg-brand/10 text-brand border-brand" : "bg-white border-gray-200 text-gray-500 hover:border-gray-300"
                           }`}>
                           {label}
                         </button>
@@ -516,13 +516,13 @@ function IntakeForm() {
                   ) : (
                     /* Search state */
                     <>
-                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-[#1A2A52]" />
+                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-brand" />
                       <input
                         value={li.supplierSearch}
                         onChange={e => { setLine(idx, "supplierSearch", e.target.value); setLine(idx, "supplierId", ""); }}
                         onFocus={() => setSupplierDropdown({ idx, open: true })}
                         onBlur={() => setTimeout(() => setSupplierDropdown(s => ({ ...s, open: false })), 150)}
-                        className="w-full border-2 border-[#1A2A52]/30 focus:border-[#1A2A52] rounded-lg pl-9 pr-3.5 py-2.5 text-sm outline-none transition-colors placeholder:text-gray-400 bg-white"
+                        className="w-full border-2 border-brand/30 focus:border-brand rounded-lg pl-9 pr-3.5 py-2.5 text-sm outline-none transition-colors placeholder:text-gray-400 bg-white"
                         placeholder="Type to search active suppliers…" />
                       {supplierDropdown.idx === idx && supplierDropdown.open && (
                         <div className="absolute top-full mt-1 w-full bg-white border border-gray-200 rounded-xl shadow-lg z-10 overflow-hidden">
@@ -534,13 +534,13 @@ function IntakeForm() {
                             filteredSuppliers(li.supplierSearch).map(s => (
                               <button key={s.id} type="button"
                                 onClick={() => { setLine(idx, "supplierId", s.id); setLine(idx, "supplierSearch", s.name); setSupplierDropdown({ idx: -1, open: false }); }}
-                                className="w-full flex items-center gap-2.5 px-3 py-2.5 hover:bg-[#1A2A52]/5 text-left transition-colors border-b border-gray-50 last:border-0">
-                                <div className="size-7 rounded-lg bg-[#1A2A52]/10 flex items-center justify-center text-[#1A2A52] font-bold text-xs shrink-0">
+                                className="w-full flex items-center gap-2.5 px-3 py-2.5 hover:bg-brand/5 text-left transition-colors border-b border-gray-50 last:border-0">
+                                <div className="size-7 rounded-lg bg-brand/10 flex items-center justify-center text-brand font-bold text-xs shrink-0">
                                   {s.name[0].toUpperCase()}
                                 </div>
                                 <div>
                                   <p className="text-sm font-medium text-gray-900">{s.name}</p>
-                                  {s.preferred && <span className="text-[10px] text-[#C8A04D] font-medium">★ Preferred supplier</span>}
+                                  {s.preferred && <span className="text-[11px] text-moss font-medium">★ Preferred supplier</span>}
                                 </div>
                               </button>
                             ))
@@ -561,7 +561,7 @@ function IntakeForm() {
 
               {/* Per-line COA coding */}
               <div className="border border-gray-100 rounded-xl p-3 bg-gray-50/50">
-                <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide mb-2">GL / Account coding for this line</p>
+                <p className="text-[11px] font-semibold text-gray-400 uppercase tracking-wide mb-2">GL / Account coding for this line</p>
                 <GlCodingPanel
                   chartOfAccountId={li.glCoaId}
                   glCoding={li.glCoding}
@@ -718,20 +718,20 @@ function IntakeForm() {
 
         {step < STEPS.length - 1 ? (
           <button onClick={() => setStep(s => s + 1)} disabled={!canProceed()}
-            className="flex items-center gap-1.5 bg-[#1A2A52] text-white text-sm font-medium px-5 py-2.5 rounded-xl hover:bg-[#243766] transition-colors disabled:opacity-40">
+            className="flex items-center gap-1.5 bg-brand text-white text-sm font-medium px-5 py-2.5 rounded-xl hover:bg-brand-hover transition-colors disabled:opacity-40">
             Continue <ArrowRight className="size-3.5" />
           </button>
         ) : (
           <button onClick={handleSubmit} disabled={loading}
-            className="flex items-center gap-1.5 bg-[#1A2A52] text-white text-sm font-medium px-5 py-2.5 rounded-xl hover:bg-[#243766] transition-colors disabled:opacity-50">
+            className="flex items-center gap-1.5 bg-brand text-white text-sm font-medium px-5 py-2.5 rounded-xl hover:bg-brand-hover transition-colors disabled:opacity-50">
             {loading ? "Submitting…" : "Submit for approval"}
           </button>
         )}
       </div>
 
       <style jsx global>{`
-        .input{width:100%;border:1px solid #d1d5db;border-radius:.5rem;padding:.5rem .875rem;font-size:.875rem;outline:none;background:white}
-        .input:focus{border-color:#1a2a52;box-shadow:0 0 0 1px #1a2a52}
+        .input{width:100%;border:1px solid var(--color-gray-300);border-radius:.5rem;padding:.5rem .875rem;font-size:.875rem;outline:none;background:white}
+        .input:focus{border-color:var(--color-brand);box-shadow:0 0 0 1px var(--color-brand)}
       `}</style>
     </div>
   );

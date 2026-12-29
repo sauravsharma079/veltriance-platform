@@ -60,11 +60,11 @@ export default function NewInvoicePage() {
             <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Lines</p>
             <div className="bg-white border border-gray-200 rounded-xl overflow-x-auto">
               <table className="w-full text-sm">
-                <thead><tr className="text-left text-[11px] text-gray-400 border-b border-gray-100"><th className="px-3 py-2">Item</th><th className="px-3 py-2 w-28 text-right">Quantity</th><th className="px-3 py-2 w-32 text-right">Unit price ({info.currency})</th><th className="px-3 py-2 w-32 text-right">Total</th></tr></thead>
+                <thead><tr className="text-left text-xs text-gray-400 border-b border-gray-100"><th className="px-3 py-2">Item</th><th className="px-3 py-2 w-28 text-right">Quantity</th><th className="px-3 py-2 w-32 text-right">Unit price ({info.currency})</th><th className="px-3 py-2 w-32 text-right">Total</th></tr></thead>
                 <tbody className="divide-y divide-gray-50">
                   {rows.map((r, i) => { const l = info.lines.find(x => x.id === r.poLineId); return (
                     <tr key={i}>
-                      <td className="px-3 py-2 text-gray-800">{r.description}{l && <p className="text-[11px] text-gray-400">ordered {l.ordered} · received {l.received} · already billed {l.invoiced} · PO price {l.unitPrice}</p>}</td>
+                      <td className="px-3 py-2 text-gray-800">{r.description}{l && <p className="text-xs text-gray-400">ordered {l.ordered} · received {l.received} · already billed {l.invoiced} · PO price {l.unitPrice}</p>}</td>
                       <td className="px-2 py-1"><input type="number" min="0" step="0.01" value={r.quantity} onChange={e => set(i, { quantity: e.target.value })} className={`${input} text-right`} /></td>
                       <td className="px-2 py-1"><input type="number" min="0" step="0.01" value={r.unitPrice} onChange={e => set(i, { unitPrice: e.target.value })} className={`${input} text-right`} /></td>
                       <td className="px-3 py-2 text-right text-gray-700">{(num(r.quantity) * num(r.unitPrice)).toLocaleString(undefined, { maximumFractionDigits: 2 })}</td>
@@ -73,14 +73,14 @@ export default function NewInvoicePage() {
                 </tbody>
               </table>
             </div>
-            <button type="button" onClick={() => setRows(rs => [...rs, { poLineId: null, description: "", quantity: "1", unitPrice: "0" }])} className="text-xs text-[#1A2A52] underline mt-2">Add a line that isn&apos;t on the PO</button>
+            <button type="button" onClick={() => setRows(rs => [...rs, { poLineId: null, description: "", quantity: "1", unitPrice: "0" }])} className="text-xs text-brand underline mt-2">Add a line that isn&apos;t on the PO</button>
           </div>
           <div className="grid grid-cols-3 gap-4 items-end">
             <label className="block"><span className="text-xs text-gray-500">Tax on the invoice ({info.currency})</span><input type="number" min="0" step="0.01" value={f.taxAmount} onChange={e => setF({ ...f, taxAmount: e.target.value })} className={input} placeholder="0.00" /></label>
             <div className="col-span-2 text-right text-sm text-gray-700">Subtotal {subtotal.toLocaleString(undefined, { maximumFractionDigits: 2 })} + tax {tax.toLocaleString()} = <strong>{info.currency} {(subtotal + tax).toLocaleString(undefined, { maximumFractionDigits: 2 })}</strong></div>
           </div>
           <label className="block"><span className="text-xs text-gray-500">Notes</span><input value={f.notes} onChange={e => setF({ ...f, notes: e.target.value })} className={input} /></label>
-          <button disabled={saving || !f.invoiceNumber} className="text-sm px-4 py-2 rounded-lg bg-[#1A2A52] text-white hover:bg-[#14203f] disabled:opacity-50">{saving ? "Matching…" : "Save & match"}</button>
+          <button disabled={saving || !f.invoiceNumber} className="text-sm px-4 py-2 rounded-lg bg-brand text-white hover:bg-brand-deep disabled:opacity-50">{saving ? "Matching…" : "Save & match"}</button>
         </>
       )}
     </form>
