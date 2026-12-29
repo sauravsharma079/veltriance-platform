@@ -10,6 +10,9 @@ export const INVOICE_STATUS: Record<string, { label: string; tone: Tone }> = {
 };
 export const UNDECIDED = ["RECEIVED", "MATCHED", "EXCEPTION"];
 
+/** The original can be added at any time unless the invoice was rejected, but only swapped while nobody has decided on it. */
+export const mayAttach = (i: { status: string; hasFile: boolean }) => (i.hasFile ? UNDECIDED.includes(i.status) : i.status !== "REJECTED");
+
 const DAY = 86_400_000;
 
 /** "Net 30", "30 days", "Due on receipt": a due date when the invoice doesn't give one. Null when the terms don't say. */

@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { threeWayMatch, type MatchInput } from "../lib/invoice-match";
-import { daysOverdue, dueFromTerms, invoiceHeadline, invoiceJourney } from "../lib/invoice-rules";
+import { sniffFile } from "../lib/supabase/storage";
+import { daysOverdue, dueFromTerms, invoiceHeadline, invoiceJourney, mayAttach } from "../lib/invoice-rules";
 
 const line = { poLineId: "l1", description: "Laptop", quantity: 2, unitPrice: 100, lineTotal: 200 };
 const run = (inv: Partial<MatchInput["invoice"]> = {}, po: object = {}, more: Partial<MatchInput> = {}) => {
@@ -46,4 +47,12 @@ test("headline and progress agree", () => {
   assert.equal(s({ status: "MATCHED" }), "in:done check:done ok:now paid:next"); assert.equal(s({ status: "APPROVED" }), "in:done check:done ok:done paid:now");
   assert.equal(s({ status: "PAID", paidAt: now }), "in:done check:done ok:done paid:done"); assert.equal(s({ status: "REJECTED" }), "in:done rejected:stopped");
   assert.match(invoiceHeadline({ ...i, status: "APPROVED" }), /automatically/); assert.match(invoiceHeadline({ ...i, status: "APPROVED", approvedBy: "Kim" }), /Approved by Kim/);
+});
+
+test("originals: judged by content, and fixed once decided", () => {
+  const b = (...x: number[]) => new Uint8Array(x), text = (s: string) => new TextEncoder().encode(s);
+  assert.equal(sniffFile(text("%PDF-1.7"))?.ext, "pdf"); assert.equal(sniffFile(b(0xff, 0xd8, 0xff, 0xe0))?.ext, "jpg"); assert.equal(sniffFile(b(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a))?.ext, "png");
+  for (const x of ["", "<html><script>", "%PD", "<svg xmlns"]) assert.equal(sniffFile(text(x)), null, x);
+  assert.ok(mayAttach({ status: "MATCHED", hasFile: true })); assert.ok(mayAttach({ status: "PAID", hasFile: false }));
+  for (const s of ["APPROVED", "PAID", "REJECTED"]) assert.equal(mayAttach({ status: s, hasFile: true }), false); assert.equal(mayAttach({ status: "REJECTED", hasFile: false }), false);
 });

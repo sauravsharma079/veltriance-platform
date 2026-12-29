@@ -76,7 +76,7 @@ export function UploadDocument({ supplierId, types }: { supplierId: string; type
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="What is it?"><select name="type" className={field}>{types.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}</select></Field>
         <Field label="Expires on (if it does)"><input name="expiryDate" type="date" className={field} /></Field>
-        <Field label="File (PDF, JPG or PNG, up to 10 MB)" wide><input name="file" type="file" accept="application/pdf,image/jpeg,image/png" className={`${field} file:mr-3 file:rounded file:border-0 file:bg-brand-soft file:px-3 file:py-1 file:text-sm file:text-brand`} /></Field>
+        <Field label="File (PDF, JPG or PNG, up to 4 MB)" wide><input name="file" type="file" accept="application/pdf,image/jpeg,image/png" className={`${field} file:mr-3 file:rounded file:border-0 file:bg-brand-soft file:px-3 file:py-1 file:text-sm file:text-brand`} /></Field>
       </div>
       <Err>{error}</Err>
       <div className="mt-4 flex gap-2.5"><button disabled={busy} className={primary}>{busy ? "Uploading…" : "Upload"}</button><button type="button" disabled={busy} onClick={() => { setOpen(false); setError(null); }} className={secondary}>Cancel</button></div>

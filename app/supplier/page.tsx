@@ -3,9 +3,11 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
+import { ACCEPT, FILE_HELP } from "@/lib/file-help";
+import { mayAttach } from "@/lib/invoice-rules";
 
 type PO = { id: string; poNumber: string; status: string; currency: string; totalAmount: string; expectedDelivery: string | null };
-type Inv = { id: string; invoiceNumber: string; status: string; currency: string; totalAmount: string; dueDate: string | null; paidAt: string | null; paymentReference: string | null; rejectionReason: string | null; purchaseOrder: { poNumber: string } | null };
+type Inv = { id: string; invoiceNumber: string; status: string; currency: string; totalAmount: string; dueDate: string | null; paidAt: string | null; paymentReference: string | null; rejectionReason: string | null; mine: boolean; hasFile: boolean; purchaseOrder: { poNumber: string } | null };
 type Data = { supplier: string; buyer: string; email: string; purchaseOrders: PO[]; invoices: Inv[] };
 
 const INV_LABEL: Record<string, string> = { RECEIVED: "Received", MATCHED: "Being approved", EXCEPTION: "Needs attention", APPROVED: "Approved for payment", PAID: "Paid", REJECTED: "Rejected" };
@@ -37,6 +39,22 @@ function Login({ expired }: { expired: boolean }) {
       </div>
     </div>
   );
+}
+
+/** The supplier's own copy of an invoice they sent: open it, or add it if it's missing. */
+function OwnFile({ inv, done }: { inv: Inv; done: () => void }) {
+  const [busy, setBusy] = useState(false); const [err, setErr] = useState<string | null>(null);
+  async function send(file: File | undefined) {
+    if (!file) return;
+    setBusy(true); setErr(null);
+    const body = new FormData(); body.set("file", file);
+    const r = await fetch(`/api/supplier/invoices/${inv.id}/file`, { method: "POST", body }).catch(() => null);
+    setBusy(false);
+    if (r?.ok) done(); else setErr((await r?.json().catch(() => null))?.error ?? "The file didn't upload. Try again.");
+  }
+  if (inv.hasFile) return <a href={`/api/supplier/invoices/${inv.id}/file`} target="_blank" rel="noopener noreferrer" className="mt-1 inline-block text-xs text-brand underline">Open your file</a>;
+  if (!mayAttach(inv)) return null;
+  return <><label className="mt-2 block text-xs text-gray-500">{busy ? "Uploading…" : `Add your invoice as a file (${FILE_HELP})`}<input type="file" accept={ACCEPT} disabled={busy} className={`${input} mt-1`} onChange={e => { send(e.target.files?.[0]); e.target.value = ""; }} /></label>{err && <p role="alert" className="mt-1 text-xs text-red-600">{err}</p>}</>;
 }
 
 function Portal() {
@@ -72,6 +90,7 @@ function Portal() {
             <div className="flex justify-between"><span><span className="font-medium text-gray-900">{i.invoiceNumber}</span><span className="text-gray-400 ml-3">{i.purchaseOrder?.poNumber} · {money(i.totalAmount, i.currency)}</span></span><span className={i.status === "PAID" ? "text-emerald-700" : i.status === "REJECTED" || i.status === "EXCEPTION" ? "text-red-600" : "text-gray-500"}>{INV_LABEL[i.status] ?? i.status}</span></div>
             {i.status === "PAID" && <p className="text-xs text-gray-400 mt-1">Paid {i.paidAt ? new Date(i.paidAt).toLocaleDateString() : ""}{i.paymentReference ? ` · ref ${i.paymentReference}` : ""}</p>}
             {i.status === "REJECTED" && i.rejectionReason && <p className="text-xs text-red-600 mt-1">{i.rejectionReason}</p>}
+            {i.mine && <OwnFile inv={i} done={load} />}
           </div>))}</div>)}
     </div></div>
   );

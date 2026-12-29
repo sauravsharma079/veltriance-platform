@@ -1,7 +1,8 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 
 const BUCKET = "supplier-documents";
-const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10MB
+// Vercel refuses request bodies over 4.5 MB before they reach us, so a higher limit would only fail without a reason.
+const MAX_FILE_BYTES = 4 * 1024 * 1024;
 const ALLOWED_MIME = new Set(["application/pdf", "image/jpeg", "image/jpg", "image/png"]);
 
 // 10-year signed URL. The bucket is private (holds tax/bank documents), so reads
@@ -26,7 +27,7 @@ export type FileValidation = { ok: boolean; error?: string };
 
 export function validateFile(mimeType: string, size: number): FileValidation {
   if (!ALLOWED_MIME.has(mimeType)) return { ok: false, error: "Only PDF, JPG, and PNG files are accepted." };
-  if (size > MAX_FILE_BYTES) return { ok: false, error: "File is larger than the 10MB limit." };
+  if (size > MAX_FILE_BYTES) return { ok: false, error: "That file is larger than 4 MB. Try a smaller scan or photo." };
   if (size === 0) return { ok: false, error: "File is empty." };
   return { ok: true };
 }
@@ -48,6 +49,32 @@ export async function uploadSupplierDocument(opts: {
   if (signError || !signed) return { ok: false, error: signError?.message ?? "Could not create a signed URL for the uploaded file." };
 
   return { ok: true, url: signed.signedUrl, path, size: opts.bytes.byteLength };
+}
+
+/** What a file really is, from its first bytes. The name and type a browser sends can say anything. */
+export function sniffFile(b: Uint8Array): { type: string; ext: string } | null {
+  const starts = (...x: number[]) => x.every((v, i) => b[i] === v);
+  if (starts(0x25, 0x50, 0x44, 0x46, 0x2d)) return { type: "application/pdf", ext: "pdf" };
+  if (starts(0xff, 0xd8, 0xff)) return { type: "image/jpeg", ext: "jpg" };
+  if (starts(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return { type: "image/png", ext: "png" };
+  return null;
+}
+
+const invoiceFolder = (organizationId: string, invoiceId: string) => `${organizationId}/invoices/${invoiceId}/`;
+
+export async function storeInvoiceFile(o: { organizationId: string; invoiceId: string; bytes: Uint8Array; type: string; ext: string }): Promise<string | null> {
+  await ensureBucket();
+  const path = `${invoiceFolder(o.organizationId, o.invoiceId)}${crypto.randomUUID()}.${o.ext}`;
+  const { error } = await createAdminClient().storage.from(BUCKET).upload(path, o.bytes, { contentType: o.type, upsert: false });
+  if (error) console.error("[invoice file] not stored:", error.message);
+  return error ? null : path;
+}
+
+/** A short-lived link to an invoice's original, only if the path belongs to that invoice. */
+export async function openInvoiceFile(inv: { id: string; organizationId: string; filePath: string | null }, seconds = 60): Promise<string | null> {
+  if (!inv.filePath?.startsWith(invoiceFolder(inv.organizationId, inv.id)) || inv.filePath.includes("..")) return null;
+  const { data } = await createAdminClient().storage.from(BUCKET).createSignedUrl(inv.filePath, seconds);
+  return data?.signedUrl ?? null;
 }
 
 /** A one-minute link to a stored document. `folder` is where that supplier's files live, so a stored link can never lead anywhere else. */

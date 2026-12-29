@@ -1,19 +1,20 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ActivityLog } from "@/components/ActivityLog";
-import { ApproveInvoice, CheckAgain, OverrideInvoice, PayInvoice, RejectInvoice } from "@/components/InvoiceActions";
+import { ApproveInvoice, AttachFile, CheckAgain, OverrideInvoice, PayInvoice, RejectInvoice } from "@/components/InvoiceActions";
 import { Heading, Panel, Progress } from "@/components/RecordPage";
 import { InvoiceStatusPill } from "@/components/StatusPill";
 import { day, money } from "@/lib/format";
 import type { MatchResult } from "@/lib/invoice-match";
-import { daysOverdue, invoiceHeadline, invoiceJourney, UNDECIDED } from "@/lib/invoice-rules";
+import { daysOverdue, invoiceHeadline, invoiceJourney, mayAttach, UNDECIDED } from "@/lib/invoice-rules";
 import { invoiceApprovalVerdict } from "@/lib/invoicing";
 import { hasModule } from "@/lib/licensing";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/supabase/server";
+import { openInvoiceFile } from "@/lib/supabase/storage";
 
-export default async function InvoicePage({ params }: { params: Promise<{ id: string }> }) {
-  const [{ id }, result] = await Promise.all([params, getCurrentUser()]);
+export default async function InvoicePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ file?: string }> }) {
+  const [{ id }, { file: fileProblem }, result] = await Promise.all([params, searchParams, getCurrentUser()]);
   if (!result?.profile) redirect("/login");
   const { profile, organization } = result;
   if ((profile.role !== "PROCUREMENT" && profile.role !== "ADMIN") || !hasModule(organization, "INVOICING")) notFound();
@@ -22,9 +23,10 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
     include: { lines: true, supplier: { select: { id: true, name: true, status: true, contactEmail: true } }, purchaseOrder: { select: { id: true, poNumber: true } }, createdBy: { select: { name: true } } },
   });
   if (!inv) notFound();
-  const [approver, verdict] = await Promise.all([
+  const [approver, verdict, original] = await Promise.all([
     inv.approvedById ? prisma.user.findFirst({ where: { id: inv.approvedById, organizationId: organization.id }, select: { name: true } }) : null,
     UNDECIDED.includes(inv.status) ? invoiceApprovalVerdict({ organizationId: organization.id, creatorId: inv.source === "SUPPLIER" ? "" : inv.createdById, approver: profile }) : null,
+    inv.filePath ? openInvoiceFile(inv, 600) : null,
   ]);
 
   const match = inv.matchResult as unknown as MatchResult | null, admin = profile.role === "ADMIN";
@@ -86,6 +88,23 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
               <PayInvoice id={inv.id} tells={tells} />
             </Panel>
           )}
+
+          <section>
+            <div className="flex flex-wrap items-baseline justify-between gap-x-5 gap-y-1">
+              <Heading>The supplier&apos;s original</Heading>
+              {original && <a href={`/api/invoices/${inv.id}/file`} target="_blank" rel="noopener noreferrer" className="text-sm font-medium text-brand underline-offset-2 hover:underline">Open in a new tab</a>}
+            </div>
+            {original ? (
+              <div className="mt-3">
+                {inv.fileType === "application/pdf"
+                  ? <iframe src={`${original}#navpanes=0`} title={`Original of invoice ${inv.invoiceNumber}`} className="hidden h-[34rem] w-full rounded-xl border border-gray-200 bg-white lg:block" />
+                  // eslint-disable-next-line @next/next/no-img-element -- a short-lived private link, which the image optimiser would cache
+                  : <img src={original} alt={`Original of invoice ${inv.invoiceNumber}`} className="max-h-[34rem] max-w-full rounded-xl border border-gray-200 bg-white object-contain" />}
+                <p className="mt-2 break-words text-sm text-gray-500">{inv.fileName}</p>
+              </div>
+            ) : <p className="mt-1 text-sm text-gray-600">{inv.filePath ? "The file can't be opened right now. Reload the page to try again." : "Not attached, so the figures below can't be compared with what the supplier sent."}</p>}
+            {mayAttach({ status: inv.status, hasFile: !!inv.filePath }) && !(inv.filePath && inv.source === "SUPPLIER") && <div className="mt-3"><AttachFile id={inv.id} replace={!!inv.filePath} problem={!inv.filePath && fileProblem ? fileProblem.slice(0, 200) : null} /></div>}
+          </section>
 
           <section>
             <Heading>{inv.lines.length === 1 ? "1 item" : `${inv.lines.length} items`}</Heading>

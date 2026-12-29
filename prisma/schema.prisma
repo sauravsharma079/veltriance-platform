@@ -1537,6 +1537,10 @@ model Invoice {
   paidAt           DateTime?
   paymentReference String?
   notes            String?
+  // The supplier's original, in private storage. Opened only through the invoice file routes.
+  filePath         String?
+  fileName         String?
+  fileType         String?
   createdById      String
   createdBy        User          @relation("InvoiceCreatedBy", fields: [createdById], references: [id])
   createdAt        DateTime      @default(now())

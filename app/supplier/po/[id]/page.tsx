@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { ACCEPT, FILE_HELP } from "@/lib/file-help";
 
 type Line = { id: string; description: string; unit: string | null; ordered: number; unitPrice: number; received: number; invoiced: number; invoiceable: number };
 type Data = { buyer: string; po: { id: string; poNumber: string; status: string; currency: string; totalAmount: string; paymentTerms: string | null; notes: string | null; expectedDelivery: string | null }; lines: Line[] };
@@ -13,6 +14,7 @@ export default function SupplierPo() {
   const [d, setD] = useState<Data | null>(null); const [gone, setGone] = useState(false);
   const [date, setDate] = useState(""); const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [inv, setInv] = useState({ number: "", date: today(), due: "", tax: "0" }); const [qty, setQty] = useState<Record<string, string>>({}); const [price, setPrice] = useState<Record<string, string>>({});
+  const [file, setFile] = useState<File | null>(null); const [fileKey, setFileKey] = useState(0); const [sending, setSending] = useState(false);
   const load = useCallback(async () => {
     const r = await fetch(`/api/supplier/po/${id}`);
     if (!r.ok) { setGone(true); return; }
@@ -30,11 +32,20 @@ export default function SupplierPo() {
   async function submit() {
     const lines = d!.lines.filter(l => Number(qty[l.id]) > 0).map(l => ({ poLineId: l.id, quantity: Number(qty[l.id]), unitPrice: Number(price[l.id]) }));
     if (!lines.length) { setMsg({ ok: false, text: "Enter a quantity on at least one line." }); return; }
+    setSending(true);
+    try {
     const r = await fetch("/api/supplier/invoices", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ purchaseOrderId: id, invoiceNumber: inv.number, invoiceDate: inv.date, dueDate: inv.due || null, taxAmount: Number(inv.tax) || 0, lines }) });
     const j = await r.json().catch(() => null);
     if (!r.ok) { setMsg({ ok: false, text: j?.error ?? "That didn't work" }); return; }
-    setMsg({ ok: true, text: j.issues?.length ? `Invoice ${j.reference} received, but it's on hold: ${j.issues.join(" ")}` : `Invoice ${j.reference} received. ${j.status === "APPROVED" ? "It has been approved for payment." : "It's being checked and approved."}` });
-    setInv({ number: "", date: today(), due: "", tax: "0" }); load();
+    let fileNote = "";
+    if (file) {
+      const body = new FormData(); body.set("file", file);
+      const up = await fetch(`/api/supplier/invoices/${j.id}/file`, { method: "POST", body }).catch(() => null);
+      if (!up?.ok) fileNote = ` Your file didn't upload (${(await up?.json().catch(() => null))?.error ?? "connection problem"}). Add it from your list of invoices.`;
+    }
+    setMsg({ ok: !fileNote, text: (j.issues?.length ? `Invoice ${j.reference} received, but it's on hold: ${j.issues.join(" ")}` : `Invoice ${j.reference} received. ${j.status === "APPROVED" ? "It has been approved for payment." : "It's being checked and approved."}`) + fileNote });
+    setInv({ number: "", date: today(), due: "", tax: "0" }); setFile(null); setFileKey(k => k + 1); load();
+    } catch { setMsg({ ok: false, text: "Couldn't reach the server. Check your list of invoices before sending it again." }); } finally { setSending(false); }
   }
 
   if (gone) return <div className="p-8 text-sm text-gray-500">This order isn&apos;t available. <Link href="/supplier" className="underline">Back to your portal</Link></div>;
@@ -70,7 +81,8 @@ export default function SupplierPo() {
           </div>
           <div className="space-y-2">{d.lines.map(l => (
             <div key={l.id} className="grid grid-cols-[1fr_90px_100px] gap-2 items-center text-sm"><span className="text-gray-700 truncate">{l.description}</span><input className={input} placeholder="Qty" inputMode="decimal" value={qty[l.id] ?? ""} onChange={e => setQty({ ...qty, [l.id]: e.target.value })} /><input className={input} placeholder="Unit price" inputMode="decimal" value={price[l.id] ?? ""} onChange={e => setPrice({ ...price, [l.id]: e.target.value })} /></div>))}</div>
-          <button onClick={submit} disabled={!inv.number} className="mt-4 text-sm px-4 py-2 rounded-lg bg-emerald-700 text-white disabled:opacity-50">Submit invoice</button>
+          <label className="block text-xs text-gray-500 mt-4">Your invoice as a file ({FILE_HELP})<input key={fileKey} type="file" accept={ACCEPT} className={input} onChange={e => setFile(e.target.files?.[0] ?? null)} /></label>
+          <button onClick={submit} disabled={!inv.number || sending} className="mt-4 text-sm px-4 py-2 rounded-lg bg-emerald-700 text-white disabled:opacity-50">{sending ? "Sending…" : "Submit invoice"}</button>
         </div>)}
     </div></div>
   );

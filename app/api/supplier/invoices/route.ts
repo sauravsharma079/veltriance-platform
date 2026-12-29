@@ -38,8 +38,8 @@ export async function POST(req: NextRequest) {
   });
   if (r.status !== 201) return NextResponse.json(r.json, { status: r.status });
 
-  const j = r.json as { invoice: { internalNumber: string; status: string }; match: { issues: { blocking: boolean; message: string }[] } };
+  const j = r.json as { invoice: { id: string; internalNumber: string; status: string }; match: { issues: { blocking: boolean; message: string }[] } };
   await sendEmail({ to: po.createdBy.email, subject: `Invoice ${d.invoiceNumber} from ${supplier.name}`, text: `${supplier.name} submitted invoice ${d.invoiceNumber} against ${po.poNumber} in the supplier portal. It is ${j.invoice.status.toLowerCase()}.\n\n${organization.name}` }).catch(() => {});
   // Suppliers see whether it's moving and, if not, plain reasons; never internal notes.
-  return NextResponse.json({ status: j.invoice.status, reference: j.invoice.internalNumber, issues: j.match.issues.filter(i => i.blocking).map(i => i.message) }, { status: 201 });
+  return NextResponse.json({ status: j.invoice.status, id: j.invoice.id, reference: j.invoice.internalNumber, issues: j.match.issues.filter(i => i.blocking).map(i => i.message) }, { status: 201 });
 }

@@ -5,6 +5,7 @@ import { useState, useTransition } from "react";
 import { AskReason, Err, Field, field, primary, secondary, textButton } from "@/components/FormParts";
 import { useAction } from "@/components/useAction";
 import { day, money } from "@/lib/format";
+import { ACCEPT, FILE_HELP } from "@/lib/file-help";
 import { dueFromTerms } from "@/lib/invoice-rules";
 
 const act = (id: string, body: object) => ({ url: `/api/invoices/${id}/action`, body });
@@ -45,6 +46,34 @@ export function PayInvoice({ id, tells }: { id: string; tells: string | null }) 
       {tells && <p className="mt-3 text-sm text-gray-600">{tells}</p>}
       <Err>{error}</Err>
       <button disabled={busy} className={`mt-4 ${primary}`}>{busy ? "Saving…" : "Mark as paid"}</button>
+    </form>
+  );
+}
+
+const fileField = `${field} file:mr-3 file:rounded file:border-0 file:bg-brand-soft file:px-3 file:py-1 file:text-sm file:font-medium file:text-brand`;
+
+/** Uploads one file and returns what went wrong, or null. */
+async function sendFile(url: string, file: File): Promise<string | null> {
+  const body = new FormData(); body.set("file", file);
+  try { const res = await fetch(url, { method: "POST", body }); return res.ok ? null : (await res.json().catch(() => null))?.error ?? "The file didn't upload"; }
+  catch { return "The file didn't upload"; }
+}
+
+export function AttachFile({ id, replace, problem }: { id: string; replace: boolean; problem: string | null }) {
+  const { run, error, setError, busy } = useAction();
+  const [open, setOpen] = useState(!!problem);
+  const [file, setFile] = useState<File | null>(null);
+  if (!open) return <button onClick={() => setOpen(true)} className={replace ? textButton : secondary}>{replace ? "Replace it" : "Attach the original"}</button>;
+  return (
+    <form className="max-w-lg" onSubmit={async e => {
+      e.preventDefault();
+      if (!file) return setError("Choose a file first");
+      const body = new FormData(); body.set("file", file);
+      if (await run("file", { url: `/api/invoices/${id}/file`, body })) { setOpen(false); setFile(null); }
+    }}>
+      <Field label={`The supplier's invoice (${FILE_HELP})`}><input type="file" accept={ACCEPT} onChange={e => setFile(e.target.files?.[0] ?? null)} className={fileField} /></Field>
+      <Err>{error ?? (problem && `The invoice was saved, but not the file: ${problem}`)}</Err>
+      <div className="mt-3 flex gap-2.5"><button disabled={busy} className={primary}>{busy ? "Uploading…" : "Attach"}</button><button type="button" disabled={busy} onClick={() => { setOpen(false); setError(null); }} className={secondary}>Cancel</button></div>
     </form>
   );
 }
@@ -103,6 +132,7 @@ export function NewInvoice({ poId, currency, terms, lines }: { poId: string; cur
   const router = useRouter();
   const { run, error, setError, busy } = useAction();
   const [opening, start] = useTransition();
+  const [file, setFile] = useState<File | null>(null);
   const [f, setF] = useState({ number: "", date: today(), due: "", tax: "", total: "", notes: "" });
   const [rows, setRows] = useState<Row[]>(() => lines.map(l => ({ poLineId: l.id, description: l.description, q: l.invoiceable > 0 ? String(l.invoiceable) : "", p: String(l.unitPrice) })));
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
@@ -120,7 +150,11 @@ export function NewInvoice({ poId, currency, terms, lines }: { poId: string; cur
     if (used.some(r => r.p.trim() === "" || !(Number(r.p) >= 0))) return setError("Enter a price for every item");
     if (!(Number(f.total) >= 0) || !(Number(f.tax || 0) >= 0)) return setError("Check the tax and total. They must be numbers");
     const r = await run("save", { url: "/api/invoices", body: { purchaseOrderId: poId, invoiceNumber: f.number, invoiceDate: f.date, dueDate: f.due || null, subtotal: net, taxAmount: Number(f.tax) || 0, totalAmount: Number(f.total), notes: f.notes.trim() || null, lines: used.map(l => ({ poLineId: l.poLineId, description: l.description.trim(), quantity: Number(l.q), unitPrice: Number(l.p), lineTotal: r2(Number(l.q) * Number(l.p)) })) } });
-    if (r) start(() => router.push(`/dashboard/invoices/${(r.invoice as { id: string }).id}`));
+    if (!r) return;
+    const to = `/dashboard/invoices/${(r.invoice as { id: string }).id}`;
+    // The invoice is saved by now, so a failed upload is explained there instead of inviting a second save here.
+    const problem = file ? await sendFile(`/api/invoices/${(r.invoice as { id: string }).id}/file`, file) : null;
+    start(() => router.push(problem ? `${to}?file=${encodeURIComponent(problem)}` : to));
   }
 
   return (
@@ -149,6 +183,7 @@ export function NewInvoice({ poId, currency, terms, lines }: { poId: string; cur
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label={`Tax (${currency})`}><input type="number" inputMode="decimal" min="0" step="0.01" placeholder="0" value={f.tax} onChange={set("tax")} className={field} /></Field>
         <Field label={`Total on the invoice (${currency})`}><input required type="number" inputMode="decimal" min="0" step="0.01" value={f.total} onChange={set("total")} className={field} /></Field>
+        <Field label={`The supplier's original (${FILE_HELP})`} wide><input type="file" accept={ACCEPT} onChange={e => setFile(e.target.files?.[0] ?? null)} className={fileField} /></Field>
         <Field label="Notes (optional)" wide><input value={f.notes} maxLength={1000} onChange={set("notes")} className={field} /></Field>
       </div>
       <div>

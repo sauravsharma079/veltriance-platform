@@ -431,7 +431,7 @@ export function SupplierAgent({ onRefresh }: { onRefresh?: () => void }) {
             ?? "OTHER";
           setData(d => ({ ...d, pendingDocType: docTypeKey }));
           setStep("DOCS_ATTACH");
-          push({ role: "agent", text: `Please attach the **${DOC_TYPE_LABELS[docTypeKey] ?? docTypeKey}**. Accepted: PDF, JPG, PNG (max 10MB).`, options: ["⏭️ Skip this document"] });
+          push({ role: "agent", text: `Please attach the **${DOC_TYPE_LABELS[docTypeKey] ?? docTypeKey}**. Accepted: PDF, JPG, PNG (max 4 MB).`, options: ["⏭️ Skip this document"] });
           break;
         }
 
@@ -700,7 +700,7 @@ export function SupplierAgent({ onRefresh }: { onRefresh?: () => void }) {
     const [next, ...rest] = remaining;
     setData(d => ({ ...d, docChecklist: rest, pendingDocType: next }));
     setStep("DOCS_ATTACH");
-    push({ role: "agent", text: `Please attach the **${DOC_TYPE_LABELS[next] ?? next}**. Accepted: PDF, JPG, PNG (max 10MB).`, options: ["⏭️ Skip this document"] });
+    push({ role: "agent", text: `Please attach the **${DOC_TYPE_LABELS[next] ?? next}**. Accepted: PDF, JPG, PNG (max 4 MB).`, options: ["⏭️ Skip this document"] });
   }
 
   function advanceDocChecklist() {
@@ -973,7 +973,7 @@ export function SupplierAgent({ onRefresh }: { onRefresh?: () => void }) {
             {step === "DOCS_ATTACH" ? (
               <label className="flex items-center gap-2 bg-gray-50 border border-dashed border-gray-300 rounded-xl px-3 py-2.5 cursor-pointer hover:border-brand transition-colors">
                 <Upload className="size-3.5 text-gray-400 shrink-0" />
-                <span className="text-xs text-gray-500 truncate flex-1">{busy ? "Uploading…" : "Click to attach a PDF, JPG, or PNG (max 10MB)"}</span>
+                <span className="text-xs text-gray-500 truncate flex-1">{busy ? "Uploading…" : "Click to attach a PDF, JPG, or PNG (max 4 MB)"}</span>
                 <input
                   type="file"
                   accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"

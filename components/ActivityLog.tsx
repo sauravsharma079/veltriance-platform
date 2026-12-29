@@ -37,6 +37,7 @@ function describe(row: LogRow): string {
   const to = entity === "SUPPLIER" ? (req.details?.to as string | undefined) : undefined;
   if (to) return `${who} ${({ ACTIVE: "approved", BLOCKED: "blocked", INACTIVE: action === "REJECTED" ? "turned down" : "stopped using", PENDING_APPROVAL: "sent back to review" } as Record<string, string>)[to] ?? "updated"}${what}`;
   if (action === "UPLOADED" && entity === "SUPPLIER" && req.details?.portal) return `${who} sent a document`;
+  if (action === "UPLOADED" && entity === "INVOICE") return `${who} ${req.details?.replaced ? "replaced" : "attached"} the original`;
   switch (action) {
     case "CREATED": return `${who} created${what}`;
     case "UPDATED": {
