@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { threeWayMatch, type MatchInput } from "../lib/invoice-match";
+import { readSchema, toForm } from "../lib/invoice-read";
 import { sniffFile } from "../lib/supabase/storage";
 import { daysOverdue, dueFromTerms, invoiceHeadline, invoiceJourney, mayAttach } from "../lib/invoice-rules";
 
@@ -55,4 +56,34 @@ test("originals: judged by content, and fixed once decided", () => {
   for (const x of ["", "<html><script>", "%PD", "<svg xmlns"]) assert.equal(sniffFile(text(x)), null, x);
   assert.ok(mayAttach({ status: "MATCHED", hasFile: true })); assert.ok(mayAttach({ status: "PAID", hasFile: false }));
   for (const s of ["APPROVED", "PAID", "REJECTED"]) assert.equal(mayAttach({ status: s, hasFile: true }), false); assert.equal(mayAttach({ status: "REJECTED", hasFile: false }), false);
+});
+
+const order = { poNumber: "PO-2026-0007", supplierName: "Orchid Furniture Pvt Ltd", currency: "INR", lines: [{ id: "d", description: "Standing desk" }, { id: "c", description: "Chair" }] };
+const reading = (o: object = {}) => toForm(readSchema.parse({ kind: "invoice", invoiceNumber: "OF-1", invoiceDate: "2026-12-01", dueDate: null, currency: "INR", supplierName: "Orchid Furniture", orderNumber: "PO-2026-0007", tax: 36, total: 236, lines: [{ description: "Desk", quantity: 2, unitPrice: 100, amount: 200, orderLine: 1 }], unsure: [], ...o }), order, new Date("2026-12-29"));
+const notesOf = (o: object) => { const r = reading(o); assert.ok(r.ok); return r.notes.join("|"); };
+
+test("a clean AI reading fills the form without a fuss", () => {
+  assert.deepEqual(reading(), { ok: true, number: "OF-1", date: "2026-12-01", due: "", tax: "36", total: "236", items: [{ poLineId: "d", description: "Desk", q: "2", p: "100" }], notes: [] });
+  const r = reading({ total: "1,23,456.50", lines: [{ description: "Delivery", quantity: 1, unitPrice: null, amount: 50, orderLine: null }] });
+  assert.ok(r.ok); assert.equal(r.total, "123456.5"); assert.deepEqual(r.items, [{ poLineId: null, description: "Delivery", q: "1", p: "50" }]);
+});
+
+test("what the AI got wrong, or couldn't read, is left blank or pointed out", () => {
+  assert.equal(reading({ kind: "credit_note" }).ok, false); assert.equal(reading({ kind: "other" }).ok, false);
+  const bad = reading({ invoiceNumber: null, invoiceDate: "2026-02-31", total: "12 or 13", dueDate: "soon" });
+  assert.ok(bad.ok); assert.deepEqual([bad.number, bad.date, bad.total, bad.due], ["", "", "", ""]); assert.match(bad.notes.join(), /invoice number, invoice date and total/);
+  assert.match(notesOf({ supplierName: "Lotus Traders Ltd" }), /Lotus Traders Ltd, but this order is with Orchid/);
+  assert.match(notesOf({ orderNumber: "PO-2026-0009" }), /PO-2026-0009, but you chose/); assert.equal(notesOf({ orderNumber: "po 2026 0007" }), "");
+  assert.match(notesOf({ currency: "USD" }), /in USD/); assert.match(notesOf({ several: true }), /more than one/); assert.match(notesOf({ invoiceDate: "2027-03-01" }), /future/);
+  assert.match(notesOf({ unsure: ["date", "nonsense"] }), /closely at the invoice date$/);
+  const l = { description: "Desk", quantity: 2, unitPrice: 100, amount: 200, orderLine: 1 };
+  assert.match(notesOf({ lines: [{ ...l, amount: 250 }] }), /doesn't come to the 250/);
+  assert.match(notesOf({ lines: [l, { ...l, description: "Discount", quantity: 1, unitPrice: -5, amount: -5, orderLine: null }] }), /discount or credit/);
+  assert.match(notesOf({ lines: [l, { ...l, quantity: null }] }), /all of the items/);
+});
+
+test("one order item billed twice is added up at the same price and kept apart at another", () => {
+  const l = { description: "Desk", quantity: 2, unitPrice: 100, amount: 200, orderLine: 1 };
+  const a = reading({ lines: [l, { ...l, quantity: 1, amount: 100 }] }), b = reading({ lines: [l, { ...l, unitPrice: 120, amount: 240 }, { ...l, orderLine: 9 }, { ...l, orderLine: 1.5 }] });
+  assert.ok(a.ok && b.ok); assert.deepEqual(a.items.map(i => [i.poLineId, i.q]), [["d", "3"]]); assert.deepEqual(b.items.map(i => i.poLineId), ["d", null, null, null]);
 });

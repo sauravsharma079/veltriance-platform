@@ -39,6 +39,7 @@ function describe(row: LogRow): string {
   if (action === "UPLOADED" && entity === "SUPPLIER" && req.details?.portal) return `${who} sent a document`;
   if (action === "UPLOADED" && entity === "INVOICE") return `${who} ${req.details?.replaced ? "replaced" : "attached"} the original`;
   switch (action) {
+    case "AI_READ": return `${who} had AI read an invoice for${what}`;
     case "CREATED": return `${who} created${what}`;
     case "UPDATED": {
       const fields = (req.details?.fields as string[] | undefined) ?? (req.details?.changeOrder ? ["change order"] : undefined);

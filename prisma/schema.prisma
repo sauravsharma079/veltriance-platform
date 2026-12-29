@@ -36,6 +36,8 @@ model Organization {
   matchPriceTolerancePct Float   @default(2)   // an invoice price may differ from the PO by this much
   matchQtyTolerancePct   Float   @default(0)   // ...and the quantity may exceed what was received by this much
   invoiceAutoApprove     Boolean @default(true) // a clean match is approved without a person
+  // Off until an Admin agrees, because invoice files then go to an outside AI company (see app/api/invoices/read).
+  invoiceAiRead          Boolean @default(false)
 
   // Approval SLAs: nudge the approver after this many hours, escalate after this many.
   approvalReminderHours   Int @default(48)

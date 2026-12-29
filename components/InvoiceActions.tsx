@@ -6,6 +6,7 @@ import { AskReason, Err, Field, field, primary, secondary, textButton } from "@/
 import { useAction } from "@/components/useAction";
 import { day, money } from "@/lib/format";
 import { ACCEPT, FILE_HELP } from "@/lib/file-help";
+import type { ReadResult } from "@/lib/invoice-read";
 import { dueFromTerms } from "@/lib/invoice-rules";
 
 const act = (id: string, body: object) => ({ url: `/api/invoices/${id}/action`, body });
@@ -78,29 +79,30 @@ export function AttachFile({ id, replace, problem }: { id: string; replace: bool
   );
 }
 
-type Rules = { pricePct: number; qtyPct: number; autoApprove: boolean };
-export function InvoiceRules({ start, canEdit }: { start: Rules; canEdit: boolean }) {
+type Rules = { pricePct: number; qtyPct: number; autoApprove: boolean; aiRead: boolean };
+export function InvoiceRules({ start, canEdit, reader }: { start: Rules; canEdit: boolean; reader: string | null }) {
   const { run, error, setError, busy } = useAction();
   const [open, setOpen] = useState(false);
-  const [f, setF] = useState({ price: String(start.pricePct), qty: String(start.qtyPct), auto: start.autoApprove });
+  const [f, setF] = useState({ price: String(start.pricePct), qty: String(start.qtyPct), auto: start.autoApprove, ai: start.aiRead });
   if (!open) return (
     <p className="mt-6 text-sm text-gray-600">
-      An invoice can be up to {start.pricePct}% over the order price{start.qtyPct > 0 ? ` and ${start.qtyPct}% over the quantity delivered` : ", and never more than was delivered"}. {start.autoApprove ? "If everything matches, it's approved automatically." : "Every invoice waits for a person to approve it."}{" "}
-      {canEdit ? <button onClick={() => { setF({ price: String(start.pricePct), qty: String(start.qtyPct), auto: start.autoApprove }); setOpen(true); }} className={textButton}>Change these rules</button> : "An Admin can change this."}
+      An invoice can be up to {start.pricePct}% over the order price{start.qtyPct > 0 ? ` and ${start.qtyPct}% over the quantity delivered` : ", and never more than was delivered"}. {start.autoApprove ? "If everything matches, it's approved automatically." : "Every invoice waits for a person to approve it."}{start.aiRead && reader && ` ${reader} can read attached invoices for your team.`}{" "}
+      {canEdit ? <button onClick={() => { setF({ price: String(start.pricePct), qty: String(start.qtyPct), auto: start.autoApprove, ai: start.aiRead }); setOpen(true); }} className={textButton}>Change these rules</button> : "An Admin can change this."}
     </p>
   );
   const save = async () => {
     const pricePct = Number(f.price), qtyPct = Number(f.qty);
     if (!f.price.trim() || !f.qty.trim() || ![pricePct, qtyPct].every(n => n >= 0 && n <= 25)) return setError("Use a number from 0 to 25");
-    if (await run("rules", { url: "/api/invoices/settings", method: "PUT", body: { pricePct, qtyPct, autoApprove: f.auto } })) setOpen(false);
+    if (await run("rules", { url: "/api/invoices/settings", method: "PUT", body: { pricePct, qtyPct, autoApprove: f.auto, aiRead: f.ai } })) setOpen(false);
   };
   return (
     <section className="mt-6 max-w-3xl rounded-xl border border-brand/25 bg-white p-5">
-      <h2 className="text-base font-semibold text-gray-900">How closely invoices must match</h2>
+      <h2 className="text-base font-semibold text-gray-900">Invoice rules</h2>
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
         <Field label="Price may be over the order by (%)"><input inputMode="decimal" value={f.price} onChange={e => setF({ ...f, price: e.target.value })} className={field} /></Field>
         <Field label="Quantity may be over what was delivered by (%)"><input inputMode="decimal" value={f.qty} onChange={e => setF({ ...f, qty: e.target.value })} className={field} /></Field>
         <label className="flex items-start gap-2.5 text-sm text-gray-700 sm:col-span-2"><input type="checkbox" checked={f.auto} onChange={e => setF({ ...f, auto: e.target.checked })} className="mt-0.5 size-4 shrink-0 accent-brand" />Approve automatically when everything matches. Invoices with tax the order doesn&apos;t mention still wait for a person.</label>
+        {(reader || f.ai) && <label className="flex items-start gap-2.5 text-sm text-gray-700 sm:col-span-2"><input type="checkbox" checked={f.ai} onChange={e => setF({ ...f, ai: e.target.checked })} className="mt-0.5 size-4 shrink-0 accent-brand" /><span>Let AI read invoices your team attaches and fill in the figures for them to check. The file is sent to {reader ?? "an AI company"}, along with the item descriptions on the order. Depending on the plan in use, that company may keep the file and use it to improve its products.</span></label>}
       </div>
       <Err>{error}</Err>
       <div className="mt-4 flex gap-2.5"><button disabled={busy} onClick={save} className={primary}>{busy ? "Saving…" : "Save rules"}</button><button disabled={busy} onClick={() => { setOpen(false); setError(null); }} className={secondary}>Cancel</button></div>
@@ -128,13 +130,17 @@ type Row = { poLineId: string | null; description: string; q: string; p: string 
 const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
 /** What the supplier wrote. The total is typed too, so a slip in any figure shows up before saving. */
-export function NewInvoice({ poId, currency, terms, lines }: { poId: string; currency: string; terms: string | null; lines: Line[] }) {
+export function NewInvoice({ poId, currency, terms, lines, reader }: { poId: string; currency: string; terms: string | null; lines: Line[]; reader: string | null }) {
   const router = useRouter();
   const { run, error, setError, busy } = useAction();
   const [opening, start] = useTransition();
   const [file, setFile] = useState<File | null>(null);
   const [f, setF] = useState({ number: "", date: today(), due: "", tax: "", total: "", notes: "" });
   const [rows, setRows] = useState<Row[]>(() => lines.map(l => ({ poLineId: l.id, description: l.description, q: l.invoiceable > 0 ? String(l.invoiceable) : "", p: String(l.unitPrice) })));
+  const [reading, setReading] = useState(false), [readError, setReadError] = useState<string | null>(null);
+  // What the AI had doubts about, once it has filled the form in. From then on a person has to say they checked it.
+  const [notes, setNotes] = useState<string[] | null>(null);
+  const [checked, setChecked] = useState(false);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   const row = (i: number, patch: Partial<Row>) => setRows(rows.map((r, k) => (k === i ? { ...r, ...patch } : r)));
 
@@ -143,8 +149,24 @@ export function NewInvoice({ poId, currency, terms, lines }: { poId: string; cur
   const differs = f.total.trim() !== "" && Math.abs(Number(f.total) - sum) > 0.01;
   const due = f.date && !f.due ? dueFromTerms(new Date(f.date), terms) : null;
 
+  async function read() {
+    if (!file) return;
+    setReading(true); setError(null); setReadError(null); setNotes(null);
+    try {
+      const body = new FormData(); body.set("file", file); body.set("purchaseOrderId", poId);
+      const res = await fetch("/api/invoices/read", { method: "POST", body }), r = await res.json().catch(() => null) as ReadResult | null;
+      if (!res.ok || !r || r.ok === false) return setReadError((r as { error?: string } | null)?.error ?? "The AI couldn't read this file. Type the figures in instead");
+      setF({ number: r.number, date: r.date, due: r.due, tax: r.tax, total: r.total, notes: f.notes });
+      setRows([...lines.map(l => { const i = r.items.find(x => x.poLineId === l.id); return { poLineId: l.id, description: l.description, q: i?.q ?? "", p: i?.p ?? String(l.unitPrice) }; }), ...r.items.filter(i => !i.poLineId)]);
+      setNotes(r.notes); setChecked(false);
+    } catch { setReadError("Couldn't reach the server. Check your connection and try again."); }
+    finally { setReading(false); }
+  }
+  const openFile = () => { if (file) { const u = URL.createObjectURL(file); window.open(u, "_blank", "noopener"); setTimeout(() => URL.revokeObjectURL(u), 60_000); } };
+
   async function save(e: React.FormEvent) {
     e.preventDefault();
+    if (notes && !checked) return setError("Check the figures against the original, then tick the box to say you have");
     if (!used.length) return setError("Enter a quantity for at least one item");
     if (used.some(r => !r.description.trim())) return setError("Describe the extra item");
     if (used.some(r => r.p.trim() === "" || !(Number(r.p) >= 0))) return setError("Enter a price for every item");
@@ -157,8 +179,22 @@ export function NewInvoice({ poId, currency, terms, lines }: { poId: string; cur
     start(() => router.push(problem ? `${to}?file=${encodeURIComponent(problem)}` : to));
   }
 
+  const original = <Field label={`The supplier's original (${FILE_HELP})`}><input type="file" accept={ACCEPT} disabled={reading} onChange={e => { setFile(e.target.files?.[0] ?? null); setChecked(false); setReadError(null); }} className={fileField} /></Field>;
   return (
     <form onSubmit={save} className="space-y-8">
+      {reader && (
+        <section className="rounded-xl border border-gray-200 bg-white p-5">
+          <h2 className="text-base font-semibold text-gray-900">Fill it in from the file</h2>
+          <p className="mt-1 text-sm text-gray-600">Choose the supplier&apos;s invoice and {reader} reads the figures into this form for you to check. It replaces anything you&apos;ve typed.</p>
+          <div className="mt-4 max-w-lg">{original}</div>
+          <button type="button" disabled={!file || reading || busy || opening} onClick={read} className={`mt-3 ${secondary}`}>{reading ? "Reading, up to a minute…" : "Read it for me"}</button>
+          {notes && <div role="status" className="mt-4 border-t border-gray-200 pt-4 text-sm text-gray-700">
+            <p>Filled in below. Compare every figure with the original before you save. <button type="button" onClick={openFile} className={textButton}>Open the original</button></p>
+            {notes.length > 0 && <ul className="mt-2 list-disc space-y-1 pl-5 text-amber-900">{notes.map(n => <li key={n}>{n}.</li>)}</ul>}
+          </div>}
+          <Err>{readError}</Err>
+        </section>
+      )}
       <div className="grid gap-4 sm:grid-cols-3">
         <Field label="Supplier's invoice number"><input required maxLength={60} value={f.number} onChange={set("number")} className={field} /></Field>
         <Field label="Invoice date"><input required type="date" value={f.date} onChange={set("date")} className={field} /></Field>
@@ -183,13 +219,14 @@ export function NewInvoice({ poId, currency, terms, lines }: { poId: string; cur
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label={`Tax (${currency})`}><input type="number" inputMode="decimal" min="0" step="0.01" placeholder="0" value={f.tax} onChange={set("tax")} className={field} /></Field>
         <Field label={`Total on the invoice (${currency})`}><input required type="number" inputMode="decimal" min="0" step="0.01" value={f.total} onChange={set("total")} className={field} /></Field>
-        <Field label={`The supplier's original (${FILE_HELP})`} wide><input type="file" accept={ACCEPT} onChange={e => setFile(e.target.files?.[0] ?? null)} className={fileField} /></Field>
+        {!reader && <div className="sm:col-span-2">{original}</div>}
         <Field label="Notes (optional)" wide><input value={f.notes} maxLength={1000} onChange={set("notes")} className={field} /></Field>
       </div>
       <div>
         <p className={`text-sm ${differs ? "text-amber-900" : "text-gray-600"}`}>The items and tax add up to {money(sum, currency)}.{differs && ` That isn't the ${money(Number(f.total), currency)} on the invoice. Check your typing. If the supplier's own sums are wrong, save it and it will be held.`}</p>
+        {notes && <label className="mt-4 flex items-start gap-2.5 text-sm text-gray-700"><input type="checkbox" checked={checked} onChange={e => { setChecked(e.target.checked); setError(null); }} className="mt-0.5 size-4 shrink-0 accent-brand" />I&apos;ve checked these figures against the original</label>}
         <Err>{error}</Err>
-        <button disabled={busy || opening} className={`mt-4 ${primary}`}>{busy || opening ? "Checking…" : "Save and check"}</button>
+        <button disabled={busy || opening || reading} className={`mt-4 ${primary}`}>{busy || opening ? "Checking…" : "Save and check"}</button>
       </div>
     </form>
   );

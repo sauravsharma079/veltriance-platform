@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import { ChooseOrder, NewInvoice } from "@/components/InvoiceActions";
+import { fileReader } from "@/lib/agents/llm";
 import { invoiceableSummary } from "@/lib/invoicing";
 import { hasModule } from "@/lib/licensing";
 import { prisma } from "@/lib/prisma";
@@ -31,7 +32,7 @@ export default async function NewInvoicePage({ searchParams }: { searchParams: P
       <p className="mt-1 max-w-[68ch] text-sm text-gray-600">Copy the figures exactly as the supplier wrote them. They&apos;re checked against the order and what was delivered as soon as you save.</p>
       <div className="mt-6 max-w-3xl space-y-8">
         {options.length === 0 ? <p className="rounded-xl border border-gray-200 bg-white px-6 py-12 text-center text-sm text-gray-600">There are no orders to invoice yet. An order can be invoiced once it has been sent.</p> : <ChooseOrder options={options} chosen={order?.id ?? ""} />}
-        {summary && <NewInvoice key={summary.po.id} poId={summary.po.id} currency={summary.po.currency} terms={summary.po.paymentTerms} lines={summary.lines} />}
+        {summary && <NewInvoice key={summary.po.id} poId={summary.po.id} currency={summary.po.currency} terms={summary.po.paymentTerms} lines={summary.lines} reader={organization.invoiceAiRead ? fileReader()?.label ?? null : null} />}
       </div>
     </div>
   );

@@ -106,8 +106,7 @@ async function callProvider(provider: LlmProvider, system: string, messages: Msg
     headers: { "Content-Type": "application/json", "x-api-key": process.env.ANTHROPIC_API_KEY!, "anthropic-version": "2023-06-01" },
     body: JSON.stringify({
       model: process.env.ANTHROPIC_MODEL || "claude-sonnet-5",
-      max_tokens: maxTokens,
-      temperature: 0.1,
+      max_tokens: Math.max(maxTokens, 8192), // thinking counts against this; current models also refuse a temperature
       system: system + "\n\nRespond with ONLY the JSON object, no prose or code fences.",
       messages,
     }),
@@ -281,9 +280,50 @@ async function callProviderText(provider: LlmProvider, system: string, user: str
   }
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST", headers: { "Content-Type": "application/json", "x-api-key": process.env.ANTHROPIC_API_KEY!, "anthropic-version": "2023-06-01" },
-    body: JSON.stringify({ model: process.env.ANTHROPIC_MODEL || "claude-sonnet-5", max_tokens: maxTokens, temperature: 0.2, system, messages: [{ role: "user", content: user }] }),
+    body: JSON.stringify({ model: process.env.ANTHROPIC_MODEL || "claude-sonnet-5", max_tokens: Math.max(maxTokens, 16000), system, messages: [{ role: "user", content: user }] }),
     signal: timeout,
   });
   if (!res.ok) throw await apiError("Anthropic", res);
   return (await res.json())?.content?.find((c: { type: string }) => c.type === "text")?.text ?? "";
+}
+
+/** Who reads files: Claude if there's a key for it, otherwise Gemini. Groq's text models can't. People are told this name before they agree. */
+export function fileReader(): { provider: "anthropic" | "gemini"; label: string } | null {
+  if (process.env.ANTHROPIC_API_KEY) return { provider: "anthropic", label: "Anthropic's Claude" };
+  return process.env.GEMINI_API_KEY ? { provider: "gemini", label: "Google's Gemini" } : null;
+}
+
+/**
+ * Reads one PDF, JPG or PNG into JSON matching `schema`. Two tries of 25 seconds each, because someone is waiting,
+ * and never a second company: the customer only agreed to the one `fileReader` names.
+ */
+export async function llmReadFile<T>(o: { system: string; prompt: string; file: { type: string; bytes: Uint8Array }; schema: z.ZodType<T> }): Promise<T> {
+  const reader = fileReader();
+  if (!reader) throw new LlmError("No AI that can read files is configured");
+  const data = Buffer.from(o.file.bytes).toString("base64"), wait = () => AbortSignal.timeout(25_000);
+  const claude = async () => {
+    const res = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST", headers: { "Content-Type": "application/json", "x-api-key": process.env.ANTHROPIC_API_KEY!, "anthropic-version": "2023-06-01" }, signal: wait(),
+      body: JSON.stringify({ model: process.env.ANTHROPIC_MODEL || "claude-sonnet-5", max_tokens: 16000, system: o.system, messages: [{ role: "user", content: [{ type: o.file.type === "application/pdf" ? "document" : "image", source: { type: "base64", media_type: o.file.type, data } }, { type: "text", text: o.prompt }] }] }),
+    });
+    if (!res.ok) throw await apiError("Anthropic", res);
+    return (await res.json())?.content?.find((c: { type: string }) => c.type === "text")?.text ?? "";
+  };
+  const gemini = (model: string) => async () => {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY! }, signal: wait(),
+      body: JSON.stringify({ systemInstruction: { parts: [{ text: o.system }] }, contents: [{ role: "user", parts: [{ inlineData: { mimeType: o.file.type, data } }, { text: o.prompt }] }], generationConfig: { temperature: 0, maxOutputTokens: 16000, responseMimeType: "application/json" } }),
+    });
+    if (!res.ok) throw await apiError("Gemini", res);
+    return ((await res.json())?.candidates?.[0]?.content?.parts ?? []).filter((p: { thought?: boolean }) => !p.thought).map((p: { text?: string }) => p.text ?? "").join("");
+  };
+  let last: unknown;
+  // The light model comes first: it answers in seconds, while the main one is often overloaded on the free plan.
+  // Each has its own allowance and outages, so the second try uses the other.
+  const models = [process.env.GEMINI_FILE_MODEL || "gemini-3.5-flash-lite", GEMINI_MODELS()[0]];
+  for (const attempt of reader.provider === "anthropic" ? [claude, claude] : models.map(gemini)) {
+    try { return o.schema.parse(extractJson(await attempt())); }
+    catch (e) { last = e; console.warn(`[llm] file read failed: ${(e as Error).message.slice(0, 160)}`); }
+  }
+  throw last instanceof LlmError ? last : new LlmError(`The file couldn't be read: ${(last as Error).message.slice(0, 200)}`);
 }

@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 
 export type AuditAction =
   | "CREATED" | "UPDATED" | "DELETED" | "SUBMITTED" | "APPROVED"
-  | "REJECTED" | "SENT" | "CANCELLED" | "UPLOADED" | "LOGIN" | "VIEWED";
+  | "REJECTED" | "SENT" | "CANCELLED" | "UPLOADED" | "LOGIN" | "VIEWED" | "AI_READ";
 
 export type AuditEntity =
   | "REQUISITION" | "PURCHASE_ORDER" | "SUPPLIER" | "USER" | "ROLE"

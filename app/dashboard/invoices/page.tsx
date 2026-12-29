@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { InvoiceRules } from "@/components/InvoiceActions";
 import { InvoiceStatusPill } from "@/components/StatusPill";
+import { fileReader } from "@/lib/agents/llm";
 import { ago, day, money } from "@/lib/format";
 import { daysOverdue } from "@/lib/invoice-rules";
 import { hasModule } from "@/lib/licensing";
@@ -67,7 +68,7 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
         </ul>
       )}
       {count(view) > LIMIT && <p className="mt-3 text-xs text-gray-500">Showing {LIMIT} of {count(view)}. Use search to find another.</p>}
-      <InvoiceRules canEdit={profile.role === "ADMIN"} start={{ pricePct: organization.matchPriceTolerancePct, qtyPct: organization.matchQtyTolerancePct, autoApprove: organization.invoiceAutoApprove }} />
+      <InvoiceRules canEdit={profile.role === "ADMIN"} start={{ pricePct: organization.matchPriceTolerancePct, qtyPct: organization.matchQtyTolerancePct, autoApprove: organization.invoiceAutoApprove, aiRead: organization.invoiceAiRead }} reader={fileReader()?.label ?? null} />
     </div>
   );
 }
