@@ -132,12 +132,10 @@ function isSpentQuota(e: unknown): boolean {
   return e instanceof LlmError && e.status === 429 && /exceeded your current quota|per day|\bTPD\b|billing details|quota exceeded/i.test(e.message);
 }
 
-const PROVIDER_LABEL: Record<LlmProvider, string> = { groq: "Groq", gemini: "Gemini", anthropic: "Claude" };
-
 /** When every provider we tried is rate-limited, say so plainly instead of surfacing one provider's raw error. */
-function exhausted(providers: LlmProvider[], errors: unknown[]): LlmError | null {
+function exhausted(errors: unknown[]): LlmError | null {
   if (errors.length === 0 || !errors.every(e => e instanceof LlmError && e.status === 429)) return null;
-  return new LlmError(`The AI service is at its usage limit right now (${providers.map(p => PROVIDER_LABEL[p]).join(" and ")}). That's a limit of the free plan and usually clears within a few hours; adding a paid API key removes it. Please try again later.`, 429);
+  return new LlmError("The AI has reached its usage limit for now. Please try again in a few hours", 429);
 }
 
 export class LlmError extends Error {
@@ -195,12 +193,13 @@ async function jsonWith<T>(provider: LlmProvider, opts: { system: string; messag
       messages.push({ role: "assistant", content: raw }, { role: "user", content: `That reply was rejected: ${lastError}. Reply again with ONLY a corrected JSON object.` });
     }
   }
-  throw new LlmError(`Model did not return a valid reply: ${lastError}`);
+  console.error(`[llm] ${provider} never gave a valid reply:`, lastError.slice(0, 300));
+  throw new LlmError("The AI couldn't finish this. Please try again");
 }
 
 export async function llmJson<T>(opts: { system: string; messages: Msg[]; schema: z.ZodType<T>; maxTokens?: number }): Promise<T> {
   const providers = configuredProviders();
-  if (providers.length === 0) throw new LlmError("No LLM configured — set GROQ_API_KEY (free) or GEMINI_API_KEY in the environment");
+  if (providers.length === 0) throw new LlmError("AI isn't set up on this site yet");
   let last: unknown;
   const errors: unknown[] = [];
   for (const p of providers) {
@@ -211,7 +210,7 @@ export async function llmJson<T>(opts: { system: string; messages: Msg[]; schema
       console.warn(`[llm] ${p} failed (${e.message.slice(0, 120)})${providers.length > 1 ? " — trying the next provider" : ""}`);
     }
   }
-  throw exhausted(providers, errors) ?? last;
+  throw exhausted(errors) ?? last;
 }
 
 /**
@@ -221,7 +220,7 @@ export async function llmJson<T>(opts: { system: string; messages: Msg[]; schema
  */
 export async function llmText(opts: { system: string; user: string; maxTokens?: number }): Promise<string> {
   const providers = configuredProviders();
-  if (providers.length === 0) throw new LlmError("No LLM configured — set GROQ_API_KEY (free) or GEMINI_API_KEY in the environment");
+  if (providers.length === 0) throw new LlmError("AI isn't set up on this site yet");
   let last: unknown;
   const errors: unknown[] = [];
   for (const p of providers) {
@@ -232,7 +231,7 @@ export async function llmText(opts: { system: string; user: string; maxTokens?: 
       console.warn(`[llm] ${p} failed (${e.message.slice(0, 120)})${providers.length > 1 ? " — trying the next provider" : ""}`);
     }
   }
-  throw exhausted(providers, errors) ?? last;
+  throw exhausted(errors) ?? last;
 }
 
 async function textWith(provider: LlmProvider, opts: { system: string; user: string; maxTokens?: number }): Promise<string> {
@@ -299,7 +298,7 @@ export function fileReader(): { provider: "anthropic" | "gemini"; label: string 
  */
 export async function llmReadFile<T>(o: { system: string; prompt: string; file: { type: string; bytes: Uint8Array }; schema: z.ZodType<T> }): Promise<T> {
   const reader = fileReader();
-  if (!reader) throw new LlmError("No AI that can read files is configured");
+  if (!reader) throw new LlmError("AI that can read files isn't set up on this site yet");
   const data = Buffer.from(o.file.bytes).toString("base64"), wait = () => AbortSignal.timeout(25_000);
   const claude = async () => {
     const res = await fetch("https://api.anthropic.com/v1/messages", {

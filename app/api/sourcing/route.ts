@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
 import { sourcingAccess } from "@/lib/sourcing-access";
 import { EVENT_TYPES, closeOverdueEvents } from "@/lib/sourcing";
+import { problem } from "@/lib/errors";
 
 export async function GET(req: NextRequest) {
   const a = await sourcingAccess();
@@ -41,7 +42,7 @@ export async function POST(req: NextRequest) {
   const a = await sourcingAccess();
   if ("error" in a) return a.error;
   const parsed = createSchema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid request" }, { status: 422 });
+  if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
   const d = parsed.data;
   const event = await withNumber("SOURCING", a.org.id, eventNumber => prisma.sourcingEvent.create({
     data: {

@@ -8,6 +8,7 @@ import {
   Wifi, WifiOff, Activity,
   ArrowLeft, ChevronRight, Info, AlertTriangle,
 } from "lucide-react";
+import { request } from "@/lib/request";
 
 type LogEntry = {
   id: string; level: string; event: string;
@@ -252,7 +253,7 @@ export default function IntegrationsDashboard() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    const res = await fetch("/api/integrations");
+    const res = await request("/api/integrations");
     if (res.ok) { const d = await res.json(); setIntegrations(d.integrations ?? []); }
     setLoading(false);
   }, []);

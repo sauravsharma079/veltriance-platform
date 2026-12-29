@@ -3,6 +3,7 @@ import { logAudit } from "@/lib/audit";
 import { rematchInvoicesForPo } from "@/lib/invoicing";
 import { LIVE_ORDER } from "@/lib/order-status";
 import { sendPurchaseOrder } from "@/lib/po-send";
+import { errorDetail, errorMessage } from "@/lib/errors";
 
 export type Revision = { paymentTerms?: string; deliveryAddress?: string; notes?: string; expectedDelivery?: Date | null; lineItems: { id: string; quantity: number; unitPrice: number }[] };
 type Line = { id: string; description: string; pricingType: string; quantity: number; unitPrice: number; receivedQty: number };
@@ -58,7 +59,7 @@ export async function reviseOrder(opts: { organizationId: string; actor: { id: s
   }).catch(e => { if (e instanceof Error && /MEANWHILE/.test(e.message)) return false; throw e; });
   if (!saved) return { status: 409, json: { error: "This order was updated by someone else just now. Reload the page and try again." } };
 
-  const sent = await sendPurchaseOrder({ poId: po.id, organizationId, actorName: actor.name, actorId: actor.id, isChangeOrder: true }).catch(e => ({ error: e instanceof Error ? e.message : "Sending failed", status: 502 }));
+  const sent = await sendPurchaseOrder({ poId: po.id, organizationId, actorName: actor.name, actorId: actor.id, isChangeOrder: true }).catch(e => { console.error("[po revise] send", errorDetail(e)); return { error: errorMessage(e, "The order couldn't be sent"), status: 502 }; });
   if ("error" in sent) {
     await prisma.$transaction([
       ...po.lineItems.filter(l => plan.changed.some(c => c.id === l.id)).map(l => prisma.purchaseOrderLineItem.update({ where: { id: l.id }, data: { quantity: l.quantity, unitPrice: l.unitPrice, lineTotal: l.lineTotal } })),

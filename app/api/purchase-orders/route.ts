@@ -4,19 +4,20 @@ import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
 import { getMemberOrganization } from "@/lib/tenant";
 import { purchaseOrderScope } from "@/lib/permissions";
-import { errorMessage } from "@/lib/errors";
+import { problem } from "@/lib/errors";
 import { moduleGuard } from "@/lib/licensing";
 import { logAudit } from "@/lib/audit";
 import { withNumber } from "@/lib/numbering";
 import { vendorReadiness } from "@/lib/vendors";
+import { failed } from "@/lib/api-error";
 
 export async function GET(req: NextRequest) {
   try {
     const sb = await createClient();
     const { data: { user } } = await sb.auth.getUser();
-    if (!user) return NextResponse.json({ purchaseOrders: [] });
+    if (!user) return NextResponse.json({ error: "You're not signed in. Sign in and try again" }, { status: 401 });
     const org = await getMemberOrganization(user.id);
-    if (!org) return NextResponse.json({ purchaseOrders: [] });
+    if (!org) return NextResponse.json({ error: "This workspace wasn't found" }, { status: 404 });
     const limit = Math.min(Math.max(parseInt(req.nextUrl.searchParams.get("limit") ?? "200") || 200, 1), 500);
     const scope = await purchaseOrderScope(user.id, org.id);
     if (!scope) return NextResponse.json({ purchaseOrders: [] });
@@ -39,10 +40,7 @@ export async function GET(req: NextRequest) {
       deliveryAddress: po.deliveryAddress ?? null,
     }));
     return NextResponse.json({ purchaseOrders: normalized });
-  } catch (e) {
-    console.error("[purchase-orders GET]", errorMessage(e));
-    return NextResponse.json({ purchaseOrders: [] });
-  }
+  } catch (e) { return failed("purchase-orders GET", e); }
 }
 
 const lineSchema = z.object({
@@ -73,16 +71,16 @@ export async function POST(req: NextRequest) {
   try {
     const sb = await createClient();
     const { data: { user } } = await sb.auth.getUser();
-    if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    if (!user) return NextResponse.json({ error: "You're not signed in. Sign in and try again" }, { status: 401 });
     const org = await getMemberOrganization(user.id);
-    if (!org) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    if (!org) return NextResponse.json({ error: "This workspace wasn't found" }, { status: 404 });
     const profile = await prisma.user.findFirst({ where: { authId: user.id, organizationId: org.id }, select: { id: true, name: true, role: true } });
     if (!profile) return NextResponse.json({ error: "Not found" }, { status: 404 });
-    if (profile.role !== "PROCUREMENT" && profile.role !== "ADMIN") return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    if (profile.role !== "PROCUREMENT" && profile.role !== "ADMIN") return NextResponse.json({ error: "You don't have permission to do this" }, { status: 403 });
     { const blocked = moduleGuard(org, "INTAKE_TO_PO"); if (blocked) return blocked; }
 
     const parsed = createSchema.safeParse(await req.json().catch(() => null));
-    if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid request" }, { status: 422 });
+    if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
     const d = parsed.data;
 
     let requisition: { id: string; requisitionNumber: string } | null = null;
@@ -124,7 +122,6 @@ export async function POST(req: NextRequest) {
     await logAudit({ organizationId: org.id, userId: profile.id, userName: profile.name, action: "CREATED", entity: "PURCHASE_ORDER", entityId: po.id, entityLabel: po.poNumber, details: { manual: true, ...(requisition && { fromRequisition: requisition.requisitionNumber }) } });
     return NextResponse.json({ purchaseOrder: po }, { status: 201 });
   } catch (e) {
-    console.error("[purchase-orders POST]", errorMessage(e));
-    return NextResponse.json({ error: errorMessage(e, "Could not create the purchase order") }, { status: 500 });
+    return failed("purchase-orders POST", e, "Could not create the purchase order");
   }
 }

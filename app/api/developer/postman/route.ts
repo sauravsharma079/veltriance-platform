@@ -20,7 +20,7 @@ function bearer(baseUrl: string, path: string, method = "GET", body?: any) {
 export async function GET(req: NextRequest) {
   const sb = await createClient();
   const { data: { user } } = await sb.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!user) return NextResponse.json({ error: "You're not signed in. Sign in and try again" }, { status: 401 });
 
   const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "https://app.veltriance.com";
   const moduleKey = req.nextUrl.searchParams.get("module");

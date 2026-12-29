@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { fileReader } from "@/lib/agents/llm";
 import { logAudit } from "@/lib/audit";
 import { invoiceAccess } from "@/lib/invoice-access";
+import { problem } from "@/lib/errors";
 
 export async function GET() {
   const a = await invoiceAccess();
@@ -19,7 +20,7 @@ export async function PUT(req: NextRequest) {
   if ("error" in a) return a.error;
   if (a.profile.role !== "ADMIN") return NextResponse.json({ error: "Only an Admin can change the match rules" }, { status: 403 });
   const parsed = schema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid request" }, { status: 422 });
+  if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
   const d = parsed.data;
   if (d.aiRead && !a.org.invoiceAiRead && !fileReader()) return NextResponse.json({ error: "Reading invoices with AI isn't set up yet" }, { status: 422 });
   await prisma.organization.update({ where: { id: a.org.id }, data: { ...(d.pricePct !== undefined && { matchPriceTolerancePct: d.pricePct }), ...(d.qtyPct !== undefined && { matchQtyTolerancePct: d.qtyPct }), ...(d.autoApprove !== undefined && { invoiceAutoApprove: d.autoApprove }), ...(d.aiRead !== undefined && { invoiceAiRead: d.aiRead }) } });

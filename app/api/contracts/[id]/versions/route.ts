@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
 import { contractAccess } from "@/lib/contracts-access";
 import { createVersion, VersionError } from "@/lib/contract-versions";
+import { problem } from "@/lib/errors";
 
 const schema = z.object({ body: z.string().min(1).max(200_000), changeNote: z.string().max(500).optional() });
 
@@ -13,7 +14,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   if ("error" in a) return a.error;
   const { id } = await ctx.params;
   const parsed = schema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid request" }, { status: 422 });
+  if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
   const contract = await prisma.contract.findFirst({ where: { id, organizationId: a.org.id }, select: { id: true, contractNumber: true, title: true } });
   if (!contract) return NextResponse.json({ error: "Not found" }, { status: 404 });
   try {

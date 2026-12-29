@@ -50,7 +50,7 @@ export async function resolveUploadActor(
 
   const sb = await createClient();
   const { data: { user } } = await sb.auth.getUser();
-  if (!user) return { error: "Unauthorized", status: 401 };
+  if (!user) return { error: "You're not signed in. Sign in and try again", status: 401 };
   const org = await getCurrentOrganization();
   if (!org) return { error: "Not found", status: 404 };
   const profile = await prisma.user.findUnique({ where: { authId: user.id } });

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { orgAccess } from "@/lib/org-access";
 import { prisma } from "@/lib/prisma";
 import { PRIVATE_FIELDS } from "@/lib/supplier-change";
-import { errorMessage } from "@/lib/errors";
+import { failed } from "@/lib/api-error";
 export async function GET(req: NextRequest) {
   try {
     const a = await orgAccess({ roles: ["PROCUREMENT", "ADMIN"] });
@@ -15,8 +15,5 @@ export async function GET(req: NextRequest) {
       take: limit, omit: PRIVATE_FIELDS,
     });
     return NextResponse.json({ suppliers });
-  } catch (e) {
-    console.error("[admin/suppliers]", errorMessage(e));
-    return NextResponse.json({ suppliers: [] });
-  }
+  } catch (e) { return failed("admin/suppliers GET", e); }
 }

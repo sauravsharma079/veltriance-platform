@@ -13,6 +13,8 @@ import { notifyCurrentApprovers } from "@/lib/approval-notify";
 import { routeApproved } from "@/lib/requisition-approval";
 import { getCurrentOrganization } from "@/lib/tenant";
 import { parseRequiredDate } from "@/lib/date-phrase";
+import { failed } from "@/lib/api-error";
+import { problem } from "@/lib/errors";
 
 const lineItemSchema = z.object({
   description: z.string().min(1),
@@ -74,7 +76,7 @@ export async function POST(req: NextRequest) {
   try {
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    if (!user) return NextResponse.json({ error: "You're not signed in. Sign in and try again" }, { status: 401 });
 
     const [profile, organization] = await Promise.all([
       prisma.user.findUnique({ where: { authId: user.id } }),
@@ -86,11 +88,7 @@ export async function POST(req: NextRequest) {
     { const blocked = moduleGuard(organization, "INTAKE_TO_PO"); if (blocked) return blocked; }
     const body = await req.json();
     const parsed = submitSchema.safeParse(body);
-    if (!parsed.success) {
-      const fieldErrors = parsed.error.flatten().fieldErrors;
-      const firstError = Object.entries(fieldErrors).map(([k, v]) => `${k}: ${v?.[0]}`).join(", ");
-      return NextResponse.json({ error: firstError || "Validation failed" }, { status: 422 });
-    }
+    if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
 
     const d = parsed.data;
 
@@ -259,9 +257,7 @@ export async function POST(req: NextRequest) {
         ? `A similar request (${potentialDupe.requisitionNumber}) was already submitted this week. Please check if this is a duplicate.`
         : null,
     }, { status: 201 });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    console.error("[intake/submit]", message);
-    return NextResponse.json({ error: message }, { status: 500 });
+  } catch (e) {
+    return failed("intake/submit POST", e, "Your request couldn't be submitted. Please try again");
   }
 }

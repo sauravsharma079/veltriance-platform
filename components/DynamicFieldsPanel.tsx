@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { request } from "@/lib/request";
 
 export type CustomFieldDef = {
   id: string;
@@ -19,29 +20,35 @@ type Props = {
   category: string;
   answers: FieldAnswers;
   onChange: (answers: FieldAnswers) => void;
-  onFieldsLoaded?: (fields: CustomFieldDef[]) => void;
+  /** null when the questions couldn't be loaded: some may be required, so the form mustn't go on without them. */
+  onFieldsLoaded?: (fields: CustomFieldDef[] | null) => void;
 };
 
 export function DynamicFieldsPanel({ entity, category, answers, onChange, onFieldsLoaded }: Props) {
   const [fields, setFields] = useState<CustomFieldDef[]>([]);
   const [loading, setLoading] = useState(false);
+  const [broken, setBroken] = useState(false);
+  const [tries, setTries] = useState(0);
 
   useEffect(() => {
     if (!category) { setFields([]); onFieldsLoaded?.([]); return; }
     setLoading(true);
-    fetch(`/api/admin/custom-fields?entity=${entity}&category=${encodeURIComponent(category)}&active=true`)
-      .then(r => r.json())
-      .then(d => {
-        const loaded = d.fields ?? [];
+    request(`/api/admin/custom-fields?entity=${entity}&category=${encodeURIComponent(category)}&active=true`)
+      .then(async r => {
+        setBroken(!r.ok);
+        if (!r.ok) { setFields([]); onFieldsLoaded?.(null); return; }
+        const loaded = (await r.json()).fields ?? [];
         setFields(loaded);
         onFieldsLoaded?.(loaded);
       })
       .finally(() => setLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [entity, category]);
+  }, [entity, category, tries]);
 
   if (!category) return null;
   if (loading) return <p className="text-xs text-gray-400">Loading additional fields…</p>;
+  // Asked again in place, so nothing already typed into the form is lost.
+  if (broken) return <p role="alert" className="text-sm text-red-700">Some questions for this category couldn&apos;t be loaded. <button type="button" onClick={() => setTries(n => n + 1)} className="font-medium underline">Try again</button></p>;
   if (fields.length === 0) return null;
 
   function set(key: string, value: string | number | boolean) {

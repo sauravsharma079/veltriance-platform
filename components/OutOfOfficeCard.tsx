@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { Plane } from "lucide-react";
+import { request } from "@/lib/request";
 
 type Data = { delegateId: string | null; until: string | null; candidates: { id: string; name: string; role: string }[] };
 
@@ -10,12 +11,12 @@ export function OutOfOfficeCard() {
   const [pick, setPick] = useState(""); const [until, setUntil] = useState("");
   const [busy, setBusy] = useState(false); const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
-  const load = useCallback(async () => { const r = await fetch("/api/user/delegation"); if (r.ok) setD(await r.json()); }, []);
+  const load = useCallback(async () => { const r = await request("/api/user/delegation"); if (r.ok) setD(await r.json()); }, []);
   useEffect(() => { load(); }, [load]);
 
   async function save(clear = false) {
     setBusy(true); setMsg(null);
-    const res = await fetch("/api/user/delegation", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(clear ? { delegateId: null, until: null } : { delegateId: pick, until }) });
+    const res = await request("/api/user/delegation", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(clear ? { delegateId: null, until: null } : { delegateId: pick, until }) });
     const r = await res.json().catch(() => null);
     setBusy(false);
     if (!res.ok) { setMsg({ ok: false, text: r?.error ?? "Could not save" }); return; }

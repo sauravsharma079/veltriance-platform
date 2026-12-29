@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createHash, randomBytes, timingSafeEqual } from "crypto";
 import { prisma } from "@/lib/prisma";
-import { errorMessage } from "@/lib/errors";
+import { errorDetail } from "@/lib/errors";
 
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 const LIFETIME_SEC = 3600;
@@ -31,7 +31,7 @@ export async function POST(req: NextRequest) {
     await prisma.apiClient.update({ where: { id: client.id }, data: { lastUsedAt: new Date() } }).catch(() => {});
     return NextResponse.json({ access_token: token, token_type: "Bearer", expires_in: LIFETIME_SEC, scope: scopes.join(" ") }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
-    console.error("[oauth2/token]", errorMessage(e));
+    console.error("[oauth2/token]", errorDetail(e));
     return NextResponse.json({ error: "server_error" }, { status: 500 });
   }
 }

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentOrganization } from "@/lib/tenant";
+import { problem } from "@/lib/errors";
 
 async function requireAdmin() {
   const supabase = await createClient();
@@ -19,7 +20,7 @@ async function requireAdmin() {
 // GET — all COAs with their segments and values
 export async function GET() {
   const ctx = await requireAdmin();
-  if (!ctx) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  if (!ctx) return NextResponse.json({ error: "You don't have permission to do this" }, { status: 403 });
 
   const coas = await prisma.chartOfAccount.findMany({
     where: { organizationId: ctx.organization.id },
@@ -71,13 +72,13 @@ const valueSchema = z.object({
 
 export async function POST(req: NextRequest) {
   const ctx = await requireAdmin();
-  if (!ctx) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  if (!ctx) return NextResponse.json({ error: "You don't have permission to do this" }, { status: 403 });
 
   const body = await req.json();
 
   if (body.type === "coa") {
     const parsed = coaSchema.safeParse(body);
-    if (!parsed.success) return NextResponse.json({ error: parsed.error.flatten() }, { status: 422 });
+    if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
     try {
       const coa = await prisma.chartOfAccount.create({
         data: { ...parsed.data, organizationId: ctx.organization.id },
@@ -90,7 +91,7 @@ export async function POST(req: NextRequest) {
 
   if (body.type === "segment") {
     const parsed = segmentSchema.safeParse(body);
-    if (!parsed.success) return NextResponse.json({ error: parsed.error.flatten() }, { status: 422 });
+    if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
     // Verify COA belongs to this org
     const coa = await prisma.chartOfAccount.findUnique({ where: { id: parsed.data.coaId } });
     if (!coa || coa.organizationId !== ctx.organization.id) return NextResponse.json({ error: "COA not found" }, { status: 404 });
@@ -104,7 +105,7 @@ export async function POST(req: NextRequest) {
 
   if (body.type === "value") {
     const parsed = valueSchema.safeParse(body);
-    if (!parsed.success) return NextResponse.json({ error: parsed.error.flatten() }, { status: 422 });
+    if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
     const segment = await prisma.coaSegment.findFirst({ where: { id: parsed.data.segmentId, chartOfAccount: { organizationId: ctx.organization.id } }, select: { id: true } });
     if (!segment) return NextResponse.json({ error: "Segment not found" }, { status: 404 });
     try {

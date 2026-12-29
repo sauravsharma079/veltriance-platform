@@ -9,6 +9,7 @@ import { prisma } from "@/lib/prisma";
 import { recomputeAndSaveSupplierRisk } from "@/lib/supplier-risk";
 import { moveProblem, type SupplierMove } from "@/lib/supplier-rules";
 import { withNumber } from "@/lib/numbering";
+import { problem } from "@/lib/errors";
 
 // The only ways a supplier is created, edited or given a new status. The app and the public API both come through here.
 
@@ -34,7 +35,6 @@ const editSchema = z.object({
   assignedUserId: z.string().nullable().transform(v => v || null).optional(),
 });
 const BANK = ["bankName", "bankAccountNumber", "bankRoutingNumber"] as const;
-const problem = (e: z.ZodError) => { const i = e.issues[0]; return i ? (i.code === "invalid_type" ? `${i.path.join(".")} has the wrong kind of value` : i.message) : "Invalid request"; };
 
 export async function editSupplier(opts: { organizationId: string; actor: Actor; supplier: Supplier; body: unknown; mayEditBank: boolean }): Promise<Result<Omit<Supplier, keyof typeof PRIVATE_FIELDS>>> {
   const { supplier } = opts;

@@ -1,6 +1,8 @@
 "use client";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { request } from "@/lib/request";
+import { CouldntLoad } from "@/components/LoadProblem";
 
 type Data = {
   organization: string; approver: string; canDecide: boolean; closedReason: string | null;
@@ -11,22 +13,22 @@ const btn = "text-sm px-5 py-2.5 rounded-lg disabled:opacity-50";
 export default function ApprovePage() {
   const { token } = useParams<{ token: string }>();
   const [d, setD] = useState<Data | null>(null);
-  const [gone, setGone] = useState(false);
+  const [gone, setGone] = useState(false); const [broken, setBroken] = useState(false);
   const [comment, setComment] = useState("");
   const [rejecting, setRejecting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ ok: boolean; text: string } | null>(null);
 
   const load = useCallback(async () => {
-    const res = await fetch(`/api/public/approve/${token}`);
-    if (!res.ok) { setGone(true); return; }
+    const res = await request(`/api/public/approve/${token}`);
+    if (!res.ok) { if (res.status < 500) setGone(true); else setBroken(true); return; }
     setD(await res.json());
   }, [token]);
   useEffect(() => { load(); }, [load]);
 
   async function decide(decision: "APPROVE" | "REJECT") {
     setBusy(true);
-    const res = await fetch(`/api/public/approve/${token}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decision, comment: comment || undefined }) });
+    const res = await request(`/api/public/approve/${token}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decision, comment: comment || undefined }) });
     const r = await res.json().catch(() => null);
     setBusy(false);
     if (!res.ok) { setDone({ ok: false, text: r?.error ?? "That didn't work" }); return; }
@@ -35,6 +37,7 @@ export default function ApprovePage() {
   }
 
   if (gone) return <Shell><h1 className="text-lg font-semibold text-gray-900">This link isn&apos;t valid any more</h1><p className="text-sm text-gray-500 mt-2">It may have expired (links last 5 days) or been tampered with. Open the app to find the request under &ldquo;My approvals&rdquo;.</p></Shell>;
+  if (!d && broken) return <Shell><CouldntLoad /></Shell>;
   if (!d) return <Shell><p className="text-sm text-gray-400">Loading…</p></Shell>;
   const r = d.requisition;
   const fmt = (n: number) => `${r.currency} ${n.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;

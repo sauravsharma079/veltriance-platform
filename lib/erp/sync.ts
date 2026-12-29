@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import type { Integration, Supplier } from "@prisma/client";
 import { sendOutbound } from "@/lib/erp/outbound";
 import { readTestAnswer, type TestResult } from "@/lib/erp/test-result";
+import { errorDetail, errorMessage } from "@/lib/errors";
 
 // Generic outbound supplier sync. This is deliberately NOT a certified per-vendor SAP/
 // Oracle/Workday/NetSuite connector — each of those needs a real OAuth2 token dance,
@@ -70,6 +71,19 @@ function buildSupplierPayload(supplier: Supplier) {
   };
 }
 
+function noAnswer(e: unknown): string {
+  console.error("[erp]", errorDetail(e));
+  return errorMessage(e, "it didn't answer. Check the address on the connection page");
+}
+
+/** The other system's own explanation, when it gave one a person can read. An Admin needs it to fix the record. */
+export function theirReason(text: string): string {
+  let said: unknown;
+  try { const j = JSON.parse(text); said = j?.error?.message ?? j?.message ?? j?.error; } catch { return ""; }
+  const plain = typeof said === "string" && said.length <= 200 ? errorMessage(said, "") : "";
+  return plain ? ` It said: ${plain}` : "";
+}
+
 export async function syncSupplierToErp(supplier: Supplier, integration: Integration): Promise<ErpSyncResult> {
   const config = (integration.config as Record<string, unknown>) ?? {};
   const url = targetUrl(config);
@@ -81,7 +95,10 @@ export async function syncSupplierToErp(supplier: Supplier, integration: Integra
   try {
     const { status, text } = await sendOutbound(`${url}/veltriance/suppliers`, { method: "POST", headers, body: JSON.stringify(payload) });
     if (status >= 300 && status < 400) return { ok: false, message: `${integration.name} redirected us somewhere else (${status}), so the supplier wasn't sent. Check the address on the connection page.` };
-    if (status < 200 || status >= 300) return { ok: false, message: `${integration.name} responded ${status}${text.trim() ? `: ${text.slice(0, 300)}` : ""}` };
+    if (status < 200 || status >= 300) {
+      console.error(`[erp sync] ${status}:`, text.slice(0, 300));
+      return { ok: false, message: `${integration.name} didn't accept the supplier (code ${status}).${theirReason(text)}` };
+    }
     let erpSupplierId: string | undefined;
     try {
       const json = JSON.parse(text);
@@ -89,7 +106,7 @@ export async function syncSupplierToErp(supplier: Supplier, integration: Integra
     } catch { /* non-JSON response is fine, still a success */ }
     return { ok: true, message: `Synced to ${integration.name}${erpSupplierId ? ` as ${erpSupplierId}` : ""}.`, erpSupplierId };
   } catch (e) {
-    return { ok: false, message: `Could not reach ${integration.name}: ${e instanceof Error ? e.message : "network error"}` };
+    return { ok: false, message: `Couldn't reach ${integration.name}: ${noAnswer(e)}.` };
   }
 }
 
@@ -101,7 +118,7 @@ export async function testConnection(name: string, config: Record<string, unknow
     const { status } = await sendOutbound(`${url}/veltriance/suppliers`, { method: "GET", headers: buildAuthHeaders(config), timeoutMs: 10000 });
     return readTestAnswer(name, status);
   } catch (e) {
-    return { ok: false, message: `Couldn't reach ${name}: ${e instanceof Error ? e.message : "the connection failed"}.` };
+    return { ok: false, message: `Couldn't reach ${name}: ${noAnswer(e)}.` };
   }
 }
 

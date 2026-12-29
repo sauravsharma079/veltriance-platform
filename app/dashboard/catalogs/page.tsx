@@ -3,6 +3,8 @@ import Link from "next/link";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { Search, ShoppingCart, ExternalLink, Package, Zap, X, Check, Layers, AlertCircle } from "lucide-react";
 import { errorMessage } from "@/lib/errors";
+import { request } from "@/lib/request";
+import { CouldntLoad } from "@/components/LoadProblem";
 
 type CatalogItem = { id:string; sku:string; name:string; unitPrice:string; currency:string; category:string|null; supplierId:string|null; supplier:{name:string}|null; unit:string|null; leadDays:number|null; description:string|null; };
 type Catalog = { id:string; name:string; type:string; status:string; description:string|null; supplier:{name:string}|null; punchoutUrl:string|null; items?:CatalogItem[]; _count:{items:number}; };
@@ -20,19 +22,21 @@ export default function CatalogsPage() {
   const [launching, setLaunching] = useState<string|null>(null);
   const [reqSuccess, setReqSuccess] = useState("");
   const [error, setError] = useState("");
+  const [broken, setBroken] = useState(false);
   const [quantities, setQuantities] = useState<Record<string,number>>({});
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
       const [hr, pr] = await Promise.all([
-        fetch("/api/catalogs?type=HOSTED&status=ACTIVE&includeItems=true"),
-        fetch("/api/catalogs?type=PUNCHOUT&status=ACTIVE"),
+        request("/api/catalogs?type=HOSTED&status=ACTIVE&includeItems=true"),
+        request("/api/catalogs?type=PUNCHOUT&status=ACTIVE"),
       ]);
       const hd = await hr.json(); const pd = await pr.json();
+      setBroken(!hr.ok || !pr.ok);
       setHosted(Array.isArray(hd.catalogs) ? hd.catalogs : []);
       setPunchouts(Array.isArray(pd.catalogs) ? pd.catalogs : []);
-    } catch { setHosted([]); setPunchouts([]); }
+    } catch { setBroken(true); setHosted([]); setPunchouts([]); }
     setLoading(false);
   }, []);
 
@@ -41,7 +45,7 @@ export default function CatalogsPage() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const err = params.get("punchoutError");
-    if (err) setError(`Punchout session failed: ${err}`);
+    if (err) setError(err);
   }, []);
 
   const categories = useMemo(() => {
@@ -79,7 +83,7 @@ export default function CatalogsPage() {
           category: ci.category || undefined,
         })),
       };
-      const res = await fetch("/api/intake/submit", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      const res = await request("/api/intake/submit", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       const d = await res.json();
       if (!res.ok) throw new Error(d.error || "Failed");
       setReqSuccess(d.requisition?.requisitionNumber || "");
@@ -91,7 +95,7 @@ export default function CatalogsPage() {
   async function launchPunchout(catalogId: string) {
     setLaunching(catalogId); setError("");
     try {
-      const res = await fetch(`/api/punchout/${catalogId}/setup`, { method: "POST" });
+      const res = await request(`/api/punchout/${catalogId}/setup`, { method: "POST" });
       const d = await res.json();
       if (!res.ok) throw new Error(d.error || "Could not start punchout session");
       window.location.assign(d.redirectUrl);
@@ -182,6 +186,8 @@ export default function CatalogsPage() {
 
         {loading ? (
           <div className="flex items-center justify-center py-20"><div className="size-8 border-2 border-brand/20 border-t-brand rounded-full animate-spin"/></div>
+        ) : broken && hosted.length === 0 ? (
+          <div className="bg-white border border-gray-100 rounded-2xl p-8"><CouldntLoad what="The catalogs" /></div>
         ) : hosted.length === 0 ? (
           <div className="bg-white border border-gray-100 rounded-2xl p-16 text-center shadow-sm">
             <Layers className="size-10 text-gray-200 mx-auto mb-3"/>

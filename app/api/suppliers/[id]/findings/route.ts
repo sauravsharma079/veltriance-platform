@@ -5,6 +5,7 @@ import { logAudit } from "@/lib/audit";
 import { orgAccess } from "@/lib/org-access";
 import { supplierAccess } from "@/lib/supplier-access";
 import { DOMAIN_WEIGHTS } from "@/lib/supplier-risk";
+import { problem } from "@/lib/errors";
 
 const DOMAINS = [...Object.keys(DOMAIN_WEIGHTS), "General"];
 
@@ -32,7 +33,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   const supplier = await prisma.supplier.findFirst({ where: { id, organizationId: a.org.id }, select: { id: true, name: true } });
   if (!supplier) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const parsed = createSchema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid request" }, { status: 422 });
+  if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
   const d = parsed.data;
   if (d.ownerId) {
     const owner = await prisma.user.findFirst({ where: { id: d.ownerId, organizationId: a.org.id }, select: { id: true } });

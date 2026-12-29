@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { Clock, Plus, Pencil, Trash2, Send, CheckCircle2, XCircle, Upload } from "lucide-react";
+import { request } from "@/lib/request";
+import { CouldntLoad } from "@/components/LoadProblem";
 
 // Matches the shape getAuditLogs() / GET /api/audit actually return (see
 // lib/audit.ts) — same shape the standalone /dashboard/history page already
@@ -80,15 +82,15 @@ function timeAgo(iso: string): string {
 export function ActivityLog({ entity, entityId, limit = 20, title = "Activity" }: { entity?: string; entityId?: string; limit?: number; title?: string }) {
   const [logs, setLogs] = useState<LogRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [broken, setBroken] = useState(false);
 
   useEffect(() => {
     const params = new URLSearchParams();
     if (entity) params.set("entity", entity);
     if (entityId) params.set("entityId", entityId);
     params.set("limit", String(limit));
-    fetch(`/api/audit?${params.toString()}`)
-      .then(r => r.json())
-      .then(d => setLogs(d.logs ?? []))
+    request(`/api/audit?${params.toString()}`)
+      .then(async r => { setBroken(!r.ok); setLogs((await r.json()).logs ?? []); })
       .finally(() => setLoading(false));
   }, [entity, entityId, limit]);
 
@@ -100,6 +102,8 @@ export function ActivityLog({ entity, entityId, limit = 20, title = "Activity" }
       </div>
       {loading ? (
         <p className="text-xs text-gray-400 px-4 py-4">Loading…</p>
+      ) : broken ? (
+        <div className="px-4 py-4"><CouldntLoad what="The activity" /></div>
       ) : logs.length === 0 ? (
         <p className="text-xs text-gray-400 px-4 py-4">No activity recorded yet.</p>
       ) : (

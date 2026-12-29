@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
 import { supplierAccess } from "@/lib/supplier-access";
+import { problem } from "@/lib/errors";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -21,7 +22,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
   const a = await supplierAccess(id, "manage", null);
   if ("error" in a) return a.error;
   const parsed = contactSchema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.flatten() }, { status: 422 });
+  if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
   if (parsed.data.isPrimary) await prisma.supplierContact.updateMany({ where: { supplierId: id }, data: { isPrimary: false } });
   const contact = await prisma.supplierContact.create({ data: { ...parsed.data, supplierId: id } });
   await logAudit({ organizationId: a.org.id, userId: a.profile.id, userName: a.profile.name, action: "UPDATED", entity: "SUPPLIER", entityId: id, entityLabel: a.supplier.name, details: { contactAdded: contact.email } });

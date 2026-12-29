@@ -2,6 +2,7 @@ import { NextRequest, NextResponse, after } from "next/server";
 import { verifySlack } from "@/lib/inbound-verify";
 import { handleIntakeMessage } from "@/lib/intake-agent";
 import { rateLimit } from "@/lib/rate-limit";
+import { errorDetail } from "@/lib/errors";
 
 /**
  * Slack slash command, e.g. `/buy 10 laptops, about 60000 each, for design`. Create a Slack app with a slash command
@@ -29,7 +30,7 @@ export async function POST(req: NextRequest) {
       if (!email) return say("I couldn't tell who you are from your Slack profile. Ask your admin to check the app's permissions.");
       const reply = await handleIntakeMessage({ channel: "slack", senderEmail: email, text, origin });
       await say(reply?.text ?? "I couldn't find a Veltriance account for your Slack email address. Ask your admin to invite you.");
-    } catch (e) { console.error("[intake slack]", e instanceof Error ? e.message : e); await say("Something went wrong — please try again."); }
+    } catch (e) { console.error("[intake slack]", errorDetail(e)); await say("Something went wrong — please try again."); }
   });
   return NextResponse.json({ response_type: "ephemeral", text: "On it — reading your request…" });
 }

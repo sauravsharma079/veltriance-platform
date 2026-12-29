@@ -5,6 +5,8 @@ import { sendEmail } from "@/lib/email";
 import { publicBaseUrl } from "@/lib/contracts";
 
 /** `link` is only present when the email didn't go out: it signs in whoever opens it, so nobody else sees it otherwise. */
+const refused = (e: { message: string } | null) => { console.error("[invite] sign-in service:", e?.message ?? "no link returned"); return new Error("The invitation link couldn't be created"); };
+
 export type InviteOutcome = { emailed: boolean; link?: string; emailNote?: string };
 
 /** Addresses are compared without case: "Ana@x.com" and "ana@x.com" are one mailbox and one sign-in. */
@@ -50,16 +52,16 @@ export async function sendUserInvite(opts: {
     type = "magiclink";
     res = await admin.auth.admin.generateLink({ type: "magiclink", email });
     const authId = res.data?.user?.id;
-    if (res.error || !authId) throw new Error(res.error?.message ?? "Could not create the invitation link");
+    if (res.error || !authId) throw refused(res.error);
     // This link signs in as whoever owns that sign-in, so it must never be made for somebody else's account.
     if (await prisma.user.findFirst({ where: { OR: [{ authId }, { authId: { endsWith: authId } }], id: { not: opts.user.id } }, select: { id: true } })) throw new Error("That email address already belongs to a Veltriance account. Use a different one.");
     // A leftover sign-in nobody uses: whoever set its password must not keep it once the invited person joins.
     const reset = await admin.auth.admin.updateUserById(authId, { password: randomBytes(24).toString("base64url") });
-    if (reset.error) throw new Error(reset.error.message);
+    if (reset.error) throw refused(reset.error);
     res = await admin.auth.admin.generateLink({ type: "magiclink", email });
   }
   const hashed = res.data?.properties?.hashed_token;
-  if (res.error || !hashed) throw new Error(res.error?.message ?? "Could not create the invitation link");
+  if (res.error || !hashed) throw refused(res.error);
 
   const link = `${workspaceOrigin(opts.origin)}/auth/accept-invite?token_hash=${encodeURIComponent(hashed)}&type=${type}&token=${inviteToken}`;
   const sent = await sendEmail({

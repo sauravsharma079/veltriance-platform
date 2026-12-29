@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { Bell, CheckSquare, X, FileText, Building2 } from "lucide-react";
+import { request } from "@/lib/request";
 
 type Notification = {
   id: string; type: string; title: string; body: string;
@@ -25,7 +26,7 @@ export function NotificationCenter() {
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    fetch("/api/notifications")
+    request("/api/notifications")
       .then(r => r.json())
       .then(d => {
         setNotifications(d.notifications ?? []);

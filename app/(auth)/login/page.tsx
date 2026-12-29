@@ -1,9 +1,15 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
+import { errorMessage } from "@/lib/errors";
+
+/** Someone sent back here because a sign-in link or Google sign-in didn't work. */
+function LinkProblem() {
+  return useSearchParams().get("error") ? <p role="alert" className="mb-4 text-xs text-red-600">That sign-in didn&apos;t work. The link may have expired or been used already. Try again below.</p> : null;
+}
 
 export default function LoginPage() {
   const router = useRouter();
@@ -20,7 +26,7 @@ export default function LoginPage() {
     const { error } = await supabase.auth.signInWithPassword({ email, password });
     setLoading(false);
     if (error) {
-      setError(error.message);
+      setError(errorMessage(error, "You couldn't be signed in. Please try again"));
       return;
     }
     router.push("/dashboard");
@@ -39,6 +45,7 @@ export default function LoginPage() {
     <div>
       <h1 className="text-lg font-semibold text-gray-900 mb-1">Welcome back</h1>
       <p className="text-sm text-gray-500 mb-6">Sign in to your Veltriance account.</p>
+      <Suspense><LinkProblem /></Suspense>
 
       <button
         onClick={handleGoogleLogin}

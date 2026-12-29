@@ -1,6 +1,8 @@
 "use client";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { request } from "@/lib/request";
+import { CouldntLoad } from "@/components/LoadProblem";
 
 type Item = { id: string; sequence: number; description: string; quantity: number; unit: string | null; specification: string | null };
 type Q = { id: string; text: string; required: boolean };
@@ -17,7 +19,7 @@ const btn = "text-sm px-4 py-2 rounded-lg disabled:opacity-50";
 export default function BidPage() {
   const { token } = useParams<{ token: string }>();
   const [d, setD] = useState<Data | null>(null);
-  const [gone, setGone] = useState(false);
+  const [gone, setGone] = useState(false); const [broken, setBroken] = useState(false);
   const [prices, setPrices] = useState<Record<string, string>>({});
   const [meta, setMeta] = useState({ leadTimeDays: "", paymentTerms: "", validityDays: "", notes: "" });
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -26,8 +28,8 @@ export default function BidPage() {
   const [initialised, setInitialised] = useState(false);
 
   const load = useCallback(async () => {
-    const res = await fetch(`/api/public/sourcing/${token}`);
-    if (!res.ok) { setGone(true); return; }
+    const res = await request(`/api/public/sourcing/${token}`);
+    if (!res.ok) { if (res.status < 500) setGone(true); else setBroken(true); return; }
     const data: Data = await res.json();
     setD(data);
     if (data.bid && !initialised) {
@@ -41,7 +43,7 @@ export default function BidPage() {
 
   async function post(payload: object, okText: string) {
     setBusy(true); setMsg(null);
-    const res = await fetch(`/api/public/sourcing/${token}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    const res = await request(`/api/public/sourcing/${token}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
     const r = await res.json().catch(() => null);
     setBusy(false);
     if (!res.ok) { setMsg({ ok: false, text: r?.error ?? "That didn't work" }); return; }
@@ -49,6 +51,7 @@ export default function BidPage() {
   }
 
   if (gone) return <Shell><h1 className="text-lg font-semibold text-gray-900">This link isn&apos;t valid any more</h1><p className="text-sm text-gray-500 mt-2">It may have been replaced by a newer one, or the request is no longer open. Please ask the sender for a fresh link.</p></Shell>;
+  if (!d && broken) return <Shell><CouldntLoad /></Shell>;
   if (!d) return <Shell><p className="text-sm text-gray-400">Loading…</p></Shell>;
 
   const { event: e } = d;

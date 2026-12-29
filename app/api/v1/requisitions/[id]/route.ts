@@ -6,6 +6,7 @@ import { logAudit } from "@/lib/audit";
 import { submitDraft } from "@/lib/requisition-submit";
 import { IN_APPROVAL } from "@/lib/requisition-status";
 import { validateApiRequest, apiOk, apiErr } from "@/lib/api-auth";
+import { problem } from "@/lib/errors";
 type P = { params: Promise<{ id: string }> };
 export async function GET(req: NextRequest, { params }: P) {
   const { id } = await params; const a = await validateApiRequest(req, "requisitions:read");
@@ -25,7 +26,7 @@ export async function PATCH(req: NextRequest, { params }: P) {
   if ("error" in a) return apiErr(a.error, a.status);
   const { organizationId, clientName } = a.ctx;
   const p = schema.safeParse(await req.json().catch(() => null));
-  if (!p.success) return apiErr(`${p.error.issues[0]?.path.join(".") || "Body"}: ${p.error.issues[0]?.message ?? "invalid"}`, 422);
+  if (!p.success) return apiErr(`${p.error.issues[0]?.path.join(".") || "body"}: ${problem(p.error)}`, 422);
   const { status, ...fields } = p.data, editing = Object.keys(fields).length > 0;
   if (!status && !editing) return apiErr("Nothing to update", 422);
   if (status === "CANCELLED" && editing) return apiErr("Change the fields and the status in separate requests", 422);

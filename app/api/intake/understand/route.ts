@@ -6,13 +6,13 @@ import { rateLimit } from "@/lib/rate-limit";
 import { getCurrentOrganization } from "@/lib/tenant";
 import { extractRequirement } from "@/lib/ai/nlu";
 import { decideIntakeRoute, significantWords } from "@/lib/ai/intake-decision";
-import { errorMessage } from "@/lib/errors";
+import { failed } from "@/lib/api-error";
 
 export async function POST(req: NextRequest) {
   try {
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    if (!user) return NextResponse.json({ error: "You're not signed in. Sign in and try again" }, { status: 401 });
 
     const [profile, organization] = await Promise.all([
       prisma.user.findUnique({ where: { authId: user.id } }),
@@ -71,7 +71,6 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ extracted, decision, categories });
   } catch (e) {
-    console.error("[intake/understand]", errorMessage(e));
-    return NextResponse.json({ error: errorMessage(e, "Failed to understand request") }, { status: 500 });
+    return failed("intake/understand POST", e, "We couldn't work out your request just now. Please try again");
   }
 }

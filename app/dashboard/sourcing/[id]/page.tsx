@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Sparkles, Copy, Check, Loader2, Trash2, Plus, Trophy } from "lucide-react";
 import { ActivityLog } from "@/components/ActivityLog";
 import { SOURCING_STATUS_STYLE } from "@/lib/contract-ui";
+import { request } from "@/lib/request";
 
 type Item = { id?: string; description: string; quantity: number; unit: string | null; specification: string | null; targetPrice: number | string | null };
 type Question = { id: string; text: string; required: boolean };
@@ -44,11 +45,11 @@ export default function SourcingEventPage() {
   const autoSetup = useRef(false);
 
   const load = useCallback(async (keepForm = false) => {
-    const res = await fetch(`/api/sourcing/${id}`);
+    const res = await request(`/api/sourcing/${id}`);
     if (!res.ok) { setError((await res.json().catch(() => null))?.error ?? "Could not load this request"); return; }
     const d = await res.json(); const e: EventT = d.event;
     setEv(e); setScores(d.scores);
-    fetch(`/api/agents/actions?eventId=${id}`).then(r => r.ok ? r.json() : { actions: [] }).then(a => setProposals(a.actions ?? [])).catch(() => {});
+    request(`/api/agents/actions?eventId=${id}`).then(r => r.ok ? r.json() : { actions: [] }).then(a => setProposals(a.actions ?? [])).catch(() => {});
     if (!keepForm) {
       setForm({ title: e.title, description: e.description ?? "", category: e.category ?? "", currency: e.currency, deadline: toLocalInput(e.deadline), requiredDate: e.requiredDate?.slice(0, 10) ?? "", deliveryLocation: e.deliveryLocation ?? "", terms: e.terms ?? "",
         items: e.items.map(i => ({ ...i, quantity: Number(i.quantity), targetPrice: i.targetPrice != null ? Number(i.targetPrice) : null })), questions: e.questions ?? [] });
@@ -56,11 +57,11 @@ export default function SourcingEventPage() {
     }
   }, [id]);
   useEffect(() => { load(); }, [load]);
-  useEffect(() => { fetch("/api/suppliers").then(r => r.json()).then(d => setSuppliers((d.suppliers ?? []).map((s: { id: string; name: string }) => ({ id: s.id, name: s.name })))).catch(() => {}); }, []);
+  useEffect(() => { request("/api/suppliers").then(r => r.json()).then(d => setSuppliers((d.suppliers ?? []).map((s: { id: string; name: string }) => ({ id: s.id, name: s.name })))).catch(() => {}); }, []);
 
   async function call(key: string, url: string, method: string, body?: unknown, ok?: (d: any) => void) { // eslint-disable-line @typescript-eslint/no-explicit-any
     setBusy(key); setError(null); setInfo(null);
-    const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+    const res = await request(url, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
     const d = await res.json().catch(() => null);
     setBusy(null);
     if (!res.ok) { setError(d?.error ?? "That didn't work"); return false; }
@@ -81,7 +82,7 @@ export default function SourcingEventPage() {
 
   async function runAgent(key: string, instruction?: string) {
     setBusy(`ai-${key}`); setError(null); setInfo(null);
-    const res = await fetch(`/api/agents/${key}/run`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ input: { eventId: id, ...(instruction && { instruction }) } }) });
+    const res = await request(`/api/agents/${key}/run`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ input: { eventId: id, ...(instruction && { instruction }) } }) });
     const d = await res.json().catch(() => null);
     setBusy(null);
     if (!res.ok) { setError(d?.error ?? "The assistant could not run"); return; }
@@ -90,7 +91,7 @@ export default function SourcingEventPage() {
   }
   async function decide(pid: string, decision: "approve" | "reject") {
     setBusy(`p-${pid}`); setError(null);
-    const res = await fetch(`/api/agents/actions/${pid}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decision }) });
+    const res = await request(`/api/agents/actions/${pid}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decision }) });
     const d = await res.json().catch(() => null);
     setBusy(null);
     if (!res.ok) setError(d?.error ?? "Could not record your decision"); else if (d.action?.status === "FAILED") setError(`It couldn't be applied: ${d.action.error}`); else setInfo(decision === "approve" ? "Applied." : "Proposal rejected.");
@@ -152,7 +153,7 @@ export default function SourcingEventPage() {
               <button onClick={() => copy(i.link, i.inviteId)} className={ghost}>{copied === i.inviteId ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}</button>
             </div>
           ))}
-          {links.some(i => !i.emailed) && <p className="text-xs text-emerald-700">{links.find(i => !i.emailed)?.emailNote}</p>}
+          {links.some(i => !i.emailed) && <p className="text-xs text-emerald-700">Not every email went out ({links.find(i => !i.emailed)?.emailNote}).</p>}
         </div>
       )}
 

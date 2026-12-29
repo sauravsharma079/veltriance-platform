@@ -1,6 +1,8 @@
 "use client";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { request } from "@/lib/request";
+import { CouldntLoad } from "@/components/LoadProblem";
 
 type Field = { key: string; label: string; placeholder?: string; helpText?: string };
 type Item = { key: string; label: string; group: string; status: "done" | "missing" | "invalid"; detail?: string };
@@ -24,7 +26,7 @@ const card = "bg-white border border-gray-300 rounded-xl p-6 space-y-4";
 export default function OnboardPage() {
   const { token } = useParams<{ token: string }>();
   const [d, setD] = useState<Data | null>(null);
-  const [gone, setGone] = useState(false);
+  const [gone, setGone] = useState(false); const [broken, setBroken] = useState(false);
   const [form, setForm] = useState<Record<string, string | boolean>>({});
   const [country, setCountry] = useState("");
   const [decl, setDecl] = useState<Record<string, boolean | null>>({});
@@ -34,8 +36,8 @@ export default function OnboardPage() {
   const [inited, setInited] = useState(false);
 
   const load = useCallback(async (reset = false) => {
-    const res = await fetch(`/api/public/onboarding/${token}`);
-    if (!res.ok) { setGone(true); return; }
+    const res = await request(`/api/public/onboarding/${token}`);
+    if (!res.ok) { if (res.status < 500) setGone(true); else setBroken(true); return; }
     const data: Data = await res.json();
     setD(data);
     if (!inited || reset) { setForm(data.profile); setCountry(data.supplier.country); setDecl(data.declarations.values); setAnswers(Object.fromEntries(data.questions.map(q => [q.fieldKey, String(q.value ?? "")]))); setInited(true); }
@@ -44,7 +46,7 @@ export default function OnboardPage() {
 
   async function post(key: string, payload: object, okText: string) {
     setBusy(key); setMsg(null);
-    const res = await fetch(`/api/public/onboarding/${token}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    const res = await request(`/api/public/onboarding/${token}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
     const r = await res.json().catch(() => null);
     setBusy(null);
     if (!res.ok) { setMsg({ ok: false, text: r?.error ?? "That didn't work" }); return false; }
@@ -53,7 +55,7 @@ export default function OnboardPage() {
   async function upload(type: string, file: File, expiry: string) {
     setBusy(`up-${type}`); setMsg(null);
     const fd = new FormData(); fd.append("file", file); fd.append("type", type); if (expiry) fd.append("expiryDate", expiry);
-    const res = await fetch(`/api/public/onboarding/${token}/documents`, { method: "POST", body: fd });
+    const res = await request(`/api/public/onboarding/${token}/documents`, { method: "POST", body: fd });
     const r = await res.json().catch(() => null);
     setBusy(null);
     if (!res.ok) { setMsg({ ok: false, text: r?.error ?? "The upload failed" }); return; }
@@ -61,6 +63,7 @@ export default function OnboardPage() {
   }
 
   if (gone) return <Shell><h1 className="text-lg font-semibold text-gray-900">This link isn&apos;t valid any more</h1><p className="text-sm text-gray-500 mt-2">It may have been replaced by a newer one. Please use the most recent email you received, or ask the sender for a fresh link.</p></Shell>;
+  if (!d && broken) return <Shell><CouldntLoad /></Shell>;
   if (!d) return <Shell><p className="text-sm text-gray-400">Loading…</p></Shell>;
 
   const edit = d.supplier.canEdit;

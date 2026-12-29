@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { safePath } from "@/lib/safe-path";
+import { errorMessage } from "@/lib/errors";
 
 type Stage = "checking" | "form" | "expired";
 
@@ -49,7 +50,7 @@ export default function SetPasswordPage() {
     setLoading(true);
     const supabase = createClient();
     const { error } = await supabase.auth.updateUser({ password });
-    if (error) { setLoading(false); setError(error.message); return; }
+    if (error) { setLoading(false); setError(errorMessage(error, "Your password couldn't be saved. Please try again")); return; }
     await supabase.auth.signOut({ scope: "others" }); // anyone still signed in with the old password is out
     setLoading(false);
     router.push(next);

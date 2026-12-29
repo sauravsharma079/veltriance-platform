@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { moduleGuard } from "@/lib/licensing";
 import { getCurrentOrganization } from "@/lib/tenant";
 import { buildPunchOutSetupRequest, parsePunchOutSetupResponse } from "@/lib/cxml";
+import { failed } from "@/lib/api-error";
 
 /**
  * POST /api/punchout/[catalogId]/setup
@@ -21,14 +22,14 @@ export async function POST(_req: NextRequest, ctx: { params: Promise<{ catalogId
     const { catalogId } = await ctx.params;
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    if (!user) return NextResponse.json({ error: "You're not signed in. Sign in and try again" }, { status: 401 });
 
     const [profile, organization] = await Promise.all([
       prisma.user.findUnique({ where: { authId: user.id } }),
       getCurrentOrganization(),
     ]);
     if (!profile || !organization || profile.organizationId !== organization.id)
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ error: "You're not signed in. Sign in and try again" }, { status: 401 });
 
     const blocked = moduleGuard(organization, "INTAKE_TO_PO");
     if (blocked) return blocked;
@@ -74,7 +75,7 @@ export async function POST(_req: NextRequest, ctx: { params: Promise<{ catalogId
 
     if (!response) {
       await prisma.punchoutSession.update({ where: { id: session.id }, data: { status: "ERROR", errorMessage: "Network error reaching supplier punchout URL" } });
-      return NextResponse.json({ error: "Could not reach the supplier's punchout URL" }, { status: 502 });
+      return NextResponse.json({ error: "We couldn't reach the supplier's shop. Please try again later" }, { status: 502 });
     }
 
     const responseXml = await response.text();
@@ -83,14 +84,14 @@ export async function POST(_req: NextRequest, ctx: { params: Promise<{ catalogId
     if (result.ok === false) {
       const { statusCode, statusText } = result;
       await prisma.punchoutSession.update({ where: { id: session.id }, data: { status: "ERROR", errorMessage: `${statusCode}: ${statusText}` } });
-      return NextResponse.json({ error: `Supplier rejected the punchout request: ${statusText}` }, { status: 502 });
+      console.error("[punchout setup] refused:", statusCode, statusText);
+      return NextResponse.json({ error: "The supplier's shop didn't let us in. Ask your Admin to check this catalog's connection details" }, { status: 502 });
     }
 
     await prisma.punchoutSession.update({ where: { id: session.id }, data: { startPageUrl: result.startPageUrl } });
 
     return NextResponse.json({ redirectUrl: result.startPageUrl });
   } catch (e) {
-    console.error("[punchout setup]", errorMessage(e));
-    return NextResponse.json({ error: errorMessage(e, "Failed to start punchout session") }, { status: 500 });
+    return failed("punchout/[catalogId]/setup POST", e, "The supplier's shop couldn't be opened. Please try again");
   }
 }

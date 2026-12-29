@@ -5,6 +5,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import Link from "next/link";
 import { readWorkspaceQuery } from "@/lib/workspace-address";
 import { Search, ArrowRight, Plus, Clock, Building2, ChevronRight, Globe } from "lucide-react";
+import { request } from "@/lib/request";
 
 type Org = { name: string; slug: string };
 
@@ -40,7 +41,7 @@ export default function LandingPage() {
   const search = useCallback(async (q: string) => {
     if (q.length < 2) { setResults([]); return; }
     setSearching(true);
-    const res = await fetch(`/api/orgs?q=${encodeURIComponent(q)}`);
+    const res = await request(`/api/orgs?q=${encodeURIComponent(q)}`);
     const data = await res.json();
     setResults(data.orgs ?? []);
     setSearching(false);

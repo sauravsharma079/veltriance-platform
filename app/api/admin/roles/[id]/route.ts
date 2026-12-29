@@ -19,7 +19,7 @@ async function requireAdmin() {
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const ctx = await requireAdmin();
-  if (!ctx) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  if (!ctx) return NextResponse.json({ error: "You don't have permission to do this" }, { status: 403 });
   const role = await prisma.workspaceRole.findUnique({ where: { id } });
   if (!role || role.organizationId !== ctx.organization.id) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const body = await req.json();
@@ -48,7 +48,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const ctx = await requireAdmin();
-  if (!ctx) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  if (!ctx) return NextResponse.json({ error: "You don't have permission to do this" }, { status: 403 });
   const role = await prisma.workspaceRole.findUnique({ where: { id } });
   if (!role || role.organizationId !== ctx.organization.id) return NextResponse.json({ error: "Not found" }, { status: 404 });
   if (role.isSystem) return NextResponse.json({ error: "System roles cannot be deleted." }, { status: 400 });

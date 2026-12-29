@@ -5,6 +5,7 @@ import {
   Plus, Trash2, Copy, RefreshCw, CheckCircle2, Shield, Zap,
   Eye, EyeOff, ToggleLeft, ToggleRight, AlertTriangle, Key,
 } from "lucide-react";
+import { request } from "@/lib/request";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -81,7 +82,7 @@ export function ApiClientsTab() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const res = await fetch("/api/admin/api-clients");
+    const res = await request("/api/admin/api-clients");
     const data = await res.json();
     setClients(data.clients ?? []);
   }, []);
@@ -97,7 +98,7 @@ export function ApiClientsTab() {
 
   async function createClient() {
     setSaving(true);
-    const res = await fetch("/api/admin/api-clients", {
+    const res = await request("/api/admin/api-clients", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(form),
@@ -115,7 +116,7 @@ export function ApiClientsTab() {
   }
 
   async function toggleActive(client: ApiClientRecord) {
-    await fetch(`/api/admin/api-clients/${client.id}`, {
+    await request(`/api/admin/api-clients/${client.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ active: !client.active }),
@@ -125,7 +126,7 @@ export function ApiClientsTab() {
 
   async function rotateSecret(client: ApiClientRecord) {
     if (!confirm(`Rotate secret for "${client.name}"? All existing tokens will be revoked immediately.`)) return;
-    const res = await fetch(`/api/admin/api-clients/${client.id}`, {
+    const res = await request(`/api/admin/api-clients/${client.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ rotate_secret: true }),
@@ -139,7 +140,7 @@ export function ApiClientsTab() {
 
   async function deleteClient(client: ApiClientRecord) {
     if (!confirm(`Permanently delete "${client.name}"? All tokens will stop working immediately.`)) return;
-    await fetch(`/api/admin/api-clients/${client.id}`, { method: "DELETE" });
+    await request(`/api/admin/api-clients/${client.id}`, { method: "DELETE" });
     load();
   }
 

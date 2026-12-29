@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { Wallet, Plus, Trash2 } from "lucide-react";
+import { request } from "@/lib/request";
 
 type Budget = { id: string; name: string; startDate: string; endDate: string; amount: number | string; currency: string; department: string | null; costCenter: string | null; category: string | null; warnPct: number; hardStop: boolean; active: boolean; committed: number; remaining: number; pct: number };
 const input = "text-sm border border-gray-200 rounded-lg px-3 py-2 bg-white w-full";
@@ -11,7 +12,7 @@ export default function BudgetsPage() {
   const [rows, setRows] = useState<Budget[]>([]); const [canEdit, setCanEdit] = useState(false);
   const [blocked, setBlocked] = useState<string | null>(null); const [f, setF] = useState(blank); const [err, setErr] = useState<string | null>(null); const [open, setOpen] = useState(false);
   const load = useCallback(async () => {
-    const r = await fetch("/api/budgets");
+    const r = await request("/api/budgets");
     if (!r.ok) { setBlocked((await r.json().catch(() => null))?.error ?? "Budgets aren't available for your account."); return; }
     const d = await r.json(); setRows(d.budgets); setCanEdit(d.canEdit);
   }, []);
@@ -19,12 +20,12 @@ export default function BudgetsPage() {
 
   async function create() {
     setErr(null);
-    const r = await fetch("/api/budgets", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...f, amount: Number(f.amount), warnPct: Number(f.warnPct), department: f.department || null, costCenter: f.costCenter || null, category: f.category || null, active: true }) });
+    const r = await request("/api/budgets", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...f, amount: Number(f.amount), warnPct: Number(f.warnPct), department: f.department || null, costCenter: f.costCenter || null, category: f.category || null, active: true }) });
     if (!r.ok) { setErr((await r.json().catch(() => null))?.error ?? "Couldn't save"); return; }
     setF(blank); setOpen(false); load();
   }
-  async function remove(id: string) { if (confirm("Delete this budget?")) { await fetch(`/api/budgets/${id}`, { method: "DELETE" }); load(); } }
-  async function toggle(b: Budget) { await fetch(`/api/budgets/${b.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ active: !b.active }) }); load(); }
+  async function remove(id: string) { if (confirm("Delete this budget?")) { await request(`/api/budgets/${id}`, { method: "DELETE" }); load(); } }
+  async function toggle(b: Budget) { await request(`/api/budgets/${b.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ active: !b.active }) }); load(); }
 
   if (blocked) return <div className="p-8 text-sm text-gray-500">{blocked}</div>;
   return (

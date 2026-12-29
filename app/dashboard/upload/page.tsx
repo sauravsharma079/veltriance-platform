@@ -2,6 +2,7 @@
 import { useState, useRef, useCallback } from "react";
 import { Upload, Building2, List, Tag, CheckCircle, AlertCircle, Download, X } from "lucide-react";
 import { errorMessage } from "@/lib/errors";
+import { request } from "@/lib/request";
 
 type UploadResult = { created?:number; updated?:number; skipped?:number; errors?:string[]; total?:number; };
 type Tab = "suppliers"|"lookups"|"catalogs";
@@ -68,7 +69,7 @@ export default function UploadPage() {
   const fileRef = useRef<HTMLInputElement>(null);
 
   const loadCatalogs = useCallback(async () => {
-    const r = await fetch("/api/catalogs?type=HOSTED");
+    const r = await request("/api/catalogs?type=HOSTED");
     const d = await r.json();
     setCatalogs(Array.isArray(d.catalogs) ? d.catalogs.map((c:any)=>({id:c.id,name:c.name})) : []);
   }, []);
@@ -107,7 +108,7 @@ export default function UploadPage() {
 
       if (tab === "catalogs" && !selectedCatalog) { setError("Please select a target catalog"); setLoading(false); return; }
 
-      const res = await fetch(endpoint, { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body) });
+      const res = await request(endpoint, { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body) });
       const d = await res.json();
       if (!res.ok) throw new Error(d.error || "Upload failed");
       setResult(d);

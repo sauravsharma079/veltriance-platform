@@ -4,15 +4,15 @@ import { prisma } from "@/lib/prisma";
 import { getMemberOrganization } from "@/lib/tenant";
 import { orgAccess } from "@/lib/org-access";
 import { PRIVATE_FIELDS, createSupplier } from "@/lib/supplier-change";
-import { errorMessage } from "@/lib/errors";
+import { failed } from "@/lib/api-error";
 
 export async function GET(req: NextRequest) {
   try {
     const sb = await createClient();
     const { data: { user } } = await sb.auth.getUser();
-    if (!user) return NextResponse.json({ suppliers: [] });
+    if (!user) return NextResponse.json({ error: "You're not signed in. Sign in and try again" }, { status: 401 });
     const org = await getMemberOrganization(user.id);
-    if (!org) return NextResponse.json({ suppliers: [] });
+    if (!org) return NextResponse.json({ error: "This workspace wasn't found" }, { status: 404 });
     const q = req.nextUrl.searchParams.get("q") ?? "";
     const status = req.nextUrl.searchParams.get("status");
     const stage = req.nextUrl.searchParams.get("stage");
@@ -31,10 +31,7 @@ export async function GET(req: NextRequest) {
       take: 200, omit: PRIVATE_FIELDS,
     });
     return NextResponse.json({ suppliers });
-  } catch (e) {
-    console.error("[suppliers GET]", errorMessage(e));
-    return NextResponse.json({ suppliers: [] });
-  }
+  } catch (e) { return failed("suppliers GET", e); }
 }
 
 /** Anyone can ask for a new supplier. It can't be ordered from until it's onboarded and approved. */

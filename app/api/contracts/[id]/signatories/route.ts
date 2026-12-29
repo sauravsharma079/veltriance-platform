@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { contractAccess } from "@/lib/contracts-access";
 import { newSigningToken } from "@/lib/contracts";
+import { problem } from "@/lib/errors";
 
 // Signatories are fixed once the contract is approved for signing.
 const OPEN = ["DRAFT", "NEGOTIATION", "PENDING_APPROVAL"];
@@ -13,7 +14,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   if ("error" in a) return a.error;
   const { id } = await ctx.params;
   const parsed = schema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid request" }, { status: 422 });
+  if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
   const contract = await prisma.contract.findFirst({ where: { id, organizationId: a.org.id }, select: { status: true } });
   if (!contract) return NextResponse.json({ error: "Not found" }, { status: 404 });
   if (!OPEN.includes(contract.status)) return NextResponse.json({ error: "Signatories can't be changed at this stage" }, { status: 422 });

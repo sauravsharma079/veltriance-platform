@@ -118,7 +118,7 @@ export async function cancelOrder(opts: { organizationId: string; actor: { id?: 
       // An order sent from here must be cancelled from here. One sent outside the platform is theirs to cancel the same way.
       if (po.routingMethod !== "MANUAL") {
         await prisma.purchaseOrder.update({ where: { id: po.id }, data: { status: po.status, cancelReason: null } });
-        return { status: 502, json: { error: email ? `The order wasn't cancelled, because the supplier couldn't be told. ${sent.reason}` : "The order wasn't cancelled, because there's no email address to tell the supplier. Add one to the supplier first." } };
+        return { status: 502, json: { error: email ? `The order wasn't cancelled, because the supplier couldn't be told (${sent.reason}).` : "The order wasn't cancelled, because there's no email address to tell the supplier. Add one to the supplier first." } };
       }
       note = "The supplier hasn't been told, because this order was sent outside the platform. Please let them know.";
       await prisma.purchaseOrder.update({ where: { id: po.id }, data: { cancelReason: `${reason}. ${po.supplier?.name ?? "The supplier"} hasn't been told, so please let them know.` } });

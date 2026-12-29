@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { BookOpen, Plus, Trash2 } from "lucide-react";
+import { request } from "@/lib/request";
 
 type Clause = { id: string; title: string; category: string; body: string; fallbackBody: string | null; guidance: string | null; required: boolean; active: boolean };
 const input = "w-full text-sm border border-gray-200 rounded-lg px-3 py-2 bg-white";
@@ -15,7 +16,7 @@ export default function ClausesPage() {
   const [blocked, setBlocked] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const res = await fetch("/api/contract-clauses");
+    const res = await request("/api/contract-clauses");
     if (!res.ok) { setBlocked((await res.json().catch(() => null))?.error ?? "Not available"); return; }
     setClauses((await res.json()).clauses);
   }, []);
@@ -23,13 +24,13 @@ export default function ClausesPage() {
 
   async function add(e: React.FormEvent) {
     e.preventDefault(); setError(null);
-    const res = await fetch("/api/contract-clauses", { method: "POST", headers: { "Content-Type": "application/json" },
+    const res = await request("/api/contract-clauses", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ...f, fallbackBody: f.fallbackBody || null, guidance: f.guidance || null }) });
     if (!res.ok) { setError((await res.json().catch(() => null))?.error ?? "Could not save"); return; }
     setF(EMPTY); setAdding(false); load();
   }
-  async function toggle(c: Clause, patch: Partial<Clause>) { await fetch(`/api/contract-clauses/${c.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) }); load(); }
-  async function remove(c: Clause) { if (!confirm(`Delete "${c.title}"?`)) return; await fetch(`/api/contract-clauses/${c.id}`, { method: "DELETE" }); load(); }
+  async function toggle(c: Clause, patch: Partial<Clause>) { await request(`/api/contract-clauses/${c.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) }); load(); }
+  async function remove(c: Clause) { if (!confirm(`Delete "${c.title}"?`)) return; await request(`/api/contract-clauses/${c.id}`, { method: "DELETE" }); load(); }
 
   if (blocked) return <div className="p-8 text-sm text-gray-500">{blocked}</div>;
   return (

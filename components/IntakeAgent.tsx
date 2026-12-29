@@ -8,6 +8,7 @@ import type { IntakeDecision, CatalogMatch } from "@/lib/ai/intake-decision";
 import { GlCodingPanel } from "@/components/GlCodingPanel";
 import { isRecognizedDatePhrase } from "@/lib/date-phrase";
 import { STANDARD_UNITS, mergeUnits } from "@/lib/units";
+import { request } from "@/lib/request";
 
 type Msg = { role: "agent" | "user" | "success" | "error" | "loading"; text: string; options?: string[] };
 
@@ -73,6 +74,7 @@ export function IntakeAgent({ open, onClose }: { open: boolean; onClose: () => v
   const [costCenters, setCostCenters] = useState<LookupOption[]>([]);
   const [deliveryAddresses, setDeliveryAddresses] = useState<LookupOption[]>([]);
   const [units, setUnits] = useState<LookupOption[]>(STANDARD_UNITS);
+  const [listsFailed, setListsFailed] = useState(false);
   const [missingConfig, setMissingConfig] = useState<MissingConfig | null>(null);
   const [pendingPresent, setPendingPresent] = useState<PendingPresent | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -89,18 +91,20 @@ export function IntakeAgent({ open, onClose }: { open: boolean; onClose: () => v
   // same source of truth GlCodingPanel already uses for GL coding.
   useEffect(() => {
     if (!open) return;
-    fetch("/api/admin/lookups?type=COST_CENTER").then(r => r.json())
+    setListsFailed(false);
+    const list = (type: string) => request(`/api/admin/lookups?type=${type}`).then(r => { if (!r.ok) setListsFailed(true); return r.json(); });
+    list("COST_CENTER")
       .then(d => setCostCenters((d.lookups ?? []).map((l: { code: string; label: string }) => ({ code: l.code, label: l.label }))));
-    fetch("/api/admin/lookups?type=DELIVERY_ADDRESS").then(r => r.json())
+    list("DELIVERY_ADDRESS")
       .then(d => setDeliveryAddresses((d.lookups ?? []).map((l: { code: string; label: string }) => ({ code: l.code, label: l.label }))));
-    fetch("/api/admin/lookups?type=UNIT_OF_MEASURE").then(r => r.json())
+    list("UNIT_OF_MEASURE")
       .then(d => setUnits(mergeUnits((d.lookups ?? []).map((l: { code: string; label: string }) => ({ code: l.code, label: l.label })))));
   }, [open]);
 
   const push = useCallback((...msgs: Msg[]) => setMessages(p => [...p, ...msgs]), []);
 
   async function api<T = Record<string, unknown>>(url: string, method = "GET", body?: unknown): Promise<{ ok: boolean; data: T }> {
-    const res = await fetch(url, { method, headers: body ? { "Content-Type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined });
+    const res = await request(url, { method, headers: body ? { "Content-Type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined });
     const data = await res.json();
     return { ok: res.ok, data };
   }
@@ -145,7 +149,8 @@ export function IntakeAgent({ open, onClose }: { open: boolean; onClose: () => v
 
     if (field === "deliveryLocation" || field === "costCenter" || field === "unit") {
       const list = field === "deliveryLocation" ? deliveryAddresses : field === "costCenter" ? costCenters : units;
-      if (list.length === 0) {
+      // A list that couldn't be loaded isn't an empty one: ask the question anyway, and the answer can be typed.
+      if (list.length === 0 && !listsFailed) {
         // unit never actually hits this — `units` always has the standard list as a
         // fallback — but kept generic/defensive to match costCenter/deliveryLocation.
         setMissingConfig({
@@ -666,7 +671,7 @@ export function IntakeAgent({ open, onClose }: { open: boolean; onClose: () => v
               {busy ? <Loader2 className="size-3 text-white animate-spin" /> : <Send className="size-3 text-white" />}
             </button>
           </div>
-          {confidence === "heuristic" && step !== "WELCOME" && <p className="text-[11px] text-amber-500 mt-1 text-center">No LLM connected — using keyword extraction. Set GROQ_API_KEY (free, no card) for real understanding.</p>}
+          {confidence === "heuristic" && step !== "WELCOME" && <p className="text-[11px] text-amber-500 mt-1 text-center">AI isn&apos;t available right now, so please check what we picked up.</p>}
         </div>
 
         {missingConfig && (

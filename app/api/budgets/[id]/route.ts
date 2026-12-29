@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
 import { orgAccess } from "@/lib/org-access";
 import { budgetFields } from "@/lib/budget-schema";
+import { problem } from "@/lib/errors";
 
 const patch = z.object(budgetFields).partial();
 
@@ -12,7 +13,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   if ("error" in a) return a.error;
   const { id } = await ctx.params;
   const parsed = patch.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid request" }, { status: 422 });
+  if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
   const d = parsed.data;
   const done = await prisma.budget.updateMany({ where: { id, organizationId: a.org.id }, data: { ...d, ...(d.startDate && { startDate: new Date(d.startDate) }), ...(d.endDate && { endDate: new Date(`${d.endDate}T23:59:59`) }) } });
   if (done.count === 0) return NextResponse.json({ error: "Not found" }, { status: 404 });

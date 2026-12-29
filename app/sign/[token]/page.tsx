@@ -1,6 +1,8 @@
 "use client";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { request } from "@/lib/request";
+import { CouldntLoad } from "@/components/LoadProblem";
 
 type Data = {
   organization: string;
@@ -16,7 +18,7 @@ const btn = "text-sm px-4 py-2 rounded-lg disabled:opacity-50";
 export default function SignPage() {
   const { token } = useParams<{ token: string }>();
   const [d, setD] = useState<Data | null>(null);
-  const [gone, setGone] = useState(false);
+  const [gone, setGone] = useState(false); const [broken, setBroken] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [typedName, setTypedName] = useState(""); const [agree, setAgree] = useState(false);
@@ -24,8 +26,8 @@ export default function SignPage() {
   const [edit, setEdit] = useState(false); const [counter, setCounter] = useState(""); const [note, setNote] = useState("");
 
   const load = useCallback(async () => {
-    const res = await fetch(`/api/public/contracts/${token}`);
-    if (!res.ok) { setGone(true); return; }
+    const res = await request(`/api/public/contracts/${token}`);
+    if (!res.ok) { if (res.status < 500) setGone(true); else setBroken(true); return; }
     const data: Data = await res.json();
     setD(data); setCounter(prev => prev || data.body);
   }, [token]);
@@ -33,7 +35,7 @@ export default function SignPage() {
 
   async function post(payload: object, okText: string) {
     setBusy(true); setMsg(null);
-    const res = await fetch(`/api/public/contracts/${token}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    const res = await request(`/api/public/contracts/${token}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
     const r = await res.json().catch(() => null);
     setBusy(false);
     if (!res.ok) { setMsg({ ok: false, text: r?.error ?? "That didn't work" }); return false; }
@@ -41,6 +43,7 @@ export default function SignPage() {
   }
 
   if (gone) return <Shell><h1 className="text-lg font-semibold text-gray-900">This link isn&apos;t valid any more</h1><p className="text-sm text-gray-500 mt-2">It may have been replaced by a newer one, or the agreement is no longer open. Please ask the sender for a fresh link.</p></Shell>;
+  if (!d && broken) return <Shell><CouldntLoad /></Shell>;
   if (!d) return <Shell><p className="text-sm text-gray-400">Loading…</p></Shell>;
 
   const { contract: c, you } = d;

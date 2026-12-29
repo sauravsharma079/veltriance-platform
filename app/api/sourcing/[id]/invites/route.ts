@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { sourcingAccess } from "@/lib/sourcing-access";
 import { newSigningToken } from "@/lib/contracts";
 import { registerNewVendor } from "@/lib/vendors";
+import { problem } from "@/lib/errors";
 
 // Suppliers can be added while drafting, or while open (to widen the field). Not once bidding has closed.
 const OPEN_FOR_INVITES = ["DRAFT", "OPEN"];
@@ -19,7 +20,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   if ("error" in a) return a.error;
   const { id } = await ctx.params;
   const parsed = schema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid request" }, { status: 422 });
+  if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
   const event = await prisma.sourcingEvent.findFirst({ where: { id, organizationId: a.org.id }, select: { status: true } });
   if (!event) return NextResponse.json({ error: "Not found" }, { status: 404 });
   if (!OPEN_FOR_INVITES.includes(event.status)) return NextResponse.json({ error: "Suppliers can't be added at this stage" }, { status: 422 });

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { validateApiRequest } from "@/lib/api-auth";
+import { failed } from "@/lib/api-error";
 
 export async function GET(req: NextRequest) {
   const v = await validateApiRequest(req, "purchase_orders:read");
@@ -20,5 +21,5 @@ export async function GET(req: NextRequest) {
       prisma.purchaseOrder.count({ where:{ organizationId:a.organizationId } }),
     ]);
     return NextResponse.json({ data, pagination:{ total,offset,limit } });
-  } catch(e:any) { return NextResponse.json({ error:e.message }, { status:500 }); }
+  } catch(e:any) { return failed("v1/purchase-orders GET", e); }
 }

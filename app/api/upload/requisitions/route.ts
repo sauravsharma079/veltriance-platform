@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { resolveUploadActor } from "@/lib/api-auth";
 import { withNumber } from "@/lib/numbering";
 import { errorMessage } from "@/lib/errors";
+import { failed } from "@/lib/api-error";
 
 export async function POST(req: NextRequest) {
   try {
@@ -78,12 +79,12 @@ export async function POST(req: NextRequest) {
         }
         results.created++;
       } catch (e) {
-        results.errors.push(`"${row.title || "Row"}": ${errorMessage(e)?.split("\n")[0]}`);
+        results.errors.push(`"${row.title || "Row"}": ${errorMessage(e, "couldn't be saved")}`);
       }
     }
 
     return NextResponse.json(results);
   } catch (e) {
-    return NextResponse.json({ error: errorMessage(e) }, { status: 500 });
+    return failed("upload/requisitions POST", e);
   }
 }

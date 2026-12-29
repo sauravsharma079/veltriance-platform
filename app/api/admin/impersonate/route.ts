@@ -10,7 +10,7 @@ const IMPERSONATION_COOKIE = "vt_impersonate";
 export async function POST(req: NextRequest) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!user) return NextResponse.json({ error: "You're not signed in. Sign in and try again" }, { status: 401 });
 
   const [admin, organization] = await Promise.all([
     prisma.user.findUnique({ where: { authId: user.id } }),

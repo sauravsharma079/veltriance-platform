@@ -2,6 +2,7 @@
 import { useState, useRef } from "react";
 import { Upload, X, CheckCircle, AlertCircle, Download, FileText } from "lucide-react";
 import { errorMessage } from "@/lib/errors";
+import { request } from "@/lib/request";
 
 export type CsvUploadConfig = {
   title: string;
@@ -89,7 +90,7 @@ export default function CsvUploadModal({
       const text = await file.text();
       const rows = parseCSV(text);
       if (rows.length === 0) { setError("No valid rows found. Check CSV format."); setLoading(false); return; }
-      const res = await fetch(config.endpoint, {
+      const res = await request(config.endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ rows, ...config.extraBody }),

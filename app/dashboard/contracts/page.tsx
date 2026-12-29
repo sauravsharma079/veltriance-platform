@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { FileSignature, Plus, Search, BookOpen, AlertTriangle } from "lucide-react";
 import { STATUS_STYLE } from "@/lib/contract-ui";
+import { request } from "@/lib/request";
 
 type Row = { id: string; contractNumber: string; title: string; type: string; status: string; value: string | null; currency: string; endDate: string | null; noticeDays: number; autoRenew: boolean; supplier: { name: string } | null; owner: { name: string } };
 
@@ -18,7 +19,7 @@ export default function ContractsPage() {
 
   const load = useCallback(async () => {
     const p = new URLSearchParams(); if (q) p.set("q", q); if (status) p.set("status", status);
-    const res = await fetch(`/api/contracts?${p}`);
+    const res = await request(`/api/contracts?${p}`);
     if (!res.ok) { setBlocked((await res.json().catch(() => null))?.error ?? "Contracts aren't available for your account."); setLoading(false); return; }
     setRows((await res.json()).contracts); setLoading(false);
   }, [q, status]);

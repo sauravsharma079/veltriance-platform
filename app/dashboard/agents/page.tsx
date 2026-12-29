@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { Bot, Play, Check, X, ChevronDown, ChevronRight, AlertCircle, Loader2 } from "lucide-react";
+import { request } from "@/lib/request";
 
 type AgentInfo = { launch: { label: string; href: string } | null; key: string; title: string; description: string; schedule: string | null; licensed: boolean; lastRun: { status: string; summary: string | null; startedAt: string } | null };
 type Action = { id: string; agentKey: string; tool: string; input: Record<string, unknown>; rationale: string | null; status: string; createdAt: string; result?: unknown; error?: string | null };
@@ -33,7 +34,7 @@ export default function AgentsPage() {
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const res = await fetch("/api/agents");
+    const res = await request("/api/agents");
     if (!res.ok) {
       const d = await res.json().catch(() => null);
       setBlocked(d?.error ?? "Agents aren't available for your account.");
@@ -42,7 +43,7 @@ export default function AgentsPage() {
     }
     const d = await res.json();
     setAgents(d.agents); setAutonomy(d.autonomy); setCanConfigure(d.canConfigure); setLlm(d.llm);
-    const [a, r] = await Promise.all([fetch("/api/agents/actions").then(x => x.json()), fetch("/api/agents/runs").then(x => x.json())]);
+    const [a, r] = await Promise.all([request("/api/agents/actions").then(x => x.json()), request("/api/agents/runs").then(x => x.json())]);
     setActions(a.actions ?? []); setRuns(r.runs ?? []);
     setLoading(false);
   }, []);
@@ -51,7 +52,7 @@ export default function AgentsPage() {
 
   async function runNow(key: string) {
     setRunning(key); setError(null);
-    const res = await fetch(`/api/agents/${key}/run`, { method: "POST" });
+    const res = await request(`/api/agents/${key}/run`, { method: "POST" });
     if (!res.ok) setError((await res.json().catch(() => null))?.error ?? "The agent could not run");
     setRunning(null);
     load();
@@ -59,7 +60,7 @@ export default function AgentsPage() {
 
   async function decide(id: string, decision: "approve" | "reject") {
     setDeciding(id); setError(null);
-    const res = await fetch(`/api/agents/actions/${id}`, {
+    const res = await request(`/api/agents/actions/${id}`, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decision }),
     });
     if (!res.ok) setError((await res.json().catch(() => null))?.error ?? "Could not record your decision");
@@ -69,7 +70,7 @@ export default function AgentsPage() {
 
   async function changeAutonomy(value: string) {
     setError(null);
-    const res = await fetch("/api/agents/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ autonomy: value }) });
+    const res = await request("/api/agents/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ autonomy: value }) });
     if (res.ok) setAutonomy(value); else setError((await res.json().catch(() => null))?.error ?? "Could not change the setting");
   }
 
@@ -93,7 +94,7 @@ export default function AgentsPage() {
       {!llm.configured && (
         <div className="flex gap-2 bg-amber-50 border border-amber-200 text-amber-800 text-xs px-4 py-3 rounded-xl">
           <AlertCircle className="size-4 shrink-0 mt-0.5" />
-          <span>No AI model is configured on the server, so agents can&apos;t run. Add a free <code>GROQ_API_KEY</code> or <code>GEMINI_API_KEY</code> to the environment.</span>
+          <span>AI isn&apos;t set up on this site yet, so agents can&apos;t run.</span>
         </div>
       )}
       {error && <div className="bg-red-50 border border-red-200 text-red-700 text-xs px-4 py-3 rounded-xl">{error}</div>}

@@ -7,6 +7,7 @@ import {
   RefreshCw, Eye, EyeOff, ToggleLeft, ToggleRight, AlertTriangle,
   ChevronDown, ChevronRight, Lock,
 } from "lucide-react";
+import { request } from "@/lib/request";
 
 type ApiClientRecord = {
   id: string; name: string; description: string | null;
@@ -267,7 +268,7 @@ function ApiClients() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const res = await fetch("/api/admin/api-clients");
+    const res = await request("/api/admin/api-clients");
     if (res.ok) { const d = await res.json(); setClients(d.clients ?? []); }
   }, []);
 
@@ -280,7 +281,7 @@ function ApiClients() {
   async function create() {
     if (!form.name || !form.scopes.length) return;
     setSaving(true);
-    const res = await fetch("/api/admin/api-clients", {
+    const res = await request("/api/admin/api-clients", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify(form),
     });
@@ -291,20 +292,20 @@ function ApiClients() {
   }
 
   async function toggleActive(c: ApiClientRecord) {
-    await fetch(`/api/admin/api-clients/${c.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ active: !c.active }) });
+    await request(`/api/admin/api-clients/${c.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ active: !c.active }) });
     load();
   }
 
   async function rotate(c: ApiClientRecord) {
     if (!confirm(`Rotate secret for "${c.name}"? All existing tokens will be revoked.`)) return;
-    const res = await fetch(`/api/admin/api-clients/${c.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rotate_secret: true }) });
+    const res = await request(`/api/admin/api-clients/${c.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rotate_secret: true }) });
     const d = await res.json();
     if (res.ok) { setRotated({ id: c.id, secret: d.client_secret }); load(); }
   }
 
   async function del(c: ApiClientRecord) {
     if (!confirm(`Delete "${c.name}"?`)) return;
-    await fetch(`/api/admin/api-clients/${c.id}`, { method: "DELETE" });
+    await request(`/api/admin/api-clients/${c.id}`, { method: "DELETE" });
     load();
   }
 

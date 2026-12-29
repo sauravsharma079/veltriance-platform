@@ -3,6 +3,8 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { ACCEPT, FILE_HELP } from "@/lib/file-help";
+import { request } from "@/lib/request";
+import { CouldntLoad } from "@/components/LoadProblem";
 
 type Line = { id: string; description: string; unit: string | null; ordered: number; unitPrice: number; received: number; invoiced: number; invoiceable: number };
 type Data = { buyer: string; po: { id: string; poNumber: string; status: string; currency: string; totalAmount: string; paymentTerms: string | null; notes: string | null; expectedDelivery: string | null }; lines: Line[] };
@@ -11,13 +13,13 @@ const today = () => new Date().toISOString().slice(0, 10);
 
 export default function SupplierPo() {
   const { id } = useParams<{ id: string }>();
-  const [d, setD] = useState<Data | null>(null); const [gone, setGone] = useState(false);
+  const [d, setD] = useState<Data | null>(null); const [gone, setGone] = useState(false); const [broken, setBroken] = useState(false);
   const [date, setDate] = useState(""); const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [inv, setInv] = useState({ number: "", date: today(), due: "", tax: "0" }); const [qty, setQty] = useState<Record<string, string>>({}); const [price, setPrice] = useState<Record<string, string>>({});
   const [file, setFile] = useState<File | null>(null); const [fileKey, setFileKey] = useState(0); const [sending, setSending] = useState(false);
   const load = useCallback(async () => {
-    const r = await fetch(`/api/supplier/po/${id}`);
-    if (!r.ok) { setGone(true); return; }
+    const r = await request(`/api/supplier/po/${id}`);
+    if (!r.ok) { if (r.status < 500) setGone(true); else setBroken(true); return; }
     const j: Data = await r.json(); setD(j);
     setQty(Object.fromEntries(j.lines.map(l => [l.id, l.invoiceable > 0 ? String(l.invoiceable) : ""])));
     setPrice(Object.fromEntries(j.lines.map(l => [l.id, String(l.unitPrice)])));
@@ -25,7 +27,7 @@ export default function SupplierPo() {
   useEffect(() => { load(); }, [load]);
 
   async function ack() {
-    const r = await fetch(`/api/supplier/po/${id}/acknowledge`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ expectedDelivery: date || null }) });
+    const r = await request(`/api/supplier/po/${id}/acknowledge`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ expectedDelivery: date || null }) });
     const j = await r.json().catch(() => null);
     setMsg(r.ok ? { ok: true, text: "Thank you — confirmed." } : { ok: false, text: j?.error ?? "That didn't work" }); if (r.ok) load();
   }
@@ -34,13 +36,13 @@ export default function SupplierPo() {
     if (!lines.length) { setMsg({ ok: false, text: "Enter a quantity on at least one line." }); return; }
     setSending(true);
     try {
-    const r = await fetch("/api/supplier/invoices", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ purchaseOrderId: id, invoiceNumber: inv.number, invoiceDate: inv.date, dueDate: inv.due || null, taxAmount: Number(inv.tax) || 0, lines }) });
+    const r = await request("/api/supplier/invoices", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ purchaseOrderId: id, invoiceNumber: inv.number, invoiceDate: inv.date, dueDate: inv.due || null, taxAmount: Number(inv.tax) || 0, lines }) });
     const j = await r.json().catch(() => null);
     if (!r.ok) { setMsg({ ok: false, text: j?.error ?? "That didn't work" }); return; }
     let fileNote = "";
     if (file) {
       const body = new FormData(); body.set("file", file);
-      const up = await fetch(`/api/supplier/invoices/${j.id}/file`, { method: "POST", body }).catch(() => null);
+      const up = await request(`/api/supplier/invoices/${j.id}/file`, { method: "POST", body }).catch(() => null);
       if (!up?.ok) fileNote = ` Your file didn't upload (${(await up?.json().catch(() => null))?.error ?? "connection problem"}). Add it from your list of invoices.`;
     }
     setMsg({ ok: !fileNote, text: (j.issues?.length ? `Invoice ${j.reference} received, but it's on hold: ${j.issues.join(" ")}` : `Invoice ${j.reference} received. ${j.status === "APPROVED" ? "It has been approved for payment." : "It's being checked and approved."}`) + fileNote });
@@ -49,6 +51,7 @@ export default function SupplierPo() {
   }
 
   if (gone) return <div className="p-8 text-sm text-gray-500">This order isn&apos;t available. <Link href="/supplier" className="underline">Back to your portal</Link></div>;
+  if (!d && broken) return <div className="p-8"><CouldntLoad /></div>;
   if (!d) return <div className="p-8 text-sm text-gray-400">Loading…</div>;
   const canBill = d.lines.some(l => l.invoiceable > 0);
   return (

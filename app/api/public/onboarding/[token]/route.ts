@@ -9,6 +9,7 @@ import { supplierByPortalToken } from "@/lib/vendor-portal";
 import { checklistFor, saveOnboardingProfile, DECLARATIONS, OPTIONAL_DOC_TYPES } from "@/lib/onboarding";
 import { requirementsFor, SUPPORTED_COUNTRIES, DOC_TYPE_LABELS } from "@/lib/onboarding-requirements";
 import { recomputeAndSaveSupplierRisk } from "@/lib/supplier-risk";
+import { problem } from "@/lib/errors";
 
 /**
  * Unauthenticated endpoint behind a vendor's personal onboarding link. The token is 256 bits of
@@ -59,7 +60,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ token: str
   if (!sup) return NextResponse.json({ error: "This link isn't valid any more" }, { status: 404 });
   if (sup.status !== "PENDING_APPROVAL") return NextResponse.json({ error: sup.status === "ACTIVE" ? "You're already approved — there's nothing more to complete." : "This onboarding is closed." }, { status: 422 });
   const parsed = actionSchema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid request" }, { status: 422 });
+  if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
   const d = parsed.data;
   const audit = (details: Record<string, unknown>) => logAudit({ organizationId: sup.organizationId, userName: `${sup.name} (vendor)`, action: "UPDATED", entity: "SUPPLIER", entityId: sup.id, entityLabel: sup.name, details });
 

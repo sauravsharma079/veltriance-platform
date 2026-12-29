@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { moduleGuard } from "@/lib/licensing";
 import { getCurrentOrganization } from "@/lib/tenant";
 import { submitDraft } from "@/lib/requisition-submit";
-import { errorMessage } from "@/lib/errors";
+import { failed } from "@/lib/api-error";
 
 /**
  * POST /api/requisitions/[id]/submit
@@ -19,14 +19,14 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     const { id } = await ctx.params;
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    if (!user) return NextResponse.json({ error: "You're not signed in. Sign in and try again" }, { status: 401 });
 
     const [profile, organization] = await Promise.all([
       prisma.user.findUnique({ where: { authId: user.id } }),
       getCurrentOrganization(),
     ]);
     if (!profile || !organization || profile.organizationId !== organization.id)
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ error: "You're not signed in. Sign in and try again" }, { status: 401 });
 
     { const blocked = moduleGuard(organization, "INTAKE_TO_PO"); if (blocked) return blocked; }
     const requisition = await prisma.requisition.findUnique({ where: { id } });
@@ -38,12 +38,11 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     const isOwner = requisition.requestorId === profile.id;
     const canSubmitOnBehalf = profile.role === "PROCUREMENT" || profile.role === "ADMIN";
     if (!isOwner && !canSubmitOnBehalf)
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      return NextResponse.json({ error: "You don't have permission to do this" }, { status: 403 });
 
     const r = await submitDraft({ requisition, organizationId: organization.id, origin: req.nextUrl.origin, actor: { id: profile.id, name: profile.name, role: profile.role, managerId: profile.managerId } });
     return NextResponse.json(r.json, { status: r.status });
   } catch (e) {
-    console.error("[requisitions submit]", errorMessage(e));
-    return NextResponse.json({ error: errorMessage(e, "Failed to submit requisition") }, { status: 500 });
+    return failed("requisitions/[id]/submit POST", e, "Your request couldn't be submitted. Please try again");
   }
 }

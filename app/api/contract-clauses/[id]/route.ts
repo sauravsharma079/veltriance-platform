@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
 import { contractAccess } from "@/lib/contracts-access";
 import { clauseSchema } from "@/lib/contract-clause-schema";
+import { problem } from "@/lib/errors";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -11,7 +12,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
   if ("error" in a) return a.error;
   const { id } = await ctx.params;
   const parsed = clauseSchema.partial().safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid request" }, { status: 422 });
+  if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
   const updated = await prisma.contractClause.updateMany({ where: { id, organizationId: a.org.id }, data: parsed.data });
   if (updated.count === 0) return NextResponse.json({ error: "Not found" }, { status: 404 });
   await logAudit({ organizationId: a.org.id, userId: a.profile.id, userName: a.profile.name, action: "UPDATED", entity: "CONTRACT_CLAUSE", entityId: id, details: { fields: Object.keys(parsed.data) } });

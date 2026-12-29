@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
 import { sha256 } from "@/lib/contracts";
+import { problem } from "@/lib/errors";
 
 /**
  * Unauthenticated endpoint behind a supplier's personal bid link. The token is
@@ -68,7 +69,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ token: str
   if (!inv || HIDDEN.includes(inv.event.status)) return NextResponse.json({ error: "This link isn't valid any more" }, { status: 404 });
   const e = inv.event;
   const parsed = actionSchema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid request" }, { status: 422 });
+  if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
   const d = parsed.data;
   const audit = (details: Record<string, unknown>) => logAudit({ organizationId: e.organizationId, userName: `${inv.name} (supplier)`, action: "UPDATED", entity: "SOURCING", entityId: e.id, entityLabel: `${e.eventNumber} ${e.title}`, details });
 

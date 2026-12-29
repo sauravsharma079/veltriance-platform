@@ -6,7 +6,8 @@ import { outsideWorkspace } from "@/lib/workspace-refs";
 import { getCurrentOrganization } from "@/lib/tenant";
 import { resolveReadActor } from "@/lib/api-auth";
 import { logAudit } from "@/lib/audit";
-import { errorMessage } from "@/lib/errors";
+import { failed } from "@/lib/api-error";
+import { problem } from "@/lib/errors";
 
 async function requireAdmin() {
   const supabase = await createClient();
@@ -33,7 +34,7 @@ const CATALOG_SELECT = {
 export async function GET(req: NextRequest) {
   try {
     const auth = await resolveReadActor(req, "catalogs:read");
-    if ("error" in auth) return NextResponse.json({ catalogs: [] });
+    if ("error" in auth) return NextResponse.json({ error: auth.error }, { status: auth.status });
     const { organizationId } = auth.actor;
 
     const type = req.nextUrl.searchParams.get("type");
@@ -52,10 +53,7 @@ export async function GET(req: NextRequest) {
       orderBy: { createdAt: "desc" },
     });
     return NextResponse.json({ catalogs });
-  } catch (e) {
-    console.error("[catalogs GET]", errorMessage(e));
-    return NextResponse.json({ catalogs: [] });
-  }
+  } catch (e) { return failed("catalogs GET", e); }
 }
 
 const emptyToUndefined = (v: unknown) => (v === "" ? undefined : v);
@@ -79,20 +77,14 @@ const createSchema = z.object({
   message: "description is required for hosted catalogs",
 });
 
-function zodErrorMessage(err: z.ZodError): string {
-  const flat = err.flatten();
-  const fieldParts = Object.entries(flat.fieldErrors).map(([k, v]) => `${k}: ${(v as string[] | undefined)?.[0]}`);
-  return [...flat.formErrors, ...fieldParts].join(", ") || "Validation failed";
-}
-
 export async function POST(req: NextRequest) {
   try {
     const ctx = await requireAdmin();
-    if (!ctx) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    if (!ctx) return NextResponse.json({ error: "You don't have permission to do this" }, { status: 403 });
 
     const body = await req.json();
     const parsed = createSchema.safeParse(body);
-    if (!parsed.success) return NextResponse.json({ error: zodErrorMessage(parsed.error) }, { status: 422 });
+    if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
     const d = parsed.data;
 
     const outside = await outsideWorkspace(ctx.organization.id, { suppliers: [d.supplierId] });
@@ -109,7 +101,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ catalog }, { status: 201 });
   } catch (e) {
     if (e?.code === "P2002") return NextResponse.json({ error: "A catalog with this name already exists" }, { status: 409 });
-    console.error("[catalogs POST]", errorMessage(e));
-    return NextResponse.json({ error: errorMessage(e, "Failed") }, { status: 500 });
+    return failed("catalogs POST", e);
   }
 }

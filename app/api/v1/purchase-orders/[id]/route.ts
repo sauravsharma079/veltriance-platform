@@ -5,6 +5,7 @@ import { logAudit } from "@/lib/audit";
 import { validateApiRequest, apiOk, apiErr } from "@/lib/api-auth";
 import { cancelOrder } from "@/lib/order-change";
 import { sendPurchaseOrder } from "@/lib/po-send";
+import { problem } from "@/lib/errors";
 type P = { params: Promise<{ id: string }> };
 
 export async function GET(req: NextRequest, { params }: P) {
@@ -29,7 +30,7 @@ export async function PATCH(req: NextRequest, { params }: P) {
   if ("error" in a) return apiErr(a.error, a.status);
   const { organizationId, clientName } = a.ctx;
   const p = schema.safeParse(await req.json().catch(() => null));
-  if (!p.success) return apiErr(`${p.error.issues[0]?.path.join(".") || "Body"}: ${p.error.issues[0]?.message ?? "invalid"}`, 422);
+  if (!p.success) return apiErr(`${p.error.issues[0]?.path.join(".") || "body"}: ${problem(p.error)}`, 422);
   const { status, reason, ...f } = p.data;
   const e = await prisma.purchaseOrder.findFirst({ where:{id,organizationId}, select:{poNumber:true,status:true} });
   if (!e) return apiErr("Not found", 404);

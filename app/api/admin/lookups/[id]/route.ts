@@ -19,7 +19,7 @@ async function requireAdmin() {
 export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const ctx = await requireAdmin();
-  if (!ctx) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  if (!ctx) return NextResponse.json({ error: "You don't have permission to do this" }, { status: 403 });
 
   const lookup = await prisma.lookup.findUnique({ where: { id } });
   if (!lookup || lookup.organizationId !== ctx.organization.id)
@@ -32,7 +32,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const ctx = await requireAdmin();
-  if (!ctx) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  if (!ctx) return NextResponse.json({ error: "You don't have permission to do this" }, { status: 403 });
 
   const lookup = await prisma.lookup.findUnique({ where: { id } });
   if (!lookup || lookup.organizationId !== ctx.organization.id)

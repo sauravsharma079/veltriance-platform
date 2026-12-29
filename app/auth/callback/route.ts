@@ -9,7 +9,7 @@ export async function GET(req: NextRequest) {
   const next  = safePath(searchParams.get("next"));
 
   if (!code) {
-    return NextResponse.redirect(`${origin}/login?error=no_code`);
+    return NextResponse.redirect(`${origin}/login?error=link`);
   }
 
   const cookieStore = await cookies();
@@ -26,7 +26,8 @@ export async function GET(req: NextRequest) {
 
   const { error } = await supabase.auth.exchangeCodeForSession(code);
   if (error) {
-    return NextResponse.redirect(`${origin}/login?error=${encodeURIComponent(error.message)}`);
+    console.error("[auth callback]", error.message);
+    return NextResponse.redirect(`${origin}/login?error=link`);
   }
 
   return NextResponse.redirect(`${origin}${next}`);

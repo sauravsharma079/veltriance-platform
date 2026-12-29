@@ -6,6 +6,7 @@ import { Sparkles, Copy, Check, Loader2, Trash2, Send } from "lucide-react";
 import { ActivityLog } from "@/components/ActivityLog";
 import { diffLines } from "@/lib/diff";
 import { STATUS_STYLE, statusLabel } from "@/lib/contract-ui";
+import { request } from "@/lib/request";
 
 type Sig = { id: string; party: string; name: string; email: string; title: string | null; status: string; signedName: string | null; signedAt: string | null; signedVersion: number | null; signedDocHash: string | null; declineReason: string | null; invitedAt: string | null };
 type Comment = { id: string; authorType: string; authorName: string; body: string; internal: boolean; createdAt: string; versionNumber: number | null };
@@ -51,7 +52,7 @@ export default function ContractPage() {
   const loadedOnce = useRef(false);
 
   const load = useCallback(async () => {
-    const res = await fetch(`/api/contracts/${id}`);
+    const res = await request(`/api/contracts/${id}`);
     if (!res.ok) {
       // An approver loses sight of a contract once it's back with its owner. If we'd already
       // loaded it, that means their decision went through — say so instead of showing an error.
@@ -62,14 +63,14 @@ export default function ContractPage() {
     const d = await res.json();
     setC(d.contract); setBodies(d.bodies); setApproval(d.approval ?? null);
     // The assistant's pending proposals for this contract (only visible if Agents is licensed).
-    fetch(`/api/agents/actions?contractId=${id}`).then(r => r.ok ? r.json() : { actions: [] }).then(a => setProposals(a.actions ?? [])).catch(() => {});
+    request(`/api/agents/actions?contractId=${id}`).then(r => r.ok ? r.json() : { actions: [] }).then(a => setProposals(a.actions ?? [])).catch(() => {});
     setDraft(prev => (prev === "" || prev === bodiesRef.current[d.contract.currentVersion]) ? (d.bodies[d.contract.currentVersion] ?? "") : prev);
     bodiesRef.current = d.bodies;
   }, [id]);
   const bodiesRef = useRef<Record<string, string>>({});
   useEffect(() => { load(); }, [load]);
-  useEffect(() => { fetch("/api/suppliers").then(r => r.json()).then(d => setVendors((d.suppliers ?? []).map((x: { id: string; name: string; status: string }) => ({ id: x.id, name: x.name, status: x.status })))).catch(() => {}); }, []);
-  useEffect(() => { fetch("/api/user/profile").then(r => r.json()).then(d => setMeId(d?.profile?.id ?? d?.user?.id ?? d?.id ?? null)).catch(() => {}); }, []);
+  useEffect(() => { request("/api/suppliers").then(r => r.json()).then(d => setVendors((d.suppliers ?? []).map((x: { id: string; name: string; status: string }) => ({ id: x.id, name: x.name, status: x.status })))).catch(() => {}); }, []);
+  useEffect(() => { request("/api/user/profile").then(r => r.json()).then(d => setMeId(d?.profile?.id ?? d?.user?.id ?? d?.id ?? null)).catch(() => {}); }, []);
 
   const current = c ? (bodies[c.currentVersion] ?? "") : "";
   const previous = c && c.currentVersion > 1 ? bodies[c.currentVersion - 1] : undefined;
@@ -81,7 +82,7 @@ export default function ContractPage() {
 
   async function call(key: string, url: string, method: string, body?: unknown, ok?: (d: any) => void) { // eslint-disable-line @typescript-eslint/no-explicit-any
     setBusy(key); setError(null); setInfo(null);
-    const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+    const res = await request(url, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
     const d = await res.json().catch(() => null);
     setBusy(null);
     if (!res.ok) { setError(d?.error ?? "That didn't work"); return false; }
@@ -101,7 +102,7 @@ export default function ContractPage() {
 
   async function decideProposal(pid: string, decision: "approve" | "reject") {
     setBusy(`p-${pid}`); setError(null); setInfo(null);
-    const res = await fetch(`/api/agents/actions/${pid}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decision }) });
+    const res = await request(`/api/agents/actions/${pid}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decision }) });
     const d = await res.json().catch(() => null);
     setBusy(null);
     if (!res.ok) { setError(d?.error ?? "Could not record your decision"); return; }
@@ -119,13 +120,13 @@ export default function ContractPage() {
 
   async function discardOlder() {
     setBusy("discard"); setError(null);
-    for (const p of olderProposals) await fetch(`/api/agents/actions/${p.id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decision: "reject" }) });
+    for (const p of olderProposals) await request(`/api/agents/actions/${p.id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decision: "reject" }) });
     setBusy(null); await load();
   }
 
   async function runAi(instruction?: string) {
     setBusy("ai"); setError(null); setInfo(null);
-    const res = await fetch("/api/agents/contract-negotiator/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ input: { contractId: id, instruction } }) });
+    const res = await request("/api/agents/contract-negotiator/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ input: { contractId: id, instruction } }) });
     const d = await res.json().catch(() => null);
     setBusy(null);
     if (!res.ok) { setError(d?.error ?? "The assistant could not run"); return; }
@@ -153,7 +154,7 @@ export default function ContractPage() {
   async function setVendor(supplierId: string) { await call("vendor", `/api/contracts/${id}`, "PATCH", { supplierId }, () => { setVendorPick(""); setInfo("Vendor linked."); }); }
   async function addVendor() {
     setBusy("addvendor"); setError(null);
-    const res = await fetch("/api/suppliers", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: newVendor.name, contactEmail: newVendor.email }) });
+    const res = await request("/api/suppliers", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: newVendor.name, contactEmail: newVendor.email }) });
     const d = await res.json().catch(() => null);
     setBusy(null);
     if (!res.ok) { setError(d?.error ?? "Could not add the vendor"); return; }
@@ -241,7 +242,7 @@ export default function ContractPage() {
               <button onClick={() => copy(i.link, i.signatoryId)} className={ghost}>{copied === i.signatoryId ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}</button>
             </div>
           ))}
-          {invites.some(i => !i.emailed) && <p className="text-xs text-emerald-700">{invites.find(i => !i.emailed)?.emailNote}</p>}
+          {invites.some(i => !i.emailed) && <p className="text-xs text-emerald-700">Not every email went out ({invites.find(i => !i.emailed)?.emailNote}).</p>}
         </div>
       )}
 

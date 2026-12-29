@@ -5,7 +5,7 @@ import { AGENTS } from "@/lib/agents/registry";
 import { runAgent } from "@/lib/agents/runtime";
 import { llmConfigured } from "@/lib/agents/llm";
 import { hasModule } from "@/lib/licensing";
-import { errorMessage } from "@/lib/errors";
+import { errorDetail } from "@/lib/errors";
 import { expireContracts } from "@/lib/contracts";
 import { closeOverdueEvents } from "@/lib/sourcing";
 import { runApprovalReminders } from "@/lib/approval-notify";
@@ -49,7 +49,7 @@ export async function GET(req: NextRequest) {
         const run = await runAgent(def, org, { trigger: "SCHEDULE" });
         results.push({ orgId: org.id, agent: def.key, status: run.status });
       } catch (e) {
-        results.push({ orgId: org.id, agent: def.key, status: `error: ${errorMessage(e)}` });
+        results.push({ orgId: org.id, agent: def.key, status: `error: ${errorDetail(e)}` });
       }
     }
   }

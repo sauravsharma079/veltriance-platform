@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
 import { TRIAL_PLAN, trialEnd } from "@/lib/trial";
 import { isValidSlug, isReservedSlug } from "@/lib/tenant";
+import { errorMessage, problem } from "@/lib/errors";
 
 const createOrgSchema = z.object({
   organizationName: z.string().min(2),
@@ -17,7 +18,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const parsed = createOrgSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.flatten() }, { status: 422 });
+    return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
   }
 
   const { organizationName, slug: rawSlug, name, email, password } = parsed.data;
@@ -50,7 +51,8 @@ export async function POST(req: NextRequest) {
   });
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 400 });
+    console.error("[organizations POST] sign-up refused:", error.message);
+    return NextResponse.json({ error: errorMessage(error, "Your account couldn't be created. Please try again") }, { status: 400 });
   }
   if (!data.user) {
     return NextResponse.json({ error: "Something went wrong creating your account." }, { status: 500 });

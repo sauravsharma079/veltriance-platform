@@ -7,6 +7,7 @@ import { Users, Shield, BookOpen, CheckSquare, Sliders, List, BarChart2, Code2, 
 import { ActivityLog } from "@/components/ActivityLog";
 import { STANDARD_UNITS, mergeUnits } from "@/lib/units";
 import { errorMessage } from "@/lib/errors";
+import { request } from "@/lib/request";
 
 type User = { id:string; name:string; email:string; role:string; department:string|null; inviteStatus:string; jobTitle:string|null; employeeId:string|null; managerId:string|null; manager:{id:string;name:string}|null; businessUnit:string|null; costCenter:string|null; addressLine1:string|null; addressLine2:string|null; city:string|null; state:string|null; postalCode:string|null; country:string|null; userRoles:{role:{id:string;name:string}}[]; contentGroupMembers:{contentGroup:{id:string;name:string}}[]; chartOfAccountAccess:{chartOfAccount:{id:string;code:string}}[] };
 type Supplier = { id:string; name:string; code:string; status:string; category:string|null; contactEmail:string|null; onboardingStage:string|null };
@@ -51,7 +52,7 @@ const LOOKUP_TYPES = ["DEPARTMENT","COST_CENTER","CATEGORY","GL_ACCOUNT","PAYMEN
 
 async function safeFetch(url: string) {
   try {
-    const r = await fetch(url);
+    const r = await request(url);
     if (!r.ok) return null;
     const text = await r.text();
     if (!text?.trim()) return null;
@@ -258,7 +259,7 @@ export default function AdminPage() {
   async function apiCall(url: string, method: string, body?: any) {
     setSaving(true); setError("");
     try {
-      const r = await fetch(url, { method, headers: {"Content-Type":"application/json"}, body: body ? JSON.stringify(body) : undefined });
+      const r = await request(url, { method, headers: {"Content-Type":"application/json"}, body: body ? JSON.stringify(body) : undefined });
       const d = await r.json();
       if (!r.ok) throw new Error(typeof d.error === "string" ? d.error : JSON.stringify(d.error) || "Failed");
       await loadAll();
@@ -274,7 +275,7 @@ export default function AdminPage() {
     else if (invite) alert("Invitation emailed.");
   }
   async function resendInvite(id: string) {
-    const r = await fetch(`/api/admin/users/${id}/invite`, { method: "POST" });
+    const r = await request(`/api/admin/users/${id}/invite`, { method: "POST" });
     const d = await r.json().catch(() => null);
     if (!r.ok) { alert(d?.error ?? "Could not send the invitation"); return; }
     reportInvite(d.invite, null);
@@ -283,16 +284,16 @@ export default function AdminPage() {
     if (!userForm.email || !userForm.name) { setError("Name and email required"); return; }
     setSaving(true); setError("");
     try {
-      const r = await fetch("/api/admin/users", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(userForm) });
+      const r = await request("/api/admin/users", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(userForm) });
       const d = await r.json();
       if (!r.ok) throw new Error(typeof d.error === "string" ? d.error : JSON.stringify(d.error) || "Failed");
       const newId = d.user.id;
       reportInvite(d.invite, d.inviteError);
-      for (const gid of userForm.contentGroupIds) await fetch(`/api/admin/users/${newId}`, { method:"PATCH", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ addContentGroupId: gid }) });
-      for (const rid of userForm.workspaceRoleIds) await fetch(`/api/admin/users/${newId}`, { method:"PATCH", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ addWorkspaceRoleId: rid }) });
+      for (const gid of userForm.contentGroupIds) await request(`/api/admin/users/${newId}`, { method:"PATCH", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ addContentGroupId: gid }) });
+      for (const rid of userForm.workspaceRoleIds) await request(`/api/admin/users/${newId}`, { method:"PATCH", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ addWorkspaceRoleId: rid }) });
       await loadAll();
       setModal(null);
-    } catch (e:any) { setError(e.message); }
+    } catch (e:any) { setError(errorMessage(e)); }
     setSaving(false);
     setUserForm({ name:"", email:"", role:"REQUESTOR", jobTitle:"", department:"", employeeId:"", managerId:"", businessUnit:"", costCenter:"", addressLine1:"", city:"", state:"", postalCode:"", country:"", contentGroupIds:[], workspaceRoleIds:[] });
   }
@@ -360,7 +361,7 @@ export default function AdminPage() {
     }
     setSaving(true); setError("");
     try {
-      const r = await fetch(`/api/catalogs/${catalogId}/items`, { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(itemForm) });
+      const r = await request(`/api/catalogs/${catalogId}/items`, { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(itemForm) });
       const d = await r.json();
       if (!r.ok) throw new Error(typeof d.error === "string" ? d.error : JSON.stringify(d.error) || "Failed");
       setItemForm({ sku:"", name:"", unitPrice:"", currency:"INR", category:"", itemType:"GOODS", unit:"", leadDays:"", supplierId:"" });
@@ -370,7 +371,7 @@ export default function AdminPage() {
     setSaving(false);
   }
   async function deleteItem(catalogId: string, itemId: string) {
-    await fetch(`/api/catalogs/${catalogId}/items/${itemId}`, { method:"DELETE" });
+    await request(`/api/catalogs/${catalogId}/items/${itemId}`, { method:"DELETE" });
     await loadCatalogItems(catalogId);
     await loadAll();
   }
@@ -812,11 +813,11 @@ export default function AdminPage() {
             {(editItem.contentGroupMembers||[]).map((m:any)=>(
               <span key={m.contentGroup.id} className="flex items-center gap-1 text-[11px] bg-brand/8 text-brand px-2 py-1 rounded-lg font-medium">
                 {m.contentGroup.name}
-                <button onClick={async()=>{ await fetch(`/api/admin/users/${editItem.id}`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({removeContentGroupId:m.contentGroup.id})}); const u=await (await fetch("/api/admin/users")).json(); setEditItem(u.users.find((x:any)=>x.id===editItem.id)); await loadAll(); }} className="hover:text-red-500"><X className="size-2.5"/></button>
+                <button onClick={async()=>{ await request(`/api/admin/users/${editItem.id}`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({removeContentGroupId:m.contentGroup.id})}); const u=await (await request("/api/admin/users")).json(); setEditItem(u.users.find((x:any)=>x.id===editItem.id)); await loadAll(); }} className="hover:text-red-500"><X className="size-2.5"/></button>
               </span>
             ))}
           </div>
-          <select onChange={async e=>{ if(!e.target.value)return; await fetch(`/api/admin/users/${editItem.id}`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({addContentGroupId:e.target.value})}); const u=await (await fetch("/api/admin/users")).json(); setEditItem(u.users.find((x:any)=>x.id===editItem.id)); await loadAll(); e.target.value=""; }} className="mt-1.5 w-full border border-gray-200 rounded-xl px-3 py-2 text-xs outline-none focus:border-brand">
+          <select onChange={async e=>{ if(!e.target.value)return; await request(`/api/admin/users/${editItem.id}`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({addContentGroupId:e.target.value})}); const u=await (await request("/api/admin/users")).json(); setEditItem(u.users.find((x:any)=>x.id===editItem.id)); await loadAll(); e.target.value=""; }} className="mt-1.5 w-full border border-gray-200 rounded-xl px-3 py-2 text-xs outline-none focus:border-brand">
             <option value="">+ Add to content group...</option>
             {groups.filter(g=>!(editItem.contentGroupMembers||[]).some((m:any)=>m.contentGroup.id===g.id)).map(g=><option key={g.id} value={g.id}>{g.name}</option>)}
           </select>
@@ -827,11 +828,11 @@ export default function AdminPage() {
             {(editItem.userRoles||[]).map((m:any)=>(
               <span key={m.role.id} className="flex items-center gap-1 text-[11px] bg-brand/8 text-brand px-2 py-1 rounded-lg font-medium">
                 {m.role.name}
-                <button onClick={async()=>{ await fetch(`/api/admin/users/${editItem.id}`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({removeWorkspaceRoleId:m.role.id})}); const u=await (await fetch("/api/admin/users")).json(); setEditItem(u.users.find((x:any)=>x.id===editItem.id)); await loadAll(); }} className="hover:text-red-500"><X className="size-2.5"/></button>
+                <button onClick={async()=>{ await request(`/api/admin/users/${editItem.id}`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({removeWorkspaceRoleId:m.role.id})}); const u=await (await request("/api/admin/users")).json(); setEditItem(u.users.find((x:any)=>x.id===editItem.id)); await loadAll(); }} className="hover:text-red-500"><X className="size-2.5"/></button>
               </span>
             ))}
           </div>
-          <select onChange={async e=>{ if(!e.target.value)return; await fetch(`/api/admin/users/${editItem.id}`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({addWorkspaceRoleId:e.target.value})}); const u=await (await fetch("/api/admin/users")).json(); setEditItem(u.users.find((x:any)=>x.id===editItem.id)); await loadAll(); e.target.value=""; }} className="mt-1.5 w-full border border-gray-200 rounded-xl px-3 py-2 text-xs outline-none focus:border-brand">
+          <select onChange={async e=>{ if(!e.target.value)return; await request(`/api/admin/users/${editItem.id}`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({addWorkspaceRoleId:e.target.value})}); const u=await (await request("/api/admin/users")).json(); setEditItem(u.users.find((x:any)=>x.id===editItem.id)); await loadAll(); e.target.value=""; }} className="mt-1.5 w-full border border-gray-200 rounded-xl px-3 py-2 text-xs outline-none focus:border-brand">
             <option value="">+ Assign role...</option>
             {roles.filter(r=>!(editItem.userRoles||[]).some((m:any)=>m.role.id===r.id)).map(r=><option key={r.id} value={r.id}>{r.name}</option>)}
           </select>
@@ -916,11 +917,11 @@ export default function AdminPage() {
             {(editItem.userRoles||[]).map((m:any)=>(
               <span key={m.user.id} className="flex items-center gap-1 text-[11px] bg-brand/8 text-brand px-2 py-1 rounded-lg font-medium">
                 {m.user.name}
-                <button onClick={async()=>{ await fetch(`/api/admin/roles/${editItem.id}`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({removeUserId:m.user.id})}); const d=await (await fetch("/api/admin/roles")).json(); setEditItem(d.roles.find((x:any)=>x.id===editItem.id)); await loadAll(); }} className="hover:text-red-500"><X className="size-2.5"/></button>
+                <button onClick={async()=>{ await request(`/api/admin/roles/${editItem.id}`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({removeUserId:m.user.id})}); const d=await (await request("/api/admin/roles")).json(); setEditItem(d.roles.find((x:any)=>x.id===editItem.id)); await loadAll(); }} className="hover:text-red-500"><X className="size-2.5"/></button>
               </span>
             ))}
           </div>
-          <select onChange={async e=>{ if(!e.target.value)return; await fetch(`/api/admin/roles/${editItem.id}`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({addUserId:e.target.value})}); const d=await (await fetch("/api/admin/roles")).json(); setEditItem(d.roles.find((x:any)=>x.id===editItem.id)); await loadAll(); e.target.value=""; }} className="mt-1.5 w-full border border-gray-200 rounded-xl px-3 py-2 text-xs outline-none focus:border-brand">
+          <select onChange={async e=>{ if(!e.target.value)return; await request(`/api/admin/roles/${editItem.id}`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({addUserId:e.target.value})}); const d=await (await request("/api/admin/roles")).json(); setEditItem(d.roles.find((x:any)=>x.id===editItem.id)); await loadAll(); e.target.value=""; }} className="mt-1.5 w-full border border-gray-200 rounded-xl px-3 py-2 text-xs outline-none focus:border-brand">
             <option value="">+ Add member...</option>
             {users.filter(u=>!(editItem.userRoles||[]).some((m:any)=>m.user.id===u.id)).map(u=><option key={u.id} value={u.id}>{u.name}</option>)}
           </select>

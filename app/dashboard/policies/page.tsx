@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { ShieldCheck, Trash2 } from "lucide-react";
+import { request } from "@/lib/request";
 
 type Rule = { id: string; type: string; name: string; params: Record<string, unknown>; active: boolean };
 type RType = { type: string; label: string; describe: string };
@@ -15,7 +16,7 @@ export default function PoliciesPage() {
   const [sim, setSim] = useState({ amount: "", category: "" }); const [simOut, setSimOut] = useState<Record<string, unknown> | null>(null);
 
   const load = useCallback(async () => {
-    const r = await fetch("/api/policies");
+    const r = await request("/api/policies");
     if (!r.ok) { setBlocked((await r.json().catch(() => null))?.error ?? "Policies aren't available for your account."); return; }
     const d = await r.json(); setRules(d.rules); setTypes(d.types); setCanEdit(d.canEdit);
   }, []);
@@ -27,14 +28,14 @@ export default function PoliciesPage() {
       : type === "REQUIRE_SOURCING" ? { minAmount: n, categories: list(cats) }
       : type === "SPLIT_ORDER" ? { thresholdAmount: n, windowDays: Number(days) }
       : { categories: list(cats), stepType: step };
-    const r = await fetch("/api/policies", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type, name: name || types.find(t => t.type === type)?.label, params }) });
+    const r = await request("/api/policies", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type, name: name || types.find(t => t.type === type)?.label, params }) });
     if (!r.ok) { setErr((await r.json().catch(() => null))?.error ?? "Couldn't save"); return; }
     setName(""); setAmount(""); setCats(""); load();
   }
-  async function toggle(x: Rule) { await fetch(`/api/policies/${x.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ active: !x.active }) }); load(); }
-  async function remove(id: string) { if (confirm("Delete this rule?")) { await fetch(`/api/policies/${id}`, { method: "DELETE" }); load(); } }
+  async function toggle(x: Rule) { await request(`/api/policies/${x.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ active: !x.active }) }); load(); }
+  async function remove(id: string) { if (confirm("Delete this rule?")) { await request(`/api/policies/${id}`, { method: "DELETE" }); load(); } }
   async function simulate() {
-    const r = await fetch("/api/policies/simulate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ amount: Number(sim.amount), category: sim.category || null }) });
+    const r = await request("/api/policies/simulate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ amount: Number(sim.amount), category: sim.category || null }) });
     setSimOut(r.ok ? await r.json() : { error: (await r.json().catch(() => null))?.error ?? "Failed" });
   }
 

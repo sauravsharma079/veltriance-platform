@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentOrganization } from "@/lib/tenant";
+import { problem } from "@/lib/errors";
 
 const profileSchema = z.object({
   employeeId: z.string().optional(),
@@ -19,14 +20,14 @@ export async function GET() {
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!user) return NextResponse.json({ error: "You're not signed in. Sign in and try again" }, { status: 401 });
 
   const [profile, organization] = await Promise.all([
     prisma.user.findUnique({ where: { authId: user.id } }),
     getCurrentOrganization(),
   ]);
   if (!profile || !organization || profile.organizationId !== organization.id) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return NextResponse.json({ error: "You're not signed in. Sign in and try again" }, { status: 401 });
   }
   return NextResponse.json({ profile, organizationName: organization.name });
 }
@@ -36,20 +37,20 @@ export async function PATCH(req: NextRequest) {
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!user) return NextResponse.json({ error: "You're not signed in. Sign in and try again" }, { status: 401 });
 
   const [existing, organization] = await Promise.all([
     prisma.user.findUnique({ where: { authId: user.id } }),
     getCurrentOrganization(),
   ]);
   if (!existing || !organization || existing.organizationId !== organization.id) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return NextResponse.json({ error: "You're not signed in. Sign in and try again" }, { status: 401 });
   }
 
   const body = await req.json();
   const parsed = profileSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.flatten() }, { status: 422 });
+    return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
   }
 
   // employeeId must stay unique within the org; drop it if blank so we don't violate the constraint

@@ -2,6 +2,7 @@
 import { useState, useRef, useEffect } from "react";
 import { Building2, Send, Loader2, RotateCcw, ChevronRight, X } from "lucide-react";
 import { errorMessage } from "@/lib/errors";
+import { request } from "@/lib/request";
 
 type Step = "WELCOME"|"NAME"|"CATEGORY"|"EMAIL"|"PHONE"|"CONTACT"|"CITY"|"PAYMENT"|"JUSTIFICATION"|"CONFIRM"|"DONE";
 type FormData = { name?:string; category?:string; contactEmail?:string; contactPhone?:string; contactName?:string; city?:string; country?:string; paymentTerms?:string; businessJustification?:string; };
@@ -9,7 +10,7 @@ type Msg = { role:"bot"|"user"|"status"; text:string; options?:{label:string;val
 
 async function fetchLookup(type: string): Promise<string[]> {
   try {
-    const r = await fetch(`/api/admin/lookups?type=${type}`);
+    const r = await request(`/api/admin/lookups?type=${type}`);
     if (!r.ok) return [];
     const d = await r.json();
     return Array.isArray(d.lookups) ? d.lookups.map((l: { label: string }) => l.label) : [];
@@ -35,7 +36,7 @@ export default function SupplierOnboardingBot({ onClose }: { onClose?: () => voi
 
   useEffect(() => {
     Promise.all([
-      fetch("/api/user/profile").then(r => r.ok ? r.json() : null).catch(() => null),
+      request("/api/user/profile").then(r => r.ok ? r.json() : null).catch(() => null),
       fetchLookup("CATEGORY"),
       fetchLookup("PAYMENT_TERMS"),
     ]).then(([profileData, cats, terms]) => {
@@ -137,7 +138,7 @@ export default function SupplierOnboardingBot({ onClose }: { onClose?: () => voi
     setLoading(true);
     addMsg("status", "Registering your company...");
     try {
-      const res = await fetch("/api/suppliers", {
+      const res = await request("/api/suppliers", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(formData),

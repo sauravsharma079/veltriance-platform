@@ -1,6 +1,8 @@
 "use client";
 import { useState, useEffect, useCallback } from "react";
 import { Activity, Search, RefreshCw, User, FileText, Building2, CheckSquare, Package, Key, Settings } from "lucide-react";
+import { request } from "@/lib/request";
+import { CouldntLoad } from "@/components/LoadProblem";
 
 type Log = {
   id: string;
@@ -48,6 +50,7 @@ function timeAgo(d: string) {
 export default function HistoryPage() {
   const [logs, setLogs] = useState<Log[]>([]);
   const [loading, setLoading] = useState(true);
+  const [broken, setBroken] = useState(false);
   const [now] = useState(() => Date.now());
   const [search, setSearch] = useState("");
   const [entity, setEntity] = useState("All");
@@ -60,10 +63,11 @@ export default function HistoryPage() {
       const params = new URLSearchParams({ limit: "500" });
       if (entity !== "All") params.set("entity", entity);
       if (action !== "All") params.set("action", action);
-      const r = await fetch("/api/audit?" + params);
+      const r = await request("/api/audit?" + params);
       const d = await r.json();
+      setBroken(!r.ok);
       setLogs(Array.isArray(d.logs) ? d.logs : []);
-    } catch { setLogs([]); }
+    } catch { setBroken(true); setLogs([]); }
     setLoading(false);
   }, [entity, action]);
 
@@ -146,6 +150,8 @@ export default function HistoryPage() {
 
           {loading ? (
             <div className="flex items-center justify-center py-16"><div className="size-8 border-2 border-brand/20 border-t-brand rounded-full animate-spin"/></div>
+          ) : broken ? (
+            <div className="p-8"><CouldntLoad what="The activity log" /></div>
           ) : filtered.length === 0 ? (
             <div className="text-center py-16">
               <Activity className="size-10 text-gray-200 mx-auto mb-3"/>

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentOrganization } from "@/lib/tenant";
 import { requestPasswordReset } from "@/lib/password-reset";
-import { errorMessage } from "@/lib/errors";
+import { errorDetail } from "@/lib/errors";
 
 const schema = z.object({ email: z.string().trim().email() });
 
@@ -13,7 +13,7 @@ export async function POST(req: NextRequest) {
   const organization = await getCurrentOrganization();
   if (organization) {
     try { await requestPasswordReset({ organization, email: parsed.data.email, origin: req.nextUrl.origin }); }
-    catch (e) { console.error("[forgot-password]", errorMessage(e)); }
+    catch (e) { console.error("[forgot-password]", errorDetail(e)); }
   }
   return NextResponse.json({ ok: true });
 }

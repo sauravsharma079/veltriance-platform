@@ -6,6 +6,7 @@ import { readPrompt, readSchema, READ_SYSTEM, toForm } from "@/lib/invoice-read"
 import { prisma } from "@/lib/prisma";
 import { rateLimit } from "@/lib/rate-limit";
 import { sniffFile, validateFile } from "@/lib/supabase/storage";
+import { errorDetail } from "@/lib/errors";
 
 export const maxDuration = 60;
 
@@ -34,7 +35,7 @@ export async function POST(req: NextRequest) {
     const r = toForm(await llmReadFile({ system: READ_SYSTEM, prompt: readPrompt(order), file: { type: kind.type, bytes }, schema: readSchema }), order);
     return r.ok === false ? no(422, r.error) : NextResponse.json(r);
   } catch (e) {
-    console.error("[invoice read]", e instanceof Error ? e.message : e);
+    console.error("[invoice read]", errorDetail(e));
     return e instanceof LlmError && e.status === 429 ? no(429, "The AI is at its usage limit right now. Type the figures in, or try again later") : no(502, "The AI couldn't read this file. Type the figures in instead");
   }
 }

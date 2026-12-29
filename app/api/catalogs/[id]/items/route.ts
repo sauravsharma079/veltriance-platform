@@ -5,7 +5,8 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentOrganization } from "@/lib/tenant";
 import { resolveReadActor, parsePagination, pagMeta } from "@/lib/api-auth";
 import { logAudit } from "@/lib/audit";
-import { errorMessage } from "@/lib/errors";
+import { failed } from "@/lib/api-error";
+import { problem } from "@/lib/errors";
 
 async function requireAdmin() {
   const supabase = await createClient();
@@ -37,7 +38,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
       prisma.catalogItem.count({ where: { catalogId: id } }),
     ]);
     return NextResponse.json({ items, ...pagMeta(total, offset, limit, `/api/catalogs/${id}/items`) });
-  } catch (e) { return NextResponse.json({ error: errorMessage(e) }, { status: 500 }); }
+  } catch (e) { return failed("catalogs/[id]/items GET", e); }
 }
 
 const createItemSchema = z.object({
@@ -53,17 +54,11 @@ const createItemSchema = z.object({
   description: z.string().optional(),
 });
 
-function zodErrorMessage(err: z.ZodError): string {
-  const flat = err.flatten();
-  const fieldParts = Object.entries(flat.fieldErrors).map(([k, v]) => `${k}: ${(v as string[] | undefined)?.[0]}`);
-  return [...flat.formErrors, ...fieldParts].join(", ") || "Validation failed";
-}
-
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await ctx.params;
     const adminCtx = await requireAdmin();
-    if (!adminCtx) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    if (!adminCtx) return NextResponse.json({ error: "You don't have permission to do this" }, { status: 403 });
 
     const catalog = await prisma.catalog.findFirst({ where: { id, organizationId: adminCtx.organization.id } });
     if (!catalog) return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -72,7 +67,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
 
     const body = await req.json();
     const parsed = createItemSchema.safeParse(body);
-    if (!parsed.success) return NextResponse.json({ error: zodErrorMessage(parsed.error) }, { status: 422 });
+    if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
     const d = parsed.data;
 
     const supplier = await prisma.supplier.findFirst({ where: { id: d.supplierId, organizationId: adminCtx.organization.id } });
@@ -92,5 +87,5 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       details: { sku, catalogItemId: item.id },
     });
     return NextResponse.json({ item }, { status: 201 });
-  } catch (e) { return NextResponse.json({ error: errorMessage(e) }, { status: 500 }); }
+  } catch (e) { return failed("catalogs/[id]/items POST", e); }
 }

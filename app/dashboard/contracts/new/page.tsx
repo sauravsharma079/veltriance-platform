@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CONTRACT_TYPE_OPTIONS } from "@/lib/contract-ui";
+import { request } from "@/lib/request";
 
 type Supplier = { id: string; name: string; status?: string };
 const input = "w-full text-sm border border-gray-200 rounded-lg px-3 py-2 bg-white";
@@ -15,7 +16,7 @@ export default function NewContractPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => { fetch("/api/suppliers").then(r => r.json()).then(d => setSuppliers(d.suppliers ?? [])).catch(() => {}); }, []);
+  useEffect(() => { request("/api/suppliers").then(r => r.json()).then(d => setSuppliers(d.suppliers ?? [])).catch(() => {}); }, []);
   const set = (k: string, v: string | boolean) => setF(p => ({ ...p, [k]: v }));
 
   async function submit(e: React.FormEvent) {
@@ -23,12 +24,12 @@ export default function NewContractPage() {
     // A vendor you don't have yet is registered first, so they enter supplier onboarding.
     let supplierId = f.supplierId;
     if (supplierId === "__new__") {
-      const r = await fetch("/api/suppliers", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: nv.name, contactEmail: nv.email }) });
+      const r = await request("/api/suppliers", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: nv.name, contactEmail: nv.email }) });
       const sd = await r.json().catch(() => null);
       if (!r.ok) { setError(sd?.error ?? "Could not add the new vendor"); setSaving(false); return; }
       supplierId = sd.supplier.id;
     }
-    const res = await fetch("/api/contracts", {
+    const res = await request("/api/contracts", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         title: f.title, type: f.type, supplierId: supplierId || null, description: f.description || null,

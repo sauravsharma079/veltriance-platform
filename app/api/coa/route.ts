@@ -7,10 +7,10 @@ import { getMemberOrganization } from "@/lib/tenant";
 export async function GET() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!user) return NextResponse.json({ error: "You're not signed in. Sign in and try again" }, { status: 401 });
 
   const organization = await getMemberOrganization(user.id);
-  if (!organization) return NextResponse.json({ coas: [], lookupTypes: [] });
+  if (!organization) return NextResponse.json({ error: "This workspace wasn't found" }, { status: 404 });
 
   const [coas, lookupTypes] = await Promise.all([
     prisma.chartOfAccount.findMany({

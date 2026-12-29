@@ -6,11 +6,12 @@ import { getMemberOrganization } from "@/lib/tenant";
 import { orderScopeFor } from "@/lib/permissions";
 import { moduleGuard } from "@/lib/licensing";
 import { postReceipt, mayReceive, RECEIVABLE } from "@/lib/receiving";
+import { problem } from "@/lib/errors";
 
 async function ctx() {
   const sb = await createClient();
   const { data: { user } } = await sb.auth.getUser();
-  if (!user) return { error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
+  if (!user) return { error: NextResponse.json({ error: "You're not signed in. Sign in and try again" }, { status: 401 }) };
   const org = await getMemberOrganization(user.id);
   if (!org) return { error: NextResponse.json({ error: "Not found" }, { status: 404 }) };
   const profile = await prisma.user.findFirst({ where: { authId: user.id, organizationId: org.id }, select: { id: true, name: true, role: true } });
@@ -49,7 +50,7 @@ export async function POST(req: NextRequest, c: { params: Promise<{ id: string }
   if ("error" in a) return a.error;
   const { id } = await c.params;
   const parsed = schema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid request" }, { status: 422 });
+  if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
   const po = await prisma.purchaseOrder.findFirst({ where: { id, organizationId: a.org.id }, select: { createdById: true, requisitionId: true } });
   if (!po) return NextResponse.json({ error: "Not found" }, { status: 404 });
   if (!(await mayReceive(a.profile, po))) return NextResponse.json({ error: "Only Procurement, an Admin, or the person who ordered these goods can record their receipt" }, { status: 403 });

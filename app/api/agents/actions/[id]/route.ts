@@ -3,7 +3,7 @@ import { z } from "zod";
 import { agentAccess } from "@/lib/agents/access";
 import { getAgent } from "@/lib/agents/registry";
 import { decideAction, NotFoundError } from "@/lib/agents/runtime";
-import { errorMessage } from "@/lib/errors";
+import { failed } from "@/lib/api-error";
 
 const schema = z.object({ decision: z.enum(["approve", "reject"]) });
 
@@ -19,6 +19,6 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     });
     return NextResponse.json({ action });
   } catch (e) {
-    return NextResponse.json({ error: errorMessage(e) }, { status: e instanceof NotFoundError ? 404 : 409 });
+    return failed("agents/actions/[id] POST", e, undefined, e instanceof NotFoundError ? 404 : 409);
   }
 }

@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
+import { request } from "@/lib/request";
 type LI = { description:string; itemType?:string; pricingType?:string; unit?:string|null; quantity:number; unitPrice:number; lineTotal:number; glAccount:string|null; };
 type PO = { id:string; poNumber:string; status:string; currency:string; subtotal:number|string; taxAmount:number|string; totalAmount:number|string; deliveryAddress:string|null; expectedDelivery:string|null; issuedAt:string|null; paymentTerms:string|null; lineItems:LI[]; supplier:{ name:string; code:string|null; contactEmail:string|null; contactName:string|null; contactPhone:string|null; paymentTerms:string|null }|null; organization:{ name:string }|null; chartOfAccount:{ name:string; code:string }|null; glCoding:Record<string,string>|null; };
 export default function PrintPage() {
@@ -8,7 +9,7 @@ export default function PrintPage() {
   const [po, setPo] = useState<PO|null>(null);
   const [err, setErr] = useState("");
   useEffect(() => {
-    fetch(`/api/purchase-orders/${id}`).then(r=>r.json()).then(d=>{ if(d.purchaseOrder) setPo(d.purchaseOrder); else setErr("Not found"); }).catch(()=>setErr("Failed"));
+    request(`/api/purchase-orders/${id}`).then(r=>r.json()).then(d=>{ if(d.purchaseOrder) setPo(d.purchaseOrder); else setErr(d.error ?? "This order wasn't found"); }).catch(()=>setErr("This order couldn't be loaded. Reload the page to try again"));
   }, [id]);
   useEffect(() => { if(po) setTimeout(()=>window.print(), 600); }, [po]);
   const fmt = (n:number|string) => (po?.currency||"INR")+" "+Number(n||0).toLocaleString("en-IN",{minimumFractionDigits:2});

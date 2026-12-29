@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { outsideWorkspace } from "@/lib/workspace-refs";
 import { logAudit } from "@/lib/audit";
 import { orgAccess } from "@/lib/org-access";
+import { problem } from "@/lib/errors";
 
 const schema = z.object({
   status: z.enum(["OPEN", "MITIGATING", "CLOSED"]).optional(),
@@ -19,7 +20,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   const existing = await prisma.riskFinding.findFirst({ where: { id: findingId, supplierId: id, organizationId: a.org.id } });
   if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const parsed = schema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid request" }, { status: 422 });
+  if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
   const d = parsed.data;
   const outside = await outsideWorkspace(a.org.id, { users: [d.ownerId] });
   if (outside) return NextResponse.json({ error: outside }, { status: 422 });

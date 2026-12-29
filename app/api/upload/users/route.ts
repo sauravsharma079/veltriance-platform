@@ -4,6 +4,7 @@ import { seatUsage } from "@/lib/licensing";
 import { resolveUploadActor } from "@/lib/api-auth";
 import { errorMessage } from "@/lib/errors";
 import { logAudit } from "@/lib/audit";
+import { failed } from "@/lib/api-error";
 
 export async function POST(req: NextRequest) {
   try {
@@ -47,12 +48,12 @@ export async function POST(req: NextRequest) {
         results.created++;
         seatsLeft--;
       } catch (e) {
-        results.errors.push(`"${row.name || row.email}": ${errorMessage(e)?.split("\n")[0]}`);
+        results.errors.push(`"${row.name || row.email}": ${errorMessage(e, "couldn't be saved")}`);
       }
     }
     await logAudit({ organizationId, userId: userId ?? undefined, userName, action: "UPLOADED", entity: "USER", details: { created: results.created, skipped: results.skipped, total: rows.length } });
     return NextResponse.json(results);
   } catch (e) {
-    return NextResponse.json({ error: errorMessage(e) }, { status: 500 });
+    return failed("upload/users POST", e);
   }
 }

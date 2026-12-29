@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { requireSupplier } from "@/lib/supplier-session";
 import { createInvoice } from "@/lib/invoicing";
 import { sendEmail } from "@/lib/email";
+import { problem } from "@/lib/errors";
 
 const line = z.object({ poLineId: z.string().min(1), quantity: z.number().positive().max(1e9), unitPrice: z.number().min(0).max(1e9) });
 const schema = z.object({
@@ -19,7 +20,7 @@ export async function POST(req: NextRequest) {
   const a = await requireSupplier();
   if ("error" in a) return a.error;
   const parsed = schema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid request" }, { status: 422 });
+  if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
   const d = parsed.data;
   const { supplier, organization } = a.s;
   const po = await prisma.purchaseOrder.findFirst({ where: { id: d.purchaseOrderId, supplierId: supplier.id, organizationId: supplier.organizationId, status: { in: ["SENT", "ACKNOWLEDGED", "PARTIALLY_RECEIVED", "RECEIVED", "CLOSED"] } }, include: { lineItems: true, createdBy: { select: { id: true, name: true, email: true } } } });

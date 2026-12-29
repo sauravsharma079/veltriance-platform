@@ -18,7 +18,7 @@ async function me() {
 /** My out-of-office setting, and who could cover for me. */
 export async function GET() {
   const c = await me();
-  if (!c) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!c) return NextResponse.json({ error: "You're not signed in. Sign in and try again" }, { status: 401 });
   const candidates = await prisma.user.findMany({ where: { organizationId: c.org.id, id: { not: c.profile.id }, role: { in: ["APPROVER", "PROCUREMENT", "ADMIN"] }, AND: [{ authId: { not: null } }, { NOT: { authId: { startsWith: "pending_" } } }] }, select: { id: true, name: true, role: true }, orderBy: { name: "asc" } });
   const active = !!c.profile.outOfOfficeUntil && c.profile.outOfOfficeUntil > new Date();
   return NextResponse.json({ delegateId: active ? c.profile.delegateId : null, until: active ? c.profile.outOfOfficeUntil : null, candidates });
@@ -29,7 +29,7 @@ const schema = z.object({ delegateId: z.string().min(1).nullable(), until: z.str
 /** Set or clear out-of-office. While it's on, approvals addressed to me also go to (and can be decided by) my delegate. */
 export async function PUT(req: NextRequest) {
   const c = await me();
-  if (!c) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!c) return NextResponse.json({ error: "You're not signed in. Sign in and try again" }, { status: 401 });
   const parsed = schema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Invalid request" }, { status: 422 });
   const { delegateId, until } = parsed.data;

@@ -5,6 +5,7 @@ import { logAudit } from "@/lib/audit";
 import { orgAccess } from "@/lib/org-access";
 import { supplierAccess } from "@/lib/supplier-access";
 import { sendEmail } from "@/lib/email";
+import { problem } from "@/lib/errors";
 
 export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
@@ -24,7 +25,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   const supplier = await prisma.supplier.findFirst({ where: { id, organizationId: a.org.id }, select: { id: true, name: true } });
   if (!supplier) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const parsed = createSchema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid request" }, { status: 422 });
+  if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
   const exception = await prisma.riskException.create({ data: { organizationId: a.org.id, supplierId: id, domain: parsed.data.domain || null, justification: parsed.data.justification, requestedById: a.profile.id } });
   await logAudit({ organizationId: a.org.id, userId: a.profile.id, userName: a.profile.name, action: "CREATED", entity: "SUPPLIER", entityId: id, entityLabel: supplier.name, details: { exception: exception.id } });
   const approvers = await prisma.user.findMany({ where: { organizationId: a.org.id, role: { in: ["PROCUREMENT", "ADMIN"] }, AND: [{ authId: { not: null } }, { NOT: { authId: { startsWith: "pending_" } } }] }, select: { email: true, name: true }, take: 5 });

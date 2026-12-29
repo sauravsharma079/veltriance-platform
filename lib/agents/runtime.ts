@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { AgentAutonomy, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
-import { errorMessage } from "@/lib/errors";
+import { errorDetail, errorMessage } from "@/lib/errors";
 import { llmJson } from "@/lib/agents/llm";
 import type { LicenseModuleKey } from "@/lib/license-catalog";
 
@@ -206,21 +206,27 @@ export async function runAgent(def: AgentDef, org: { id: string; agentAutonomy: 
   } catch (e) {
     return prisma.agentRun.update({
       where: { id: run.id },
-      data: { status: "FAILED", error: errorMessage(e), steps: steps as unknown as Prisma.InputJsonValue, llmCalls, finishedAt: new Date() },
+      data: { status: "FAILED", error: told(e), steps: steps as unknown as Prisma.InputJsonValue, llmCalls, finishedAt: new Date() },
     });
   }
+}
+
+/** What went wrong in plain words, for the run's history; the detail goes to the log. */
+function told(e: unknown): string {
+  console.error("[agent]", errorDetail(e));
+  return errorMessage(e, "This couldn't be finished. Please try again in a few minutes");
 }
 
 /** Read tools run now. Write tools follow the org's autonomy level. */
 async function dispatchTool(def: AgentDef, tool: AgentTool, ctx: AgentCtx, input: unknown, autonomy: AgentAutonomy, rationale: string): Promise<unknown> {
   if (tool.risk === "read") {
     try { return await tool.run(ctx, input as never); }
-    catch (e) { return { error: errorMessage(e) }; }
+    catch (e) { return { error: told(e) }; }
   }
 
   if (tool.prepare) {
     try { input = await tool.prepare(ctx, input as never); }
-    catch (e) { return { error: `Could not prepare this action: ${errorMessage(e)}` }; }
+    catch (e) { return { error: `Could not prepare this action: ${told(e)}` }; }
   }
 
   const base = { organizationId: ctx.organizationId, runId: ctx.runId, agentKey: def.key, tool: tool.name, input: input as Prisma.InputJsonValue, rationale };
@@ -238,8 +244,9 @@ async function dispatchTool(def: AgentDef, tool: AgentTool, ctx: AgentCtx, input
     await auditAgentAction(def, tool, ctx.organizationId, input, "automatically");
     return { status: "done", result };
   } catch (e) {
-    if (autonomy === "ACT_NOTIFY") await prisma.agentAction.create({ data: { ...base, status: "FAILED", error: errorMessage(e) } });
-    return { error: errorMessage(e) };
+    const error = told(e);
+    if (autonomy === "ACT_NOTIFY") await prisma.agentAction.create({ data: { ...base, status: "FAILED", error } });
+    return { error };
   }
 }
 
@@ -282,7 +289,7 @@ export async function decideAction(opts: {
       updated = await prisma.agentAction.update({ where: { id: action.id }, data: { status: "EXECUTED", result: result as Prisma.InputJsonValue } });
       await auditAgentAction(def, tool, opts.organizationId, input, "after human approval", opts.decider.id, opts.decider.name);
     } catch (e) {
-      updated = await prisma.agentAction.update({ where: { id: action.id }, data: { status: "FAILED", error: errorMessage(e) } });
+      updated = await prisma.agentAction.update({ where: { id: action.id }, data: { status: "FAILED", error: told(e) } });
     }
   }
 

@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { Link2 } from "lucide-react";
+import { request } from "@/lib/request";
+import { CouldntLoad } from "@/components/LoadProblem";
 
 type CoaSegmentValue = { id: string; code: string; description: string };
 type CoaSegmentDef = {
@@ -27,11 +29,13 @@ export function GlCodingPanel({ chartOfAccountId, glCoding, onCoaChange, onCodin
   const [coas, setCoas] = useState<Coa[]>([]);
   const [lookupValues, setLookupValues] = useState<LookupValue[]>([]);
   const [loading, setLoading] = useState(true);
+  const [broken, setBroken] = useState(false);
 
   useEffect(() => {
-    fetch("/api/coa")
-      .then(r => r.json())
-      .then(d => {
+    request("/api/coa")
+      .then(async r => {
+        const d = await r.json();
+        setBroken(!r.ok);
         setCoas(d.coas ?? []);
         setLookupValues(d.lookupValues ?? []);
         setLoading(false);
@@ -45,6 +49,7 @@ export function GlCodingPanel({ chartOfAccountId, glCoding, onCoaChange, onCodin
   const accountString = accountParts.join(" - ");
 
   if (loading) return <p className="text-xs text-gray-400">Loading chart of accounts…</p>;
+  if (broken) return <CouldntLoad what="The chart of accounts" />;
   if (coas.length === 0) return (
     <p className="text-xs text-gray-400 italic">
       No charts of accounts configured. Ask your admin to set one up under Admin → Chart of accounts.

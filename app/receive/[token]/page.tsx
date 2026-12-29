@@ -1,6 +1,8 @@
 "use client";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { request } from "@/lib/request";
+import { CouldntLoad } from "@/components/LoadProblem";
 
 type Data = { organization: string; poNumber: string; supplier: string | null; expectedDelivery: string | null; poId: string; canConfirm: boolean; closedReason: string | null; lines: { id: string; description: string; unit: string | null; remaining: number }[] };
 
@@ -11,15 +13,15 @@ function Shell({ children }: { children: React.ReactNode }) {
 export default function ReceivePage() {
   const { token } = useParams<{ token: string }>();
   const [d, setD] = useState<Data | null>(null);
-  const [gone, setGone] = useState(false);
+  const [gone, setGone] = useState(false); const [broken, setBroken] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const load = useCallback(async () => { const r = await fetch(`/api/public/receive/${token}`); if (!r.ok) { setGone(true); return; } setD(await r.json()); }, [token]);
+  const load = useCallback(async () => { const r = await request(`/api/public/receive/${token}`); if (!r.ok) { if (r.status < 500) setGone(true); else setBroken(true); return; } setD(await r.json()); }, [token]);
   useEffect(() => { load(); }, [load]);
 
   async function confirm() {
     setBusy(true);
-    const res = await fetch(`/api/public/receive/${token}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "all_received" }) });
+    const res = await request(`/api/public/receive/${token}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "all_received" }) });
     const r = await res.json().catch(() => null);
     setBusy(false);
     if (!res.ok) { setMsg({ ok: false, text: r?.error ?? "That didn't work" }); return; }
@@ -27,6 +29,7 @@ export default function ReceivePage() {
   }
 
   if (gone) return <Shell><h1 className="text-lg font-semibold text-gray-900">This link isn&apos;t valid any more</h1><p className="text-sm text-gray-500 mt-2">It may have expired (links last 14 days). You can record the delivery from the purchase order page in the app.</p></Shell>;
+  if (!d && broken) return <Shell><CouldntLoad /></Shell>;
   if (!d) return <Shell><p className="text-sm text-gray-400">Loading…</p></Shell>;
   return (
     <Shell>

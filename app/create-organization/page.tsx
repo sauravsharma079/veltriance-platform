@@ -2,6 +2,7 @@
 
 import { BrandMark } from "@/components/BrandMark";
 import { useState, useEffect } from "react";
+import { request } from "@/lib/request";
 
 function slugify(value: string) {
   return value
@@ -40,7 +41,7 @@ export default function CreateOrganizationPage() {
     setLoading(true);
     setError(null);
 
-    const res = await fetch("/api/organizations", {
+    const res = await request("/api/organizations", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ organizationName, slug, name, email, password }),

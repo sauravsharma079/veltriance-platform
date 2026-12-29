@@ -5,17 +5,18 @@ import { seatGuard } from "@/lib/licensing";
 import { getCurrentOrganization } from "@/lib/tenant";
 import { requireAdmin } from "@/lib/api-auth";
 import { logAudit } from "@/lib/audit";
-import { errorMessage } from "@/lib/errors";
+import { errorMessage, errorDetail } from "@/lib/errors";
 import { z } from "zod";
 import { outsideWorkspace } from "@/lib/workspace-refs";
 import { emailTaken, sendUserInvite, type InviteOutcome } from "@/lib/user-invite";
+import { failed } from "@/lib/api-error";
 
 // The invitation token and sign-in id are credentials, not profile details.
 const HIDE = { inviteToken: true, authId: true } as const;
 
 export async function GET() {
   const admin = await requireAdmin();
-  if (!admin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  if (!admin) return NextResponse.json({ error: "You don't have permission to do this" }, { status: 403 });
   const users = await prisma.user.findMany({
     where: { organizationId: admin.organizationId }, orderBy: { name: "asc" }, omit: HIDE,
     include: {
@@ -95,11 +96,11 @@ export async function POST(req: NextRequest) {
       try {
         const org = await prisma.organization.findUniqueOrThrow({ where: { id: admin.organizationId }, select: { slug: true, name: true } });
         invite = await sendUserInvite({ user, organization: org, origin: req.nextUrl.origin, invitedBy: admin.profile.name });
-      } catch (e) { inviteError = errorMessage(e); }
+      } catch (e) { console.error("[invite]", errorDetail(e)); inviteError = errorMessage(e, "something went wrong on our side"); }
     }
     return NextResponse.json({ user, invite, inviteError }, { status: 201 });
   } catch (e) {
     if (e?.code === "P2002") return NextResponse.json({ error: "A user with this employee ID already exists" }, { status: 409 });
-    return NextResponse.json({ error: errorMessage(e) }, { status: 500 });
+    return failed("admin/users POST", e);
   }
 }

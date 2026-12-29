@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, Plus, Trash2 } from "lucide-react";
+import { request } from "@/lib/request";
 
 type Supplier = { id: string; name: string; contactEmail: string | null };
 type RequisitionOption = { id: string; requisitionNumber: string; title: string; totalAmount: string; currency: string };
@@ -35,10 +36,10 @@ export default function NewPOPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch("/api/suppliers?status=ACTIVE")
+    request("/api/suppliers?status=ACTIVE")
       .then(r => r.json())
       .then(d => setSuppliers(d.suppliers ?? []));
-    fetch("/api/requisitions?scope=all")
+    request("/api/requisitions?scope=all")
       .then(r => r.json())
       .then(d => setRequisitions(
         (d.requisitions ?? []).filter((r: { status: string }) => r.status === "APPROVED")
@@ -57,7 +58,7 @@ export default function NewPOPage() {
     e.preventDefault();
     setLoading(true);
     setError(null);
-    const res = await fetch("/api/purchase-orders", {
+    const res = await request("/api/purchase-orders", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({

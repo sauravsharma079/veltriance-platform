@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { moduleGuard } from "@/lib/licensing";
 import { getCurrentOrganization } from "@/lib/tenant";
 import { decideStep } from "@/lib/requisition-approval";
+import { problem } from "@/lib/errors";
 
 const actionSchema = z.object({
   decision: z.enum(["APPROVE", "REJECT"]),
@@ -16,7 +17,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const { id } = await params;
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!user) return NextResponse.json({ error: "You're not signed in. Sign in and try again" }, { status: 401 });
 
   const [profile, organization] = await Promise.all([
     prisma.user.findUnique({ where: { authId: user.id } }),
@@ -26,7 +27,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   { const blocked = moduleGuard(organization, "INTAKE_TO_PO"); if (blocked) return blocked; }
 
   const parsed = actionSchema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid request" }, { status: 422 });
+  if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
 
   const r = await decideStep({
     organizationId: organization.id, requisitionId: id, actor: { id: profile.id, name: profile.name, role: profile.role },

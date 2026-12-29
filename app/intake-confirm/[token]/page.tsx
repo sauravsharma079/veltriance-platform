@@ -1,6 +1,8 @@
 "use client";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { request } from "@/lib/request";
+import { CouldntLoad } from "@/components/LoadProblem";
 
 type Data = { organization: string; number: string; title: string; category: string | null; currency: string; total: number; status: string; lines: { description: string; unit: string | null; quantity: number; unitPrice: number }[] };
 
@@ -10,16 +12,17 @@ function Shell({ children }: { children: React.ReactNode }) {
 
 export default function IntakeConfirm() {
   const { token } = useParams<{ token: string }>();
-  const [d, setD] = useState<Data | null>(null); const [gone, setGone] = useState(false); const [busy, setBusy] = useState(false); const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const load = useCallback(async () => { const r = await fetch(`/api/public/intake/${token}`); if (!r.ok) { setGone(true); return; } setD(await r.json()); }, [token]);
+  const [d, setD] = useState<Data | null>(null); const [gone, setGone] = useState(false); const [broken, setBroken] = useState(false); const [busy, setBusy] = useState(false); const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const load = useCallback(async () => { const r = await request(`/api/public/intake/${token}`); if (!r.ok) { if (r.status < 500) setGone(true); else setBroken(true); return; } setD(await r.json()); }, [token]);
   useEffect(() => { load(); }, [load]);
   async function submit() {
     setBusy(true);
-    const r = await fetch(`/api/public/intake/${token}`, { method: "POST" }); const j = await r.json().catch(() => null); setBusy(false);
+    const r = await request(`/api/public/intake/${token}`, { method: "POST" }); const j = await r.json().catch(() => null); setBusy(false);
     if (!r.ok) { setMsg({ ok: false, text: j?.error ?? "That didn't work" }); return; }
     setMsg({ ok: true, text: j.autoApproved ? "Submitted and approved automatically — your order is being placed." : j.requireSourcing ? "Submitted. It will go out for competitive quotes." : "Submitted — your approvers have been notified." }); load();
   }
   if (gone) return <Shell><h1 className="text-lg font-semibold text-gray-900">This link isn&apos;t valid any more</h1><p className="text-sm text-gray-500 mt-2">It may have expired (links last 3 days). Your request is saved as a draft in the app.</p></Shell>;
+  if (!d && broken) return <Shell><CouldntLoad /></Shell>;
   if (!d) return <Shell><p className="text-sm text-gray-400">Loading…</p></Shell>;
   return (
     <Shell>

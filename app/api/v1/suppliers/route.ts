@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { apiErr, validateApiRequest } from "@/lib/api-auth";
 import { fromApi } from "@/lib/supplier-api";
 import { createSupplier } from "@/lib/supplier-change";
+import { failed } from "@/lib/api-error";
 
 export async function GET(req: NextRequest) {
   const v = await validateApiRequest(req, "suppliers:read");
@@ -18,7 +19,7 @@ export async function GET(req: NextRequest) {
       prisma.supplier.count({ where:{ organizationId:a.organizationId, ...(status?{status:status as any}:{}) } }),
     ]);
     return NextResponse.json({ data, pagination:{ total,offset,limit } });
-  } catch(e:any) { return NextResponse.json({ error:e.message }, { status:500 }); }
+  } catch(e:any) { return failed("v1/suppliers GET", e); }
 }
 
 /** Adds a supplier awaiting onboarding. It can't be ordered from until it's approved. */

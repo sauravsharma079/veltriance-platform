@@ -14,7 +14,7 @@ async function requireAdmin(organization: Awaited<ReturnType<typeof getCurrentOr
 export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const organization = await getCurrentOrganization();
-  if (!await requireAdmin(organization)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  if (!await requireAdmin(organization)) return NextResponse.json({ error: "You don't have permission to do this" }, { status: 403 });
 
   const coa = await prisma.chartOfAccount.findUnique({ where: { id } });
   if (!coa || coa.organizationId !== organization?.id)
@@ -27,7 +27,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const organization = await getCurrentOrganization();
-  if (!await requireAdmin(organization)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  if (!await requireAdmin(organization)) return NextResponse.json({ error: "You don't have permission to do this" }, { status: 403 });
 
   const body = await req.json();
 

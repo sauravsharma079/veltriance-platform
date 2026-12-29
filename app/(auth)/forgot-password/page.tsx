@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { request } from "@/lib/request";
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
@@ -12,7 +13,7 @@ export default function ForgotPasswordPage() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null); setLoading(true);
-    const res = await fetch("/api/auth/forgot-password", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email }) });
+    const res = await request("/api/auth/forgot-password", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email }) });
     setLoading(false);
     if (!res.ok) { setError((await res.json().catch(() => null))?.error ?? "Something went wrong. Please try again."); return; }
     setDone(true);

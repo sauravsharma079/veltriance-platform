@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { request } from "@/lib/request";
 
 const input = "w-full text-sm border border-gray-200 rounded-lg px-3 py-2 bg-white";
 
@@ -13,7 +14,7 @@ export default function NewSourcingPage() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault(); setSaving(true); setError(null);
-    const res = await fetch("/api/sourcing", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+    const res = await request("/api/sourcing", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
       title: f.title, type: f.type, category: f.category || null, description: f.description || null, currency: f.currency || "INR",
       deadline: f.deadline ? new Date(f.deadline).toISOString() : null, requiredDate: f.requiredDate || null, deliveryLocation: f.deliveryLocation || null,
     }) });

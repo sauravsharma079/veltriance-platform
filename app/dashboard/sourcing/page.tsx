@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Gavel, Plus, Search } from "lucide-react";
 import { SOURCING_STATUS_STYLE } from "@/lib/contract-ui";
+import { request } from "@/lib/request";
 
 type Row = { id: string; eventNumber: string; title: string; type: string; status: string; category: string | null; deadline: string | null; owner: { name: string }; bids: number; _count: { items: number; invites: number } };
 const FILTERS = ["", "DRAFT", "OPEN", "EVALUATION", "AWARDED", "CANCELLED"];
@@ -14,7 +15,7 @@ export default function SourcingPage() {
 
   const load = useCallback(async () => {
     const p = new URLSearchParams(); if (q) p.set("q", q); if (status) p.set("status", status);
-    const res = await fetch(`/api/sourcing?${p}`);
+    const res = await request(`/api/sourcing?${p}`);
     if (!res.ok) { setBlocked((await res.json().catch(() => null))?.error ?? "Sourcing isn't available for your account."); setLoading(false); return; }
     setRows((await res.json()).events); setLoading(false);
   }, [q, status]);

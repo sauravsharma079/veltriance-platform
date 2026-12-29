@@ -3,6 +3,7 @@ import { verifySvix, parseSender, stripQuoted, isAutoReply } from "@/lib/inbound
 import { handleIntakeMessage } from "@/lib/intake-agent";
 import { sendEmail } from "@/lib/email";
 import { rateLimit } from "@/lib/rate-limit";
+import { errorDetail } from "@/lib/errors";
 
 /**
  * Inbound email → purchase request. Point Resend's "email.received" webhook here (Resend inbound must be set up
@@ -35,7 +36,7 @@ export async function POST(req: NextRequest) {
       }
       const reply = await handleIntakeMessage({ channel: "email", senderEmail: sender, subject: subject.replace(/^(re|fwd?):\s*/gi, ""), text: stripQuoted(text), origin });
       if (reply) await sendEmail({ to: sender, subject: `Your purchase request${reply.requisitionNumber ? ` ${reply.requisitionNumber}` : ""}`, text: reply.text });
-    } catch (e) { console.error("[intake email]", e instanceof Error ? e.message : e); }
+    } catch (e) { console.error("[intake email]", errorDetail(e)); }
   });
   return NextResponse.json({ ok: true });
 }

@@ -7,6 +7,7 @@ import { logAudit } from "@/lib/audit";
 import { seatUsage } from "@/lib/licensing";
 import { upgradeNeedsEndDate } from "@/lib/trial";
 import { ALL_MODULES, PLANS } from "@/lib/license-catalog";
+import { problem } from "@/lib/errors";
 
 /**
  * Platform-operator API for granting and changing a customer's license.
@@ -40,7 +41,7 @@ async function loadOrg(slug: string) {
 export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: string }> }) {
   if (!isOperator(req)) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const org = await loadOrg((await ctx.params).slug);
-  if (!org) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!org) return NextResponse.json({ error: "This workspace wasn't found" }, { status: 404 });
   const seats = await seatUsage(org.id);
   return NextResponse.json({ license: org, seatsUsed: seats.used });
 }
@@ -48,10 +49,10 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: strin
 export async function PUT(req: NextRequest, ctx: { params: Promise<{ slug: string }> }) {
   if (!isOperator(req)) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const org = await loadOrg((await ctx.params).slug);
-  if (!org) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!org) return NextResponse.json({ error: "This workspace wasn't found" }, { status: 404 });
 
   const parsed = putSchema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid request" }, { status: 422 });
+  if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
   const d = parsed.data;
 
   // A named plan brings its modules; explicit modules without a plan make it CUSTOM.

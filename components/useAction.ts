@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { request } from "@/lib/request";
 
 export type Call = { url: string; method?: string; body?: object | FormData };
 
@@ -24,7 +25,7 @@ export function useAction() {
     let last: Record<string, unknown> = {};
     try {
       for (const c of calls) {
-        const res = await fetch(c.url, { method: c.method ?? "POST", ...(c.body instanceof FormData ? { body: c.body } : c.body && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(c.body) }) });
+        const res = await request(c.url, { method: c.method ?? "POST", ...(c.body instanceof FormData ? { body: c.body } : c.body && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(c.body) }) });
         last = (await res.json().catch(() => null)) ?? {};
         if (!res.ok) { setError(typeof last.error === "string" ? last.error : "That didn't go through. Please try again."); startTransition(() => router.refresh()); return null; }
       }

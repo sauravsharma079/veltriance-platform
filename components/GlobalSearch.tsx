@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { Search, FileText, Building2, ShoppingCart, Receipt, X } from "lucide-react";
+import { request } from "@/lib/request";
 
 type Result = { id: string; type: string; title: string; sub: string; status: string; href: string };
 
@@ -54,7 +55,7 @@ export function GlobalSearch() {
   const search = useCallback(async (query: string) => {
     if (query.length < 2) { setResults([]); return; }
     setLoading(true);
-    const res = await fetch(`/api/search?q=${encodeURIComponent(query)}`);
+    const res = await request(`/api/search?q=${encodeURIComponent(query)}`);
     const data = await res.json();
     setResults(data.results ?? []);
     setSelected(0);

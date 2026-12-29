@@ -5,6 +5,7 @@ import { logAudit } from "@/lib/audit";
 import { sha256 } from "@/lib/contracts";
 import { createVersion, VersionError } from "@/lib/contract-versions";
 import { vendorReadiness } from "@/lib/vendors";
+import { problem } from "@/lib/errors";
 
 /**
  * Unauthenticated endpoint behind the personal signing/review link. The token
@@ -57,7 +58,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ token: str
   if (!found || HIDDEN.includes(found.contract.status)) return NextResponse.json({ error: "This link isn't valid any more" }, { status: 404 });
   const { signatory, contract } = found;
   const parsed = actionSchema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid request" }, { status: 422 });
+  if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
   const d = parsed.data;
   const authorType = signatory.party;
   const audit = (action: "UPDATED" | "APPROVED" | "REJECTED", details: Record<string, unknown>) =>

@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { requirementsFor, SUPPORTED_COUNTRIES, DOC_TYPE_LABELS } from "@/lib/onboarding-requirements";
 import type { RiskBreakdown as RiskBreakdownT } from "@/lib/supplier-risk";
+import { request } from "@/lib/request";
 
 type Msg = {
   role: "agent" | "user" | "success" | "error" | "loading";
@@ -126,7 +127,7 @@ export function SupplierAgent({ onRefresh }: { onRefresh?: () => void }) {
 
   useEffect(() => {
     if (!open) return;
-    fetch("/api/admin/lookups?type=CATEGORY")
+    request("/api/admin/lookups?type=CATEGORY")
       .then(r => r.ok ? r.json() : null)
       .then(d => {
         const labels = Array.isArray(d?.lookups) ? d.lookups.map((l: { label: string }) => l.label) : [];
@@ -160,7 +161,7 @@ export function SupplierAgent({ onRefresh }: { onRefresh?: () => void }) {
   async function api<T = Record<string, unknown>>(
     url: string, method = "GET", body?: unknown
   ): Promise<{ ok: boolean; data: T }> {
-    const res = await fetch(url, {
+    const res = await request(url, {
       method,
       headers: body ? { "Content-Type": "application/json" } : undefined,
       body: body ? JSON.stringify(body) : undefined,
@@ -727,7 +728,7 @@ export function SupplierAgent({ onRefresh }: { onRefresh?: () => void }) {
       form.append("file", file);
       form.append("type", docType);
       form.append("name", `${DOC_TYPE_LABELS[docType] ?? docType} — ${sname}`);
-      const res = await fetch(`/api/suppliers/${sid}/documents/upload`, { method: "POST", body: form });
+      const res = await request(`/api/suppliers/${sid}/documents/upload`, { method: "POST", body: form });
       const d = await res.json();
       setMessages(p => p.filter(m => m.role !== "loading"));
 
@@ -833,7 +834,7 @@ export function SupplierAgent({ onRefresh }: { onRefresh?: () => void }) {
 
     const sup = sups[0];
     const { ok, data: st } = await api<{ status: string; submittedAt: string | null; checklist: { missing: { label: string; detail?: string }[] }; error?: string }>(`/api/suppliers/${sup.id}/onboarding-status`);
-    if (!ok) push({ role: "error", text: st.error === "Forbidden" ? "Only Procurement can check onboarding progress." : st.error ?? "Couldn't check that supplier." });
+    if (!ok) push({ role: "error", text: st.error ?? "Couldn't check that supplier." });
     else if (st.status !== "PENDING_APPROVAL") push({ role: "agent", text: `**${sup.name}** isn't in onboarding any more. Open their page under Suppliers to see where they stand.` });
     else if (st.checklist.missing.length === 0) push({ role: "agent", text: `**${sup.name}** has everything in. Open their page under Suppliers to approve them.` });
     else push({ role: "agent", text: `**${sup.name}** still needs:\n${st.checklist.missing.map(m => `  • ${m.label}${m.detail ? ` (${m.detail})` : ""}`).join("\n")}` });

@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { Sparkles, X, Send, CheckCircle2, AlertCircle, Loader2, ChevronRight, Pencil, Plus } from "lucide-react";
 import { STANDARD_UNITS, mergeUnits } from "@/lib/units";
+import { request } from "@/lib/request";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -114,7 +115,7 @@ async function fetchEditItems(kind: EditKind): Promise<Item[]> {
     catalog: "catalogs",
   };
   try {
-    const d = await fetch(map[kind]).then(r => r.json());
+    const d = await request(map[kind]).then(r => r.json());
     return d[key[kind]] ?? [];
   } catch { return []; }
 }
@@ -193,35 +194,35 @@ function fieldChoices(kind: EditKind, item: Item): { key: string; label: string;
 async function applyEdit(kind: EditKind, item: Item, field: string, value: string): Promise<{ ok: boolean; error?: string }> {
   if (kind === "user") {
     if (field === "jobTitle" || field === "department" || field === "phone") {
-      const res = await fetch(`/api/admin/users/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ [field]: value }) });
+      const res = await request(`/api/admin/users/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ [field]: value }) });
       const d = await res.json();
       return res.ok ? { ok: true } : { ok: false, error: errStr(d) };
     }
     if (field === "roles" || field === "groups" || field === "coa") {
       const [rolesRes, groupsRes, coasRes] = await Promise.all([
-        fetch("/api/admin/roles").then(r => r.json()),
-        fetch("/api/admin/content-groups").then(r => r.json()),
-        fetch("/api/admin/coa").then(r => r.json()),
+        request("/api/admin/roles").then(r => r.json()),
+        request("/api/admin/content-groups").then(r => r.json()),
+        request("/api/admin/coa").then(r => r.json()),
       ]);
       const names = value.split(",").map(s => s.trim()).filter(Boolean);
       if (field === "roles") {
         const all: Item[] = rolesRes.roles ?? [];
         const cur = ((item.userRoles as { role: { id: string } }[]) ?? []).map(r => r.role.id);
         const newIds = names.flatMap(n => all.filter(r => String(r.name).toLowerCase().includes(n.toLowerCase())).map(r => r.id));
-        for (const id of newIds.filter(i => !cur.includes(i))) await fetch(`/api/admin/users/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ addWorkspaceRoleId: id }) });
-        for (const id of cur.filter(i => !newIds.includes(i))) await fetch(`/api/admin/users/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ removeWorkspaceRoleId: id }) });
+        for (const id of newIds.filter(i => !cur.includes(i))) await request(`/api/admin/users/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ addWorkspaceRoleId: id }) });
+        for (const id of cur.filter(i => !newIds.includes(i))) await request(`/api/admin/users/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ removeWorkspaceRoleId: id }) });
       } else if (field === "groups") {
         const all: Item[] = groupsRes.groups ?? [];
         const cur = ((item.contentGroupMembers as { contentGroup: { id: string } }[]) ?? []).map(g => g.contentGroup.id);
         const newIds = names.flatMap(n => all.filter(g => String(g.name).toLowerCase().includes(n.toLowerCase())).map(g => g.id));
-        for (const id of newIds.filter(i => !cur.includes(i))) await fetch(`/api/admin/users/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ addContentGroupId: id }) });
-        for (const id of cur.filter(i => !newIds.includes(i))) await fetch(`/api/admin/users/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ removeContentGroupId: id }) });
+        for (const id of newIds.filter(i => !cur.includes(i))) await request(`/api/admin/users/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ addContentGroupId: id }) });
+        for (const id of cur.filter(i => !newIds.includes(i))) await request(`/api/admin/users/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ removeContentGroupId: id }) });
       } else {
         const all: Item[] = coasRes.coas ?? [];
         const cur = ((item.chartOfAccountAccess as { chartOfAccount: { id: string } }[]) ?? []).map(c => c.chartOfAccount.id);
         const newIds = names.flatMap(c => all.filter(ca => String(ca.code).toLowerCase() === c.toLowerCase()).map(ca => ca.id));
-        for (const id of newIds.filter(i => !cur.includes(i))) await fetch(`/api/admin/users/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ addCoaId: id }) });
-        for (const id of cur.filter(i => !newIds.includes(i))) await fetch(`/api/admin/users/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ removeCoaId: id }) });
+        for (const id of newIds.filter(i => !cur.includes(i))) await request(`/api/admin/users/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ addCoaId: id }) });
+        for (const id of cur.filter(i => !newIds.includes(i))) await request(`/api/admin/users/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ removeCoaId: id }) });
       }
       return { ok: true };
     }
@@ -229,7 +230,7 @@ async function applyEdit(kind: EditKind, item: Item, field: string, value: strin
 
   if (kind === "role") {
     if (field === "name" || field === "description") {
-      const res = await fetch(`/api/admin/roles/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ [field]: value }) });
+      const res = await request(`/api/admin/roles/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ [field]: value }) });
       const d = await res.json();
       return res.ok ? { ok: true } : { ok: false, error: errStr(d) };
     }
@@ -244,16 +245,16 @@ async function applyEdit(kind: EditKind, item: Item, field: string, value: strin
           if (mod && acts) permissions[mod] = Object.fromEntries(acts.split(",").map(a => [a.trim(), true]));
         }
       }
-      const res = await fetch(`/api/admin/roles/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ permissions }) });
+      const res = await request(`/api/admin/roles/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ permissions }) });
       const d = await res.json();
       return res.ok ? { ok: true } : { ok: false, error: errStr(d) };
     }
     if (field === "add_member" || field === "remove_member") {
-      const users = await fetch("/api/admin/users").then(r => r.json()).then(d => d.users ?? []);
+      const users = await request("/api/admin/users").then(r => r.json()).then(d => d.users ?? []);
       const match = users.find((u: Item) => String(u.name).toLowerCase().includes(value.toLowerCase()) || String(u.email).toLowerCase().includes(value.toLowerCase()));
       if (!match) return { ok: false, error: `No user found matching "${value}".` };
       const payload = field === "add_member" ? { addUserId: match.id } : { removeUserId: match.id };
-      const res = await fetch(`/api/admin/roles/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      const res = await request(`/api/admin/roles/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       return res.ok ? { ok: true } : { ok: false, error: errStr(await res.json()) };
     }
   }
@@ -261,64 +262,64 @@ async function applyEdit(kind: EditKind, item: Item, field: string, value: strin
   if (kind === "group") {
     const colorMap: Record<string, string> = { navy: "#1A2A52", blue: "#2563EB", teal: "#0891B2", purple: "#7C3AED", green: "#059669", red: "#DC2626", amber: "#D97706", pink: "#BE185D" };
     if (field === "name" || field === "description") {
-      const res = await fetch(`/api/admin/content-groups/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ [field]: value }) });
+      const res = await request(`/api/admin/content-groups/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ [field]: value }) });
       const d = await res.json();
       return res.ok ? { ok: true } : { ok: false, error: errStr(d) };
     }
     if (field === "color") {
       const color = colorMap[value.toLowerCase().trim()] ?? value;
-      const res = await fetch(`/api/admin/content-groups/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ color }) });
+      const res = await request(`/api/admin/content-groups/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ color }) });
       const d = await res.json();
       return res.ok ? { ok: true } : { ok: false, error: errStr(d) };
     }
     if (field === "add_member" || field === "remove_member") {
-      const users = await fetch("/api/admin/users").then(r => r.json()).then(d => d.users ?? []);
+      const users = await request("/api/admin/users").then(r => r.json()).then(d => d.users ?? []);
       const match = users.find((u: Item) => String(u.name).toLowerCase().includes(value.toLowerCase()) || String(u.email).toLowerCase().includes(value.toLowerCase()));
       if (!match) return { ok: false, error: `No user found matching "${value}".` };
       const payload = field === "add_member" ? { addUserId: match.id } : { removeUserId: match.id };
-      const res = await fetch(`/api/admin/content-groups/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      const res = await request(`/api/admin/content-groups/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       return res.ok ? { ok: true } : { ok: false, error: errStr(await res.json()) };
     }
   }
 
   if (kind === "approval") {
     if (field === "name") {
-      const res = await fetch(`/api/admin/approval-rules/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: value }) });
+      const res = await request(`/api/admin/approval-rules/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: value }) });
       return res.ok ? { ok: true } : { ok: false, error: errStr(await res.json()) };
     }
     if (field === "amount") {
       const [a, b] = value.split("-");
-      const res = await fetch(`/api/admin/approval-rules/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ minAmount: a && a !== "any" ? Number(a.replace(/\D/g,"")) : null, maxAmount: b && b !== "any" ? Number(b.replace(/\D/g,"")) : null }) });
+      const res = await request(`/api/admin/approval-rules/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ minAmount: a && a !== "any" ? Number(a.replace(/\D/g,"")) : null, maxAmount: b && b !== "any" ? Number(b.replace(/\D/g,"")) : null }) });
       return res.ok ? { ok: true } : { ok: false, error: errStr(await res.json()) };
     }
     if (field === "toggle") {
-      const res = await fetch(`/api/admin/approval-rules/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ active: !item.active }) });
+      const res = await request(`/api/admin/approval-rules/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ active: !item.active }) });
       return res.ok ? { ok: true } : { ok: false, error: errStr(await res.json()) };
     }
   }
 
   if (kind === "field") {
     if (field === "label") {
-      const res = await fetch(`/api/admin/custom-fields/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: value }) });
+      const res = await request(`/api/admin/custom-fields/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: value }) });
       return res.ok ? { ok: true } : { ok: false, error: errStr(await res.json()) };
     }
     if (field === "required") {
-      const res = await fetch(`/api/admin/custom-fields/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ required: value.toLowerCase() === "yes" }) });
+      const res = await request(`/api/admin/custom-fields/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ required: value.toLowerCase() === "yes" }) });
       return res.ok ? { ok: true } : { ok: false, error: errStr(await res.json()) };
     }
     if (field === "toggle") {
-      const res = await fetch(`/api/admin/custom-fields/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ active: !item.active }) });
+      const res = await request(`/api/admin/custom-fields/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ active: !item.active }) });
       return res.ok ? { ok: true } : { ok: false, error: errStr(await res.json()) };
     }
   }
 
   if (kind === "catalog") {
     if (field === "toggle") {
-      const res = await fetch(`/api/catalogs/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: item.status === "ACTIVE" ? "INACTIVE" : "ACTIVE" }) });
+      const res = await request(`/api/catalogs/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: item.status === "ACTIVE" ? "INACTIVE" : "ACTIVE" }) });
       return res.ok ? { ok: true } : { ok: false, error: errStr(await res.json()) };
     }
     if (field === "description" || field === "punchoutUrl") {
-      const res = await fetch(`/api/catalogs/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ [field]: value }) });
+      const res = await request(`/api/catalogs/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ [field]: value }) });
       const d = await res.json();
       return res.ok ? { ok: true } : { ok: false, error: errStr(d) };
     }
@@ -334,7 +335,7 @@ async function addLookupValues(typeName: string, raw: string): Promise<{ ok: boo
   for (let i = 0; i < lines.length; i++) {
     const [code, ...rest] = lines[i].split(",").map(s => s.trim());
     const label = rest.join(",").trim() || code;
-    const res = await fetch("/api/admin/lookups", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: typeName, code, label, sortOrder: i }) });
+    const res = await request("/api/admin/lookups", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: typeName, code, label, sortOrder: i }) });
     if (res.ok) count++;
   }
   return { ok: count > 0, count };
@@ -346,10 +347,10 @@ async function addLookupValues(typeName: string, raw: string): Promise<{ ok: boo
 
 async function createUser(data: Record<string,string>, sendInvite: boolean): Promise<{ ok: boolean; error?: string; invite?: { emailed: boolean; link?: string; emailNote?: string } | null; inviteError?: string | null }> {
   const [rolesRes, groupsRes, coasRes, usersRes] = await Promise.all([
-    fetch("/api/admin/roles").then(r => r.json()),
-    fetch("/api/admin/content-groups").then(r => r.json()),
-    fetch("/api/admin/coa").then(r => r.json()),
-    fetch("/api/admin/users").then(r => r.json()),
+    request("/api/admin/roles").then(r => r.json()),
+    request("/api/admin/content-groups").then(r => r.json()),
+    request("/api/admin/coa").then(r => r.json()),
+    request("/api/admin/users").then(r => r.json()),
   ]);
   const allRoles: Item[]  = rolesRes.roles ?? [];
   const allGroups: Item[] = groupsRes.groups ?? [];
@@ -362,7 +363,7 @@ async function createUser(data: Record<string,string>, sendInvite: boolean): Pro
   const contentGroupIds   = groupNames.flatMap(n => allGroups.filter(g => String(g.name).toLowerCase().includes(n.toLowerCase())).map(g => g.id));
   const chartOfAccountIds = coaCodes.flatMap(c => allCoas.filter(ca => String(ca.code).toLowerCase() === c.toLowerCase()).map(ca => ca.id));
   const manager = data.manager ? allUsers.find(u => String(u.name).toLowerCase().includes(data.manager.toLowerCase())) : undefined;
-  const res = await fetch("/api/admin/users", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+  const res = await request("/api/admin/users", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
     name: data.name, email: data.email, jobTitle: data.jobtitle || undefined, department: data.department || undefined,
     employeeId: data.employeeid || undefined, managerId: manager?.id,
     workspaceRoleIds, contentGroupIds, chartOfAccountIds, sendInvite,
@@ -382,14 +383,14 @@ async function createRole(data: Record<string,string>, permText: string): Promis
       if (mod && acts) permissions[mod] = Object.fromEntries(acts.split(",").map(a => [a.trim(), true]));
     }
   }
-  const res = await fetch("/api/admin/roles", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: data.name, description: data.description || undefined, permissions }) });
+  const res = await request("/api/admin/roles", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: data.name, description: data.description || undefined, permissions }) });
   const d = await res.json();
   return res.ok ? { ok: true } : { ok: false, error: errStr(d) };
 }
 
 async function createGroup(data: Record<string,string>): Promise<{ ok: boolean; error?: string }> {
   const colorMap: Record<string,string> = { navy: "#1A2A52", blue: "#2563EB", teal: "#0891B2", purple: "#7C3AED", green: "#059669", red: "#DC2626", amber: "#D97706", pink: "#BE185D" };
-  const res = await fetch("/api/admin/content-groups", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: data.name, description: data.description || undefined, color: colorMap[(data.color||"").toLowerCase()] ?? "#1A2A52" }) });
+  const res = await request("/api/admin/content-groups", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: data.name, description: data.description || undefined, color: colorMap[(data.color||"").toLowerCase()] ?? "#1A2A52" }) });
   const d = await res.json();
   return res.ok ? { ok: true } : { ok: false, error: errStr(d) };
 }
@@ -399,12 +400,12 @@ async function createLookup(typeName: string, raw: string): Promise<{ ok: boolea
 }
 
 async function createCoa(data: Record<string,string>, segments: string[]): Promise<{ ok: boolean; error?: string }> {
-  const res = await fetch("/api/admin/coa", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "coa", name: data.name, code: (data.code||"").toUpperCase(), companyCode: data.company || null, currency: data.currency || "INR" }) });
+  const res = await request("/api/admin/coa", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "coa", name: data.name, code: (data.code||"").toUpperCase(), companyCode: data.company || null, currency: data.currency || "INR" }) });
   const d = await res.json();
   if (!res.ok) return { ok: false, error: errStr(d) };
   const coaId = d.coa?.id;
   for (let i = 0; i < segments.length; i++) {
-    if (segments[i]) await fetch("/api/admin/coa", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "segment", coaId, position: i + 1, name: segments[i] }) });
+    if (segments[i]) await request("/api/admin/coa", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "segment", coaId, position: i + 1, name: segments[i] }) });
   }
   return { ok: true };
 }
@@ -416,19 +417,19 @@ async function createApproval(data: Record<string,string>, steps: string[]): Pro
     if (a && a !== "any") min = Number(a.replace(/[^\d.]/g, ""));
     if (b && b !== "any") max = Number(b.replace(/[^\d.]/g, ""));
   }
-  const res = await fetch("/api/admin/approval-rules", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: data.name, priority: 10, minAmount: min, maxAmount: max, active: true, steps: steps.map((s, i) => ({ stepType: ["MANAGER","DIRECTOR","PROCUREMENT","FINANCE"].includes(s.toUpperCase()) ? s.toUpperCase() : "CUSTOM", stepLabel: ["MANAGER","DIRECTOR","PROCUREMENT","FINANCE"].includes(s.toUpperCase()) ? null : s, sequence: i + 1 })) }) });
+  const res = await request("/api/admin/approval-rules", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: data.name, priority: 10, minAmount: min, maxAmount: max, active: true, steps: steps.map((s, i) => ({ stepType: ["MANAGER","DIRECTOR","PROCUREMENT","FINANCE"].includes(s.toUpperCase()) ? s.toUpperCase() : "CUSTOM", stepLabel: ["MANAGER","DIRECTOR","PROCUREMENT","FINANCE"].includes(s.toUpperCase()) ? null : s, sequence: i + 1 })) }) });
   const d = await res.json();
   return res.ok ? { ok: true } : { ok: false, error: errStr(d) };
 }
 
 async function createField(data: Record<string,string>): Promise<{ ok: boolean; error?: string }> {
-  const res = await fetch("/api/admin/custom-fields", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fieldKey: data.label.toLowerCase().replace(/\s+/g, "_"), name: data.label, fieldType: (data.fieldtype || "TEXT").toUpperCase(), entity: (data.entity || "REQUISITION").toUpperCase(), required: (data.required || "").toLowerCase() === "yes" }) });
+  const res = await request("/api/admin/custom-fields", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fieldKey: data.label.toLowerCase().replace(/\s+/g, "_"), name: data.label, fieldType: (data.fieldtype || "TEXT").toUpperCase(), entity: (data.entity || "REQUISITION").toUpperCase(), required: (data.required || "").toLowerCase() === "yes" }) });
   const d = await res.json();
   return res.ok ? { ok: true } : { ok: false, error: errStr(d) };
 }
 
 async function createCommodity(data: Record<string,string>): Promise<{ ok: boolean; error?: string }> {
-  const res = await fetch("/api/admin/lookups", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+  const res = await request("/api/admin/lookups", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
     type: "COMMODITY", code: data.code, label: data.label, parentCode: data.parent || undefined,
   }) });
   const d = await res.json();
@@ -436,20 +437,20 @@ async function createCommodity(data: Record<string,string>): Promise<{ ok: boole
 }
 
 async function createCatalogRecord(payload: Record<string, string | undefined>): Promise<{ ok: boolean; catalogId?: string; error?: string }> {
-  const res = await fetch("/api/catalogs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+  const res = await request("/api/catalogs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
   const d = await res.json();
   return res.ok ? { ok: true, catalogId: d.catalog?.id } : { ok: false, error: errStr(d) };
 }
 
 async function createCatalogItem(catalogId: string, payload: Record<string, string>): Promise<{ ok: boolean; error?: string }> {
-  const res = await fetch(`/api/catalogs/${catalogId}/items`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+  const res = await request(`/api/catalogs/${catalogId}/items`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
   const d = await res.json();
   return res.ok ? { ok: true } : { ok: false, error: errStr(d) };
 }
 
 async function fetchCategoryOptions(): Promise<string[]> {
   try {
-    const d = await fetch("/api/admin/lookups?type=CATEGORY").then(r => r.json());
+    const d = await request("/api/admin/lookups?type=CATEGORY").then(r => r.json());
     const labels = Array.isArray(d?.lookups) ? d.lookups.map((l: { label: string }) => l.label) : [];
     return labels.length ? labels : FALLBACK_CATEGORIES;
   } catch { return FALLBACK_CATEGORIES; }
@@ -457,14 +458,14 @@ async function fetchCategoryOptions(): Promise<string[]> {
 
 async function fetchSupplierOptions(): Promise<{ id: string; name: string }[]> {
   try {
-    const d = await fetch("/api/suppliers?status=ACTIVE&limit=200").then(r => r.json());
+    const d = await request("/api/suppliers?status=ACTIVE&limit=200").then(r => r.json());
     return Array.isArray(d?.suppliers) ? d.suppliers.map((s: { id: string; name: string }) => ({ id: s.id, name: s.name })) : [];
   } catch { return []; }
 }
 
 async function fetchUnitOptions(): Promise<string[]> {
   try {
-    const d = await fetch("/api/admin/lookups?type=UNIT_OF_MEASURE").then(r => r.json());
+    const d = await request("/api/admin/lookups?type=UNIT_OF_MEASURE").then(r => r.json());
     const orgUnits = Array.isArray(d?.lookups) ? d.lookups.map((l: { code: string; label: string }) => ({ code: l.code, label: l.label })) : [];
     return mergeUnits(orgUnits).map(u => u.label);
   } catch { return STANDARD_UNITS.map(u => u.label); }

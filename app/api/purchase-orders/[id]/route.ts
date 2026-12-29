@@ -7,16 +7,17 @@ import { moduleGuard } from "@/lib/licensing";
 import { logAudit } from "@/lib/audit";
 import { getMemberOrganization } from "@/lib/tenant";
 import { purchaseOrderScope } from "@/lib/permissions";
-import { errorMessage } from "@/lib/errors";
+import { problem } from "@/lib/errors";
+import { failed } from "@/lib/api-error";
 
 export async function GET(_: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await ctx.params;
     const sb = await createClient();
     const { data: { user } } = await sb.auth.getUser();
-    if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    if (!user) return NextResponse.json({ error: "You're not signed in. Sign in and try again" }, { status: 401 });
     const org = await getMemberOrganization(user.id);
-    if (!org) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    if (!org) return NextResponse.json({ error: "This workspace wasn't found" }, { status: 404 });
 
     const scope = await purchaseOrderScope(user.id, org.id);
     if (!scope) return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -53,8 +54,7 @@ export async function GET(_: NextRequest, ctx: { params: Promise<{ id: string }>
 
     return NextResponse.json({ purchaseOrder });
   } catch (e) {
-    console.error("[po/id GET]", errorMessage(e));
-    return NextResponse.json({ error: errorMessage(e, "Failed") }, { status: 500 });
+    return failed("purchase-orders/[id] GET", e);
   }
 }
 
@@ -80,17 +80,17 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     const { id } = await ctx.params;
     const sb = await createClient();
     const { data: { user } } = await sb.auth.getUser();
-    if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    if (!user) return NextResponse.json({ error: "You're not signed in. Sign in and try again" }, { status: 401 });
     const org = await getMemberOrganization(user.id);
-    if (!org) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    if (!org) return NextResponse.json({ error: "This workspace wasn't found" }, { status: 404 });
     const profile = await prisma.user.findFirst({ where: { authId: user.id, organizationId: org.id }, select: { id: true, name: true, role: true } });
     if (!profile) return NextResponse.json({ error: "Not found" }, { status: 404 });
     if (profile.role !== "PROCUREMENT" && profile.role !== "ADMIN")
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      return NextResponse.json({ error: "You don't have permission to do this" }, { status: 403 });
     { const blocked = moduleGuard(org, "INTAKE_TO_PO"); if (blocked) return blocked; }
 
     const parsed = patchSchema.safeParse(await req.json().catch(() => null));
-    if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid request" }, { status: 422 });
+    if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
     const data = parsed.data;
 
     const existing = await prisma.purchaseOrder.findFirst({ where: { id, organizationId: org.id }, select: { id: true, poNumber: true, status: true, supplierId: true } });
@@ -127,7 +127,6 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     });
     return NextResponse.json({ purchaseOrder });
   } catch (e) {
-    console.error("[po/id PATCH]", errorMessage(e));
-    return NextResponse.json({ error: errorMessage(e) }, { status: 500 });
+    return failed("purchase-orders/[id] PATCH", e);
   }
 }

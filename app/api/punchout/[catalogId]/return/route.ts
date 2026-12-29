@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { errorMessage } from "@/lib/errors";
+import { errorDetail } from "@/lib/errors";
 import { prisma } from "@/lib/prisma";
 import { withNumber } from "@/lib/numbering";
 import { hasDangerousXmlDeclarations, parsePunchOutOrderMessage } from "@/lib/cxml";
@@ -28,37 +28,37 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ catalogId:
     if (contentType.includes("application/x-www-form-urlencoded")) {
       const params = new URLSearchParams(rawBody);
       const encoded = params.get("cxml-urlencoded");
-      if (!encoded) return fallback("Missing cxml-urlencoded field");
+      if (!encoded) return fallback("The supplier's shop didn't send a cart back. Please try again");
       cxml = decodeURIComponent(encoded);
     } else {
       cxml = rawBody;
     }
 
-    if (hasDangerousXmlDeclarations(cxml)) return fallback("Disallowed DOCTYPE/ENTITY declaration");
+    if (hasDangerousXmlDeclarations(cxml)) return fallback("The supplier's shop sent back something we can't accept");
 
     let order;
     try { order = parsePunchOutOrderMessage(cxml); }
-    catch (e) { return fallback(`Could not parse the returned cart: ${errorMessage(e)}`); }
+    catch (e) { console.error("[punchout return]", errorDetail(e)); return fallback("We couldn't read the cart the supplier's shop sent back. Please try again"); }
 
     const session = await prisma.punchoutSession.findUnique({
       where: { buyerCookie: order.buyerCookie },
       include: { catalog: true },
     });
-    if (!session || session.catalogId !== catalogId) return fallback("Unknown or mismatched punchout session");
-    if (session.status !== "PENDING") return fallback("This punchout session was already used");
+    if (!session || session.catalogId !== catalogId) return fallback("We couldn't match this cart to your visit. Open the shop again from here");
+    if (session.status !== "PENDING") return fallback("This cart has already been turned into a request");
     if (session.expiresAt < new Date()) {
       await prisma.punchoutSession.update({ where: { id: session.id }, data: { status: "EXPIRED" } });
-      return fallback("Punchout session expired");
+      return fallback("Your visit to the shop timed out. Open it again from here");
     }
 
     if (order.items.length === 0) {
       await prisma.punchoutSession.update({ where: { id: session.id }, data: { status: "ERROR", errorMessage: "Empty cart returned", returnedCartXml: cxml } });
-      return fallback("Supplier returned an empty cart");
+      return fallback("The cart was empty, so no request was created");
     }
 
     // Claimed before anything is created, so a cart posted twice at once still makes one request.
     const claimed = await prisma.punchoutSession.updateMany({ where: { id: session.id, status: "PENDING" }, data: { status: "RETURNED", returnedCartXml: cxml } });
-    if (claimed.count === 0) return fallback("This punchout session was already used");
+    if (claimed.count === 0) return fallback("This cart has already been turned into a request");
 
     const lineItems = order.items.map(it => {
       const lineTotal = it.quantity * it.unitPrice;
@@ -104,7 +104,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ catalogId:
 
     return NextResponse.redirect(`${baseUrl}/dashboard/requisitions/${requisition.id}`, 303);
   } catch (e) {
-    console.error("[punchout return]", errorMessage(e));
-    return fallback("Unexpected error processing the returned cart");
+    console.error("[punchout return]", errorDetail(e));
+    return fallback("Your cart couldn't be saved. Please send it from the shop again");
   }
 }

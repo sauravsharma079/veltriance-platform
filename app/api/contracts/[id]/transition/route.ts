@@ -23,7 +23,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   const { action, reason, approverId } = parsed.data;
   const rule = TRANSITIONS[action];
   // The Approver role exists to decide on contracts that were put to them — nothing else.
-  if (a.profile.role === "APPROVER" && action !== "approve" && action !== "return") return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  if (a.profile.role === "APPROVER" && action !== "approve" && action !== "return") return NextResponse.json({ error: "You don't have permission to do this" }, { status: 403 });
 
   const contract = await prisma.contract.findFirst({
     where: { id, organizationId: a.org.id },

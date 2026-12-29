@@ -5,6 +5,7 @@ import { logAudit } from "@/lib/audit";
 import { contractAccess } from "@/lib/contracts-access";
 import { CONTRACT_TYPES, EDITABLE } from "@/lib/contracts";
 import { approvalVerdict, approverMayView, eligibleApprovers } from "@/lib/contract-approval";
+import { problem } from "@/lib/errors";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -68,7 +69,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
   if (!EDITABLE.includes(existing.status)) return NextResponse.json({ error: `A ${existing.status.replace("_", " ").toLowerCase()} contract can't be edited` }, { status: 422 });
 
   const parsed = patchSchema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid request" }, { status: 422 });
+  if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
   const d = parsed.data;
   const start = d.startDate !== undefined ? d.startDate : existing.startDate?.toISOString().slice(0, 10);
   const end = d.endDate !== undefined ? d.endDate : existing.endDate?.toISOString().slice(0, 10);

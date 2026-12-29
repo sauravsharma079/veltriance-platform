@@ -8,9 +8,9 @@ import { planLabel } from "@/lib/license-catalog";
 export async function GET() {
   const sb = await createClient();
   const { data: { user } } = await sb.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!user) return NextResponse.json({ error: "You're not signed in. Sign in and try again" }, { status: 401 });
   const org = await getMemberOrganization(user.id);
-  if (!org) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!org) return NextResponse.json({ error: "This workspace wasn't found" }, { status: 404 });
   const seats = await seatUsage(org.id);
   return NextResponse.json({
     plan: org.plan, planLabel: planLabel(org.plan),

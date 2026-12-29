@@ -8,6 +8,7 @@ import { day, money } from "@/lib/format";
 import { ACCEPT, FILE_HELP } from "@/lib/file-help";
 import type { ReadResult } from "@/lib/invoice-read";
 import { dueFromTerms } from "@/lib/invoice-rules";
+import { request } from "@/lib/request";
 
 const act = (id: string, body: object) => ({ url: `/api/invoices/${id}/action`, body });
 const today = () => new Date().toISOString().slice(0, 10);
@@ -56,7 +57,7 @@ const fileField = `${field} file:mr-3 file:rounded file:border-0 file:bg-brand-s
 /** Uploads one file and returns what went wrong, or null. */
 async function sendFile(url: string, file: File): Promise<string | null> {
   const body = new FormData(); body.set("file", file);
-  try { const res = await fetch(url, { method: "POST", body }); return res.ok ? null : (await res.json().catch(() => null))?.error ?? "The file didn't upload"; }
+  try { const res = await request(url, { method: "POST", body }); return res.ok ? null : (await res.json().catch(() => null))?.error ?? "The file didn't upload"; }
   catch { return "The file didn't upload"; }
 }
 
@@ -154,7 +155,7 @@ export function NewInvoice({ poId, currency, terms, lines, reader }: { poId: str
     setReading(true); setError(null); setReadError(null); setNotes(null);
     try {
       const body = new FormData(); body.set("file", file); body.set("purchaseOrderId", poId);
-      const res = await fetch("/api/invoices/read", { method: "POST", body }), r = await res.json().catch(() => null) as ReadResult | null;
+      const res = await request("/api/invoices/read", { method: "POST", body }), r = await res.json().catch(() => null) as ReadResult | null;
       if (!res.ok || !r || r.ok === false) return setReadError((r as { error?: string } | null)?.error ?? "The AI couldn't read this file. Type the figures in instead");
       setF({ number: r.number, date: r.date, due: r.due, tax: r.tax, total: r.total, notes: f.notes });
       setRows([...lines.map(l => { const i = r.items.find(x => x.poLineId === l.id); return { poLineId: l.id, description: l.description, q: i?.q ?? "", p: i?.p ?? String(l.unitPrice) }; }), ...r.items.filter(i => !i.poLineId)]);

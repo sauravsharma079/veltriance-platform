@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
 import { outsideWorkspace } from "@/lib/workspace-refs";
 import { getCurrentOrganization } from "@/lib/tenant";
+import { problem } from "@/lib/errors";
 
 async function requireAdmin() {
   const supabase = await createClient();
@@ -40,7 +41,7 @@ const updateSchema = z.object({
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const ctx = await requireAdmin();
-  if (!ctx) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  if (!ctx) return NextResponse.json({ error: "You don't have permission to do this" }, { status: 403 });
 
   const existing = await prisma.approvalRule.findUnique({ where: { id } });
   if (!existing || existing.organizationId !== ctx.organization.id)
@@ -48,7 +49,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
   const body = await req.json();
   const parsed = updateSchema.safeParse(body);
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.flatten() }, { status: 422 });
+  if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
 
   const { steps, ...ruleData } = parsed.data;
   const outside = await outsideWorkspace(ctx.organization.id, { users: (steps ?? []).flatMap(s => [s.assignedUserId, ...(s.approverUserIds ?? [])]) });
@@ -69,7 +70,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const ctx = await requireAdmin();
-  if (!ctx) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  if (!ctx) return NextResponse.json({ error: "You don't have permission to do this" }, { status: 403 });
 
   const existing = await prisma.approvalRule.findUnique({ where: { id } });
   if (!existing || existing.organizationId !== ctx.organization.id)

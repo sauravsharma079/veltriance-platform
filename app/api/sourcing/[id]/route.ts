@@ -5,6 +5,7 @@ import { logAudit } from "@/lib/audit";
 import { sourcingAccess } from "@/lib/sourcing-access";
 import { EVENT_TYPES, closeOverdueEvents, scoreBids } from "@/lib/sourcing";
 import { itemSchema } from "@/lib/sourcing-schema";
+import { problem } from "@/lib/errors";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -61,7 +62,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
   const existing = await prisma.sourcingEvent.findFirst({ where: { id, organizationId: a.org.id } });
   if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const parsed = patchSchema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid request" }, { status: 422 });
+  if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
   const d = parsed.data;
 
   if (existing.status === "OPEN") {

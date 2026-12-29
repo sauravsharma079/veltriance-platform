@@ -3,11 +3,11 @@ import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentOrganization } from "@/lib/tenant";
 import { requireAdmin } from "@/lib/api-auth";
-import { errorMessage } from "@/lib/errors";
+import { failed } from "@/lib/api-error";
 
 export async function GET() {
   const admin = await requireAdmin();
-  if (!admin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  if (!admin) return NextResponse.json({ error: "You don't have permission to do this" }, { status: 403 });
   return NextResponse.json({ groups: await prisma.contentGroup.findMany({ where: { organizationId: admin.organizationId }, orderBy: { name: "asc" } }) });
 }
 
@@ -16,7 +16,7 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   try {
     const admin = await requireAdmin();
-    if (!admin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    if (!admin) return NextResponse.json({ error: "You don't have permission to do this" }, { status: 403 });
     const body = await req.json();
     if (!body.name?.trim()) return NextResponse.json({ error: "name is required" }, { status: 400 });
     const group = await prisma.contentGroup.create({
@@ -30,6 +30,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ group }, { status: 201 });
   } catch (e) {
     if (e?.code === "P2002") return NextResponse.json({ error: "A content group with this name already exists" }, { status: 409 });
-    return NextResponse.json({ error: errorMessage(e) }, { status: 500 });
+    return failed("admin/content-groups POST", e);
   }
 }

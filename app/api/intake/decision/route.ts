@@ -5,7 +5,7 @@ import { moduleGuard } from "@/lib/licensing";
 import { getCurrentOrganization } from "@/lib/tenant";
 import { decideIntakeRoute } from "@/lib/ai/intake-decision";
 import type { ExtractedRequirement } from "@/lib/ai/nlu";
-import { errorMessage } from "@/lib/errors";
+import { failed } from "@/lib/api-error";
 
 // Re-runs the catalog/supplier decision engine once a category is known — used when
 // the initial free-text extraction couldn't confidently detect one and the user
@@ -14,7 +14,7 @@ export async function POST(req: NextRequest) {
   try {
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    if (!user) return NextResponse.json({ error: "You're not signed in. Sign in and try again" }, { status: 401 });
 
     const [profile, organization] = await Promise.all([
       prisma.user.findUnique({ where: { authId: user.id } }),
@@ -36,7 +36,6 @@ export async function POST(req: NextRequest) {
     const decision = await decideIntakeRoute({ organizationId: organization.id, department: profile.department, extracted });
     return NextResponse.json({ decision });
   } catch (e) {
-    console.error("[intake/decision]", errorMessage(e));
-    return NextResponse.json({ error: errorMessage(e, "Failed") }, { status: 500 });
+    return failed("intake/decision POST", e);
   }
 }

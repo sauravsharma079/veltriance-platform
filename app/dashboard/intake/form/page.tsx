@@ -7,6 +7,7 @@ import { ArrowLeft, ArrowRight, Plus, Trash2, AlertTriangle, CheckCircle, Search
 import { GlCodingPanel } from "@/components/GlCodingPanel";
 import { DynamicFieldsPanel, CustomFieldDef, FieldAnswers } from "@/components/DynamicFieldsPanel";
 import { mergeUnits } from "@/lib/units";
+import { request } from "@/lib/request";
 
 type Supplier = { id: string; name: string; contactEmail: string | null; preferred: boolean };
 type LookupValue = { code: string; label: string };
@@ -62,6 +63,7 @@ function IntakeForm() {
 
   // Category-specific dynamic fields
   const [customFieldAnswers, setCustomFieldAnswers] = useState<FieldAnswers>({});
+  const [questionsMissing, setQuestionsMissing] = useState(false);
   const [dynamicFieldDefs, setDynamicFieldDefs] = useState<CustomFieldDef[]>([]);
 
   // Line items
@@ -76,10 +78,10 @@ function IntakeForm() {
   const [supplierDropdown, setSupplierDropdown] = useState<{ idx: number; open: boolean }>({ idx: -1, open: false });
 
   useEffect(() => {
-    fetch("/api/suppliers?status=ACTIVE")
+    request("/api/suppliers?status=ACTIVE")
       .then(r => r.json())
       .then(d => setSuppliers(d.suppliers ?? []));
-    fetch("/api/admin/lookups")
+    request("/api/admin/lookups")
       .then(r => r.json())
       .then(d => {
         const all: (LookupValue & { type: string })[] = d.lookups ?? [];
@@ -95,7 +97,7 @@ function IntakeForm() {
   // budgets and policy — not an edit of the original, which stays exactly as it was decided.
   useEffect(() => {
     if (!cloneId) return;
-    fetch(`/api/requisitions/${cloneId}`).then(r => r.ok ? r.json() : null).then(d => {
+    request(`/api/requisitions/${cloneId}`).then(r => r.ok ? r.json() : null).then(d => {
       const r = d?.requisition;
       if (!r) return;
       setHeader(h => ({
@@ -155,7 +157,7 @@ function IntakeForm() {
 
   function canProceed() {
     if (step === 0) {
-      if (!header.title.trim() || !header.category.trim()) return false;
+      if (!header.title.trim() || !header.category.trim() || questionsMissing) return false;
       return dynamicFieldDefs.filter(f => f.required).every(f => {
         const v = customFieldAnswers[f.fieldKey];
         return v !== undefined && v !== "";
@@ -170,7 +172,7 @@ function IntakeForm() {
     // competitive quotes (or wait for Procurement to assign one) instead of forcing the requester
     // to already know who they're buying from.
     setLoading(true); setError(null); setWarning(null);
-    const res = await fetch("/api/intake/submit", {
+    const res = await request("/api/intake/submit", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -303,7 +305,7 @@ function IntakeForm() {
                 category={header.category}
                 answers={customFieldAnswers}
                 onChange={setCustomFieldAnswers}
-                onFieldsLoaded={setDynamicFieldDefs}
+                onFieldsLoaded={f => { setDynamicFieldDefs(f ?? []); setQuestionsMissing(f === null); }}
               />
             </Section>
           )}

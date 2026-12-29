@@ -3,14 +3,14 @@ import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
 import { getMemberOrganization } from "@/lib/tenant";
 import { purchaseOrderScope } from "@/lib/permissions";
-import { errorMessage } from "@/lib/errors";
+import { errorDetail } from "@/lib/errors";
 
 export async function GET(_: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await ctx.params;
     const sb = await createClient();
     const { data: { user } } = await sb.auth.getUser();
-    if (!user) return new NextResponse("Unauthorized", { status: 401 });
+    if (!user) return new NextResponse("You're not signed in. Sign in and try again", { status: 401 });
     const org = await getMemberOrganization(user.id);
     if (!org) return new NextResponse("Not found", { status: 404 });
 
@@ -143,6 +143,7 @@ body{font-family:Arial,Helvetica,sans-serif;font-size:11px;color:#111827;backgro
       },
     });
   } catch (e) {
-    return new NextResponse(`<html><body style="font-family:Arial;padding:40px;color:red">Error: ${errorMessage(e)}</body></html>`, { status: 500, headers: { "Content-Type": "text/html" } });
+    console.error("[purchase-orders/[id]/download GET]", errorDetail(e));
+    return new NextResponse(`<html><body style="font-family:Arial;padding:40px">This purchase order couldn't be opened. Please try again.</body></html>`, { status: 500, headers: { "Content-Type": "text/html" } });
   }
 }

@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/api-auth";
 import { logAudit } from "@/lib/audit";
 import crypto from "crypto";
-import { errorMessage } from "@/lib/errors";
+import { failed } from "@/lib/api-error";
 
 const SHOW = { omit: { clientSecretHash: true }, include: { _count: { select: { tokens: true } } } } as const;
 
@@ -11,7 +11,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   try {
     const { id } = await ctx.params;
     const admin = await requireAdmin();
-    if (!admin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    if (!admin) return NextResponse.json({ error: "You don't have permission to do this" }, { status: 403 });
     const body = await req.json();
     const log = (entityLabel: string, details: Record<string, unknown>) => logAudit({ organizationId: admin.organizationId, userId: admin.profile.id, userName: admin.profile.name, action: "UPDATED", entity: "API_CLIENT", entityId: id, entityLabel, details });
 
@@ -31,8 +31,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     await log(client.name, { active: body.active });
     return NextResponse.json({ client });
   } catch (e) {
-    console.error("[api-clients PATCH]", errorMessage(e));
-    return NextResponse.json({ error: errorMessage(e) }, { status: 500 });
+    return failed("admin/api-clients/[id] PATCH", e);
   }
 }
 
@@ -40,11 +39,11 @@ export async function DELETE(_: NextRequest, ctx: { params: Promise<{ id: string
   try {
     const { id } = await ctx.params;
     const admin = await requireAdmin();
-    if (!admin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    if (!admin) return NextResponse.json({ error: "You don't have permission to do this" }, { status: 403 });
     const gone = await prisma.apiClient.delete({ where: { id, organizationId: admin.organizationId } });
     await logAudit({ organizationId: admin.organizationId, userId: admin.profile.id, userName: admin.profile.name, action: "DELETED", entity: "API_CLIENT", entityId: id, entityLabel: gone.name });
     return NextResponse.json({ ok: true });
   } catch (e) {
-    return NextResponse.json({ error: errorMessage(e) }, { status: 500 });
+    return failed("admin/api-clients/[id] DELETE", e);
   }
 }

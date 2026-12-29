@@ -5,11 +5,11 @@ import { getCurrentOrganization } from "@/lib/tenant";
 import { requireAdmin } from "@/lib/api-auth";
 import { outsideWorkspace } from "@/lib/workspace-refs";
 import { logAudit } from "@/lib/audit";
-import { errorMessage } from "@/lib/errors";
+import { failed } from "@/lib/api-error";
 
 export async function GET() {
   const admin = await requireAdmin();
-  if (!admin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  if (!admin) return NextResponse.json({ error: "You don't have permission to do this" }, { status: 403 });
   const rules = await prisma.approvalRule.findMany({ where: { organizationId: admin.organizationId }, include: { steps: { orderBy: { sequence: "asc" } } }, orderBy: { priority: "asc" } });
   return NextResponse.json({ rules });
 }
@@ -51,7 +51,7 @@ export async function POST(req: NextRequest) {
     });
     return NextResponse.json({ rule: full }, { status: 201 });
   } catch (e) {
-    return NextResponse.json({ error: errorMessage(e) }, { status: 500 });
+    return failed("admin/approval-rules POST", e);
   }
 }
 
@@ -70,6 +70,6 @@ export async function DELETE(req: NextRequest) {
     });
     return NextResponse.json({ success: true });
   } catch (e) {
-    return NextResponse.json({ error: errorMessage(e) }, { status: 500 });
+    return failed("admin/approval-rules DELETE", e);
   }
 }

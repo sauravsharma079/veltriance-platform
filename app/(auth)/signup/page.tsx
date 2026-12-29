@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
+import { errorMessage } from "@/lib/errors";
 
 export default function SignupPage() {
   const [name, setName] = useState("");
@@ -27,7 +28,7 @@ export default function SignupPage() {
     });
     setLoading(false);
     if (error) {
-      setError(error.message);
+      setError(errorMessage(error, "Your account couldn't be created. Please try again"));
       return;
     }
     setSubmitted(true);

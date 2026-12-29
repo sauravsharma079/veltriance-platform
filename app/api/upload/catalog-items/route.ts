@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { resolveUploadActor } from "@/lib/api-auth";
 import { logAudit } from "@/lib/audit";
 import { errorMessage } from "@/lib/errors";
+import { failed } from "@/lib/api-error";
 
 export async function POST(req: NextRequest) {
   try {
@@ -64,7 +65,7 @@ export async function POST(req: NextRequest) {
           results.created++;
         }
       } catch (e) {
-        results.errors.push(`Row "${row.name || row.sku}": ${errorMessage(e)?.split("\n")[0]}`);
+        results.errors.push(`Row "${row.name || row.sku}": ${errorMessage(e, "couldn't be saved")}`);
       }
     }
 
@@ -73,5 +74,5 @@ export async function POST(req: NextRequest) {
       details: { created: results.created, updated: results.updated, total: rows.length } });
 
     return NextResponse.json(results);
-  } catch (e) { return NextResponse.json({ error: errorMessage(e) }, { status: 500 }); }
+  } catch (e) { return failed("upload/catalog-items POST", e); }
 }

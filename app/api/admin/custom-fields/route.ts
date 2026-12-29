@@ -4,7 +4,8 @@ import { CustomFieldEntity } from "@prisma/client";
 import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentOrganization, getMemberOrganization } from "@/lib/tenant";
-import { errorMessage } from "@/lib/errors";
+import { failed } from "@/lib/api-error";
+import { problem } from "@/lib/errors";
 
 async function requireAdmin() {
   const supabase = await createClient();
@@ -27,9 +28,9 @@ export async function GET(req: NextRequest) {
   try {
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return NextResponse.json({ fields: [] });
+    if (!user) return NextResponse.json({ error: "You're not signed in. Sign in and try again" }, { status: 401 });
     const org = await getMemberOrganization(user.id);
-    if (!org) return NextResponse.json({ fields: [] });
+    if (!org) return NextResponse.json({ error: "This workspace wasn't found" }, { status: 404 });
 
     const entityParam = req.nextUrl.searchParams.get("entity");
     const entity = entityParam && entityParam in CustomFieldEntity ? (entityParam as CustomFieldEntity) : null;
@@ -48,7 +49,7 @@ export async function GET(req: NextRequest) {
       orderBy: [{ entity: "asc" }, { sortOrder: "asc" }],
     });
     return NextResponse.json({ fields });
-  } catch { return NextResponse.json({ fields: [] }); }
+  } catch (e) { return failed("admin/custom-fields GET", e); }
 }
 
 const createSchema = z.object({
@@ -63,20 +64,14 @@ const createSchema = z.object({
   helpText: z.string().optional(),
 });
 
-function zodErrorMessage(err: z.ZodError): string {
-  const flat = err.flatten();
-  const fieldParts = Object.entries(flat.fieldErrors).map(([k, v]) => `${k}: ${(v as string[] | undefined)?.[0]}`);
-  return [...flat.formErrors, ...fieldParts].join(", ") || "Validation failed";
-}
-
 export async function POST(req: NextRequest) {
   try {
     const ctx = await requireAdmin();
-    if (!ctx) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    if (!ctx) return NextResponse.json({ error: "You don't have permission to do this" }, { status: 403 });
 
     const body = await req.json();
     const parsed = createSchema.safeParse(body);
-    if (!parsed.success) return NextResponse.json({ error: zodErrorMessage(parsed.error) }, { status: 422 });
+    if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
     const d = parsed.data;
     const fieldKey = (d.fieldKey ?? d.name).toLowerCase().replace(/\s+/g, "_").replace(/[^a-z0-9_]/g, "");
 
@@ -98,14 +93,14 @@ export async function POST(req: NextRequest) {
     });
     return NextResponse.json({ field }, { status: 201 });
   } catch (e) {
-    return NextResponse.json({ error: errorMessage(e) }, { status: 500 });
+    return failed("admin/custom-fields POST", e);
   }
 }
 
 export async function DELETE(req: NextRequest) {
   try {
     const ctx = await requireAdmin();
-    if (!ctx) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    if (!ctx) return NextResponse.json({ error: "You don't have permission to do this" }, { status: 403 });
     const { id } = await req.json();
     const existing = await prisma.customField.findUnique({ where: { id } });
     if (!existing || existing.organizationId !== ctx.organization.id)
@@ -113,6 +108,6 @@ export async function DELETE(req: NextRequest) {
     await prisma.customField.delete({ where: { id } });
     return NextResponse.json({ success: true });
   } catch (e) {
-    return NextResponse.json({ error: errorMessage(e) }, { status: 500 });
+    return failed("admin/custom-fields DELETE", e);
   }
 }

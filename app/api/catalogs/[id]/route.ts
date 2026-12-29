@@ -4,7 +4,8 @@ import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentOrganization } from "@/lib/tenant";
 import { resolveReadActor } from "@/lib/api-auth";
-import { errorMessage } from "@/lib/errors";
+import { failed } from "@/lib/api-error";
+import { problem } from "@/lib/errors";
 
 async function requireAdmin() {
   const supabase = await createClient();
@@ -38,7 +39,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     });
     if (!catalog) return NextResponse.json({ error: "Not found" }, { status: 404 });
     return NextResponse.json({ catalog });
-  } catch (e) { return NextResponse.json({ error: errorMessage(e) }, { status: 500 }); }
+  } catch (e) { return failed("catalogs/[id] GET", e); }
 }
 
 const emptyToUndefined = (v: unknown) => (v === "" ? undefined : v);
@@ -57,40 +58,34 @@ const updateSchema = z.object({
   cxmlSharedSecret: z.preprocess(emptyToUndefined, z.string().optional()),
 });
 
-function zodErrorMessage(err: z.ZodError): string {
-  const flat = err.flatten();
-  const fieldParts = Object.entries(flat.fieldErrors).map(([k, v]) => `${k}: ${(v as string[] | undefined)?.[0]}`);
-  return [...flat.formErrors, ...fieldParts].join(", ") || "Validation failed";
-}
-
 export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await ctx.params;
     const adminCtx = await requireAdmin();
-    if (!adminCtx) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    if (!adminCtx) return NextResponse.json({ error: "You don't have permission to do this" }, { status: 403 });
 
     const existing = await prisma.catalog.findFirst({ where: { id, organizationId: adminCtx.organization.id } });
     if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
     const body = await req.json();
     const parsed = updateSchema.safeParse(body);
-    if (!parsed.success) return NextResponse.json({ error: zodErrorMessage(parsed.error) }, { status: 422 });
+    if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
 
     const catalog = await prisma.catalog.update({ where: { id }, data: parsed.data, select: CATALOG_SELECT });
     return NextResponse.json({ catalog });
-  } catch (e) { return NextResponse.json({ error: errorMessage(e) }, { status: 500 }); }
+  } catch (e) { return failed("catalogs/[id] PATCH", e); }
 }
 
 export async function DELETE(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await ctx.params;
     const adminCtx = await requireAdmin();
-    if (!adminCtx) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    if (!adminCtx) return NextResponse.json({ error: "You don't have permission to do this" }, { status: 403 });
 
     const existing = await prisma.catalog.findFirst({ where: { id, organizationId: adminCtx.organization.id } });
     if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
     await prisma.catalog.delete({ where: { id } });
     return NextResponse.json({ ok: true });
-  } catch (e) { return NextResponse.json({ error: errorMessage(e) }, { status: 500 }); }
+  } catch (e) { return failed("catalogs/[id] DELETE", e); }
 }

@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Eye, X } from "lucide-react";
+import { request } from "@/lib/request";
 
 export function ImpersonationBanner({
   userName,
@@ -18,7 +19,7 @@ export function ImpersonationBanner({
 
   async function handleExit() {
     setExiting(true);
-    await fetch("/api/admin/impersonate", { method: "DELETE" });
+    await request("/api/admin/impersonate", { method: "DELETE" });
     router.push("/dashboard/admin");
     router.refresh();
   }

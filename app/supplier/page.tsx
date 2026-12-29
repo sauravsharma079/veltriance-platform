@@ -5,6 +5,8 @@ import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { ACCEPT, FILE_HELP } from "@/lib/file-help";
 import { mayAttach } from "@/lib/invoice-rules";
+import { request } from "@/lib/request";
+import { CouldntLoad } from "@/components/LoadProblem";
 
 type PO = { id: string; poNumber: string; status: string; currency: string; totalAmount: string; expectedDelivery: string | null };
 type Inv = { id: string; invoiceNumber: string; status: string; currency: string; totalAmount: string; dueDate: string | null; paidAt: string | null; paymentReference: string | null; rejectionReason: string | null; mine: boolean; hasFile: boolean; purchaseOrder: { poNumber: string } | null };
@@ -19,7 +21,7 @@ function Login({ expired }: { expired: boolean }) {
   const [email, setEmail] = useState(""); const [sent, setSent] = useState(false); const [err, setErr] = useState<string | null>(null); const [busy, setBusy] = useState(false);
   async function go() {
     setBusy(true); setErr(null);
-    const r = await fetch("/api/supplier/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email }) });
+    const r = await request("/api/supplier/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email }) });
     setBusy(false);
     if (r.ok) setSent(true); else setErr((await r.json().catch(() => null))?.error ?? "Something went wrong");
   }
@@ -48,7 +50,7 @@ function OwnFile({ inv, done }: { inv: Inv; done: () => void }) {
     if (!file) return;
     setBusy(true); setErr(null);
     const body = new FormData(); body.set("file", file);
-    const r = await fetch(`/api/supplier/invoices/${inv.id}/file`, { method: "POST", body }).catch(() => null);
+    const r = await request(`/api/supplier/invoices/${inv.id}/file`, { method: "POST", body }).catch(() => null);
     setBusy(false);
     if (r?.ok) done(); else setErr((await r?.json().catch(() => null))?.error ?? "The file didn't upload. Try again.");
   }
@@ -59,12 +61,13 @@ function OwnFile({ inv, done }: { inv: Inv; done: () => void }) {
 
 function Portal() {
   const expired = useSearchParams().get("expired") === "1";
-  const [d, setD] = useState<Data | null>(null); const [state, setState] = useState<"loading" | "out" | "in">("loading");
-  const load = useCallback(async () => { const r = await fetch("/api/supplier/overview"); if (!r.ok) { setState("out"); return; } setD(await r.json()); setState("in"); }, []);
+  const [d, setD] = useState<Data | null>(null); const [state, setState] = useState<"loading" | "out" | "in" | "broken">("loading");
+  const load = useCallback(async () => { const r = await request("/api/supplier/overview"); if (!r.ok) { setState(s => (r.status < 500 ? "out" : s === "in" ? s : "broken")); return; } setD(await r.json()); setState("in"); }, []);
   useEffect(() => { load(); }, [load]);
-  async function logout() { await fetch("/api/supplier/logout", { method: "POST" }); setD(null); setState("out"); }
+  async function logout() { await request("/api/supplier/logout", { method: "POST" }); setD(null); setState("out"); }
 
   if (state === "loading") return <div className="p-8 text-sm text-gray-400">Loading…</div>;
+  if (state === "broken") return <div className="p-8"><CouldntLoad /></div>;
   if (state === "out" || !d) return <Login expired={expired} />;
   const todo = d.purchaseOrders.filter(p => p.status === "SENT");
   return (
