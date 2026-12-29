@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
+import { supplierSideProblem } from "@/lib/contract-invites";
 import { supplierAccess } from "@/lib/supplier-access";
 import { problem } from "@/lib/errors";
 
@@ -23,6 +24,8 @@ export async function POST(req: NextRequest, ctx: Ctx) {
   if ("error" in a) return a.error;
   const parsed = contactSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
+  const wrong = await supplierSideProblem(a.org.id, [parsed.data.email]);
+  if (wrong) return NextResponse.json({ error: wrong }, { status: 422 });
   if (parsed.data.isPrimary) await prisma.supplierContact.updateMany({ where: { supplierId: id }, data: { isPrimary: false } });
   const contact = await prisma.supplierContact.create({ data: { ...parsed.data, supplierId: id } });
   await logAudit({ organizationId: a.org.id, userId: a.profile.id, userName: a.profile.name, action: "UPDATED", entity: "SUPPLIER", entityId: id, entityLabel: a.supplier.name, details: { contactAdded: contact.email } });

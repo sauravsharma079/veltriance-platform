@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { sendEmail } from "@/lib/email";
+import { supplierSideProblem } from "@/lib/contract-invites";
 import { publicBaseUrl } from "@/lib/contracts";
 import { signLink, verifyLink } from "@/lib/signed-links";
 
@@ -15,13 +16,15 @@ export function sessionCookie(supplierId: string, email: string) {
   return { name: SESSION_COOKIE, value: signLink("supplier-session", { s: supplierId, m: email }, SESSION_DAYS), options: { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax" as const, path: "/", maxAge: SESSION_DAYS * 86_400 } };
 }
 
-/** The supplier, if it's active and this address is still one of its contacts: removing someone ends their access. */
-export function supplierForContact(supplierId: string, email: string) {
+/** The supplier, if it's active and this address is still one of its contacts: removing someone ends their access. Never for
+ *  someone in the buyer's own workspace, however their address got there: they could act for both sides. */
+export async function supplierForContact(supplierId: string, email: string) {
   const is = { equals: email, mode: "insensitive" as const };
-  return prisma.supplier.findFirst({
+  const supplier = await prisma.supplier.findFirst({
     where: { id: supplierId, status: "ACTIVE", OR: [{ contactEmail: is }, { contacts: { some: { email: is } } }] },
     select: { id: true, name: true, organizationId: true, organization: { select: { id: true, name: true } } },
   });
+  return supplier && !(await supplierSideProblem(supplier.organizationId, [email])) ? supplier : null;
 }
 
 export type SupplierSession = { supplier: { id: string; name: string; organizationId: string }; organization: { id: string; name: string }; email: string };
@@ -45,10 +48,12 @@ export async function requireSupplier(): Promise<{ s: SupplierSession } | { erro
 /** Emails a sign-in link for every active supplier record this address is a contact on. Silent when there's none. */
 export async function sendLoginLinks(rawEmail: string, origin?: string): Promise<number> {
   const email = rawEmail.trim().toLowerCase();
-  const matches = await prisma.supplier.findMany({
+  const found = await prisma.supplier.findMany({
     where: { status: "ACTIVE", OR: [{ contactEmail: { equals: email, mode: "insensitive" } }, { contacts: { some: { email: { equals: email, mode: "insensitive" } } } }] },
-    select: { id: true, name: true, organization: { select: { name: true } } }, take: 5,
+    select: { id: true, name: true, organizationId: true, organization: { select: { name: true } } }, take: 5,
   });
+  const colleague = await Promise.all(found.map(m => supplierSideProblem(m.organizationId, [email])));
+  const matches = found.filter((_, i) => !colleague[i]);
   if (matches.length === 0) return 0;
   const base = publicBaseUrl(origin);
   const lines = matches.map(m => `  • ${m.name} — ${m.organization.name}\n    ${base}/supplier/enter?t=${encodeURIComponent(signLink("supplier-login", { s: m.id, m: email }, 1))}`).join("\n");
