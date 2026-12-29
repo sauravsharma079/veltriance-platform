@@ -42,6 +42,9 @@
   --color-chart-4: #4f7482;
   --color-chart-5: #b893af;
   --color-chart-6: #d3b45a;
+  /* The one pair compared side by side. Checked to stay apart for colour-blind readers, and 3:1 on white. */
+  --color-ordered: #7f3a75;
+  --color-asked: #7a9f3f;
 }
 
 @theme inline {

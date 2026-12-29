@@ -3,6 +3,8 @@ import { prisma } from "@/lib/prisma";
 import { approvalQueue } from "@/lib/approval-queue";
 import { changeApprovers } from "@/lib/order-change";
 import { getAgent } from "@/lib/agents/registry";
+import { budgetsWithUsage } from "@/lib/budget";
+import { approvalTime, monthly, monthToDate, periodStart, shares, standsOut, type Fact, type Month, type Period, type Share } from "@/lib/dashboard-numbers";
 
 // Everything on the home screen, from live records: what needs this person, where each purchase stands,
 // and what the platform did without anyone. Nothing here is estimated or filled in.
@@ -15,10 +17,19 @@ const AUTOMATIC = ["Policy engine", "Auto-match", "Orchestrator", "Veltriance (a
 export type NeedsYou = { id: string; action: string; title: string; detail: string; href: string; since: Date; amount?: number; currency?: string };
 export type Stage = { key: string; label: string; count: number; value: number; oldest: Date | null; href: string };
 export type Handled = { id: string; text: string; href: string | null; at: Date };
-export type Spend = { quarter: { name: string; value: number }[]; quarterTotal: number; months: { label: string; value: number }[]; change: number | null };
-export type Today = { needs: NeedsYou[]; stages: Stage[]; handled: { items: Handled[]; count: number } | null; spend: Spend; currency: string; otherCurrencies: number };
-
-type Order = { totalAmount: number; createdAt: Date; category: string | null };
+export type Today = { needs: NeedsYou[]; stages: Stage[]; handled: { items: Handled[]; count: number } | null; currency: string; otherCurrencies: number;
+  figures: Figures; months: Month[]; categories: Share[]; suppliers: Share[]; orderedTotal: number; budgets: { id: string; name: string; pct: number; committed: number; amount: number; currency: string; warnPct: number }[]; facts: Fact[];
+  /** Set only while the workspace has no purchases at all: what is still to be done before the first one. */
+  setup: { suppliers: number; rules: number; people: number } | null;
+};
+export type Figures = {
+  waiting: { value: number; count: number; oldest: Date | null };
+  ordered: { value: number; before: number; change: number | null };
+  approval: { days: number | null; before: number | null; count: number };
+  /** Null when this person has no part in paying invoices; they see what is on its way instead. */
+  toPay: { value: number; count: number; overdue: number } | null;
+  arriving: { value: number; count: number; late: number };
+};
 
 /** The currency most records use. Amounts in others are left out of totals rather than added as if equal. */
 export function mainCurrency(list: string[]): string {
@@ -27,39 +38,20 @@ export function mainCurrency(list: string[]): string {
   return [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? "INR";
 }
 
-/** Order value: this quarter by category, the last six months, and month-to-date against the same days last month. */
-export function spendSummary(orders: Order[], now = new Date()): Spend {
-  const y = now.getFullYear(), m = now.getMonth();
-  const sum = (from: Date, to: Date) => orders.reduce((s, o) => (o.createdAt >= from && o.createdAt < to ? s + o.totalAmount : s), 0);
-
-  const byCategory = new Map<string, number>();
-  const quarterStart = new Date(y, m - (m % 3), 1);
-  for (const o of orders) if (o.createdAt >= quarterStart && o.createdAt <= now) { const k = o.category || "No category"; byCategory.set(k, (byCategory.get(k) ?? 0) + o.totalAmount); }
-  const sorted = [...byCategory].map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value);
-  const quarter = sorted.length > 6 ? [...sorted.slice(0, 5), { name: `${sorted.length - 5} others`, value: sorted.slice(5).reduce((s, c) => s + c.value, 0) }] : sorted;
-
-  const months = Array.from({ length: 6 }, (_, i) => { const from = new Date(y, m - 5 + i, 1); return { label: from.toLocaleString("en-GB", { month: "short" }), value: sum(from, new Date(y, m - 4 + i, 1)) }; });
-
-  const thisStart = new Date(y, m, 1), lastStart = new Date(y, m - 1, 1);
-  // Clamped so that 31 March compares with all of February rather than spilling into March.
-  const before = sum(lastStart, new Date(Math.min(lastStart.getTime() + (now.getTime() - thisStart.getTime()), thisStart.getTime())));
-  const change = before > 0 ? Math.round(((sum(thisStart, new Date(now.getTime() + 1)) - before) / before) * 100) : null;
-  return { quarter, quarterTotal: sorted.reduce((s, c) => s + c.value, 0), months, change };
-}
-
-export async function getToday(user: { id: string; role: string; organizationId: string }, modules: LicenseModule[], now = new Date()): Promise<Today> {
+export async function getToday(user: { id: string; role: string; organizationId: string }, modules: LicenseModule[], period: Period = 6, now = new Date()): Promise<Today> {
   const org = user.organizationId;
   const buyer = user.role === "PROCUREMENT" || user.role === "ADMIN";
   const has = (m: LicenseModule) => modules.includes(m);
   const when = <T,>(on: boolean, q: () => Promise<T[]>): Promise<T[]> => (on ? q() : Promise.resolve([]));
 
-  // Same visibility rules as the requisition and purchase order lists.
+  // The buying team sees the whole workspace. Everyone else sees figures for their own purchases, throughout.
   const reqScope: Prisma.RequisitionWhereInput = { organizationId: org, ...(!buyer && { requestorId: user.id }) };
-  const poScope: Prisma.PurchaseOrderWhereInput = { organizationId: org, ...(user.role === "REQUESTOR" && { OR: [{ createdById: user.id }, { requisition: { requestorId: user.id } }] }) };
   const ownPo: Prisma.PurchaseOrderWhereInput = buyer ? {} : { OR: [{ createdById: user.id }, { requisition: { requestorId: user.id } }] };
-  const since = new Date(now.getFullYear(), now.getMonth() - 5, 1);
+  const poScope: Prisma.PurchaseOrderWhereInput = { organizationId: org, ...ownPo };
+  // At least two months, for the comparison with last month.
+  const from = periodStart(period, now);
 
-  const [approvals, drafts, agentActions, contracts, invoices, vendors, noSupplier, late, evaluations, findings, exceptions, changes, openReqs, openPos, openInvoices, orders] = await Promise.all([
+  const [approvals, drafts, agentActions, contracts, invoices, vendors, noSupplier, late, evaluations, findings, exceptions, changes, openReqs, openPos, openInvoices, orders, asked, decided, budgets, ending] = await Promise.all([
     approvalQueue(user),
     prisma.requisition.findMany({ where: { organizationId: org, requestorId: user.id, status: "DRAFT" }, orderBy: { createdAt: "asc" }, take: 20 }),
     when(buyer && has("AGENTS"), () => prisma.agentAction.findMany({ where: { organizationId: org, status: "PENDING" }, orderBy: { createdAt: "asc" }, take: 50 })),
@@ -73,9 +65,13 @@ export async function getToday(user: { id: string; role: string; organizationId:
     when(buyer && has("SUPPLIER_RISK"), () => prisma.riskException.findMany({ where: { organizationId: org, status: "PENDING", requestedById: { not: user.id } }, include: { supplier: { select: { name: true } } }, orderBy: { createdAt: "asc" }, take: 50 })),
     when(user.role !== "REQUESTOR", () => orderChangesFor(user)),
     prisma.requisition.findMany({ where: { ...reqScope, OR: [{ status: { in: [...IN_APPROVAL] } }, { status: "APPROVED", purchaseOrders: { none: {} } }] }, select: { status: true, requireSourcing: true, sourcingEventId: true, totalAmount: true, currency: true, submittedAt: true, createdAt: true } }),
-    prisma.purchaseOrder.findMany({ where: { ...poScope, status: { in: ["DRAFT", "SENT", "ACKNOWLEDGED", "PARTIALLY_RECEIVED"] } }, select: { status: true, totalAmount: true, currency: true, createdAt: true, issuedAt: true } }),
-    when(buyer && has("INVOICING"), () => prisma.invoice.findMany({ where: { organizationId: org, status: { in: ["RECEIVED", "MATCHED", "EXCEPTION", "APPROVED"] } }, select: { totalAmount: true, currency: true, createdAt: true } })),
-    prisma.purchaseOrder.findMany({ where: { ...poScope, status: { notIn: ["DRAFT", "CANCELLED"] }, createdAt: { gte: since } }, select: { totalAmount: true, currency: true, createdAt: true, requisition: { select: { category: true } }, supplier: { select: { category: true } } } }),
+    prisma.purchaseOrder.findMany({ where: { ...poScope, status: { in: ["DRAFT", "SENT", "ACKNOWLEDGED", "PARTIALLY_RECEIVED"] } }, select: { status: true, totalAmount: true, currency: true, createdAt: true, issuedAt: true, expectedDelivery: true } }),
+    when(buyer && has("INVOICING"), () => prisma.invoice.findMany({ where: { organizationId: org, status: { in: ["RECEIVED", "MATCHED", "EXCEPTION", "APPROVED"] } }, select: { status: true, dueDate: true, totalAmount: true, currency: true, createdAt: true } })),
+    prisma.purchaseOrder.findMany({ where: { ...poScope, status: { notIn: ["DRAFT", "CANCELLED"] }, createdAt: { gte: from } }, select: { totalAmount: true, currency: true, createdAt: true, requisition: { select: { category: true } }, supplier: { select: { id: true, name: true, category: true } } } }),
+    prisma.requisition.findMany({ where: { ...reqScope, status: { notIn: ["DRAFT", "CANCELLED"] }, OR: [{ submittedAt: { gte: from } }, { submittedAt: null, createdAt: { gte: from } }] }, select: { totalAmount: true, currency: true, submittedAt: true, createdAt: true } }),
+    prisma.requisition.findMany({ where: { ...reqScope, status: { in: ["APPROVED", "PO_CREATED"] }, submittedAt: { not: null }, approvalSteps: { some: { status: "APPROVED", decidedAt: { gte: new Date(now.getTime() - 180 * DAY) } } } }, select: { submittedAt: true, approvalSteps: { where: { status: "APPROVED", decidedAt: { not: null } }, select: { decidedAt: true } } } }),
+    when(buyer, () => budgetsWithUsage(org)),
+    when(buyer && has("CONTRACTS"), () => prisma.contract.findMany({ where: { organizationId: org, status: "ACTIVE", endDate: { gte: now, lte: new Date(now.getTime() + 60 * DAY) } }, select: { title: true, endDate: true }, orderBy: { endDate: "asc" } })),
   ]);
 
   const needs: NeedsYou[] = [
@@ -93,7 +89,7 @@ export async function getToday(user: { id: string; role: string; organizationId:
     ...exceptions.map(x => ({ id: `ex-${x.id}`, action: "Decide", title: x.justification, detail: `Risk exception requested for ${x.supplier.name}`, href: `/dashboard/suppliers/${x.supplierId}`, since: x.createdAt })),
   ].sort((a, b) => a.since.getTime() - b.since.getTime());
 
-  const all = [...openReqs, ...openPos, ...openInvoices, ...orders];
+  const all = [...openReqs, ...openPos, ...openInvoices, ...orders, ...asked];
   const currency = mainCurrency(all.map(r => r.currency));
   const stage = (key: string, label: string, href: string, rows: { totalAmount: unknown; currency: string; at: Date }[]): Stage => ({
     key, label, href, count: rows.length,
@@ -111,10 +107,37 @@ export async function getToday(user: { id: string; role: string; organizationId:
     ...(buyer && has("INVOICING") ? [stage("invoice", "Invoices to pay", "/dashboard/invoices", openInvoices.map(i => ({ ...i, at: i.createdAt })))] : []),
   ];
 
+  const mine = <T extends { currency: string; totalAmount: unknown }>(rows: T[]) => rows.filter(r => r.currency === currency).map(r => ({ ...r, amount: Number(r.totalAmount) }));
+  const placed = mine(orders).map(o => ({ ...o, at: o.createdAt }));
+  const inPeriod = placed.filter(o => o.at >= periodStart(period, now));
+  const lateOrders = mine(openPos).filter(p => p.status !== "DRAFT" && p.expectedDelivery && p.expectedDelivery < new Date(now.getTime() - DAY)).map(p => ({ amount: p.amount, dueAt: p.expectedDelivery! }));
+  const payable = mine(openInvoices.filter(i => i.status === "APPROVED")).map(i => ({ ...i, at: i.createdAt }));
+  const overdue = payable.filter(i => i.dueDate && i.dueDate < now);
+  const live = budgets.filter(b => b.active && b.startDate <= now && b.endDate >= now).sort((a, b) => b.pct - a.pct);
+  const links = { requests: "/dashboard/requisitions", orders: buyer ? "/dashboard/purchase-orders" : "/dashboard/requisitions" };
+  const by = (key: string) => stages.find(s => s.key === key)!;
+
+  const [handled, setup] = await Promise.all([
+    buyer ? handledAutomatically(org, now) : null,
+    buyer && all.length === 0 ? Promise.all([prisma.supplier.count({ where: { organizationId: org } }), prisma.approvalRule.count({ where: { organizationId: org } }), prisma.user.count({ where: { organizationId: org } })]).then(([suppliers, rules, people]) => ({ suppliers, rules, people })) : null,
+  ]);
+
   return {
-    needs, stages, currency, otherCurrencies: all.filter(r => r.currency !== currency).length,
-    handled: buyer ? await handledAutomatically(org, now) : null,
-    spend: spendSummary(orders.filter(o => o.currency === currency).map(o => ({ totalAmount: Number(o.totalAmount), createdAt: o.createdAt, category: o.requisition?.category ?? o.supplier?.category ?? null })), now),
+    needs, stages, currency, handled, setup,
+    otherCurrencies: all.filter(r => r.currency !== currency).length,
+    figures: {
+      waiting: { value: by("approval").value, count: by("approval").count, oldest: by("approval").oldest },
+      ordered: monthToDate(placed, now),
+      approval: approvalTime(decided.map(r => ({ sent: r.submittedAt!, decided: new Date(Math.max(...r.approvalSteps.map(s => s.decidedAt!.getTime()))) })), now),
+      toPay: buyer && has("INVOICING") ? { value: payable.reduce((s, i) => s + i.amount, 0), count: payable.length, overdue: overdue.length } : null,
+      arriving: { value: by("delivery").value, count: by("delivery").count, late: lateOrders.length },
+    },
+    months: monthly(mine(asked).map(r => ({ amount: r.amount, at: r.submittedAt ?? r.createdAt })), placed, period, now),
+    orderedTotal: inPeriod.reduce((s, o) => s + o.amount, 0),
+    categories: shares(inPeriod.map(o => ({ name: o.requisition?.category || o.supplier?.category || "No category", amount: o.amount }))),
+    suppliers: shares(inPeriod.map(o => ({ name: o.supplier?.name ?? "No supplier yet", amount: o.amount, ...(o.supplier && buyer && { href: `/dashboard/suppliers/${o.supplier.id}` }) }))),
+    budgets: live.map(b => ({ id: b.id, name: b.name, pct: b.pct, committed: b.committed, amount: b.amount, currency: b.currency, warnPct: b.warnPct })),
+    facts: standsOut({ now, currency, links, waiting: reqAt.filter(r => r.status !== "APPROVED").map(r => ({ amount: r.currency === currency ? Number(r.totalAmount) : null, at: r.at, status: r.status })), late: lateOrders, overdueInvoices: overdue, budgets: live, endingContracts: ending.map(c => ({ title: c.title, endDate: c.endDate! })) }),
   };
 }
 
