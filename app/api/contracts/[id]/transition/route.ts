@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
 import { contractAccess } from "@/lib/contracts-access";
 import { TRANSITIONS } from "@/lib/contracts";
-import { inviteSignatory, type InviteResult } from "@/lib/contract-invites";
+import { inviteSignatory, supplierSideProblem, type InviteResult } from "@/lib/contract-invites";
 import { approvalVerdict, eligibleApprovers, notifyApprovers } from "@/lib/contract-approval";
 import { vendorReadiness } from "@/lib/vendors";
 
@@ -44,6 +44,10 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   // Every contract needs a counterparty on file, so a new vendor is always added — and onboarded — first.
   if (action === "submit" && !contract.supplierId) return NextResponse.json({ error: "Link this contract to a supplier first. For a new vendor, add them in the Details tab — they'll go through supplier onboarding." }, { status: 422 });
   if (action === "terminate" && !reason) return NextResponse.json({ error: "A reason is required to terminate" }, { status: 422 });
+  if (action === "share" || action === "approve") {
+    const wrong = await supplierSideProblem(a.org.id, suppliers.map(s => s.email));
+    if (wrong) return NextResponse.json({ error: wrong }, { status: 422 });
+  }
   let selfApproval = false;
   let recipients: { id: string; name: string; email: string }[] = [];
   if (action === "submit") {
@@ -100,9 +104,9 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   }
   const cinfo = { title: contract.title, contractNumber: contract.contractNumber };
   if (action === "share") {
-    invites = await Promise.all(suppliers.map(s => inviteSignatory({ signatory: s, contract: cinfo, orgName: a.org.name, origin, purpose: "negotiate" })));
+    invites = await Promise.all(suppliers.map(s => inviteSignatory({ signatory: s, contract: cinfo, orgName: a.org.name, origin, purpose: "negotiate", viewerEmail: a.profile.email })));
   } else if (action === "approve") {
-    invites = await Promise.all(contract.signatories.map(s => inviteSignatory({ signatory: s, contract: cinfo, orgName: a.org.name, origin, purpose: "sign" })));
+    invites = await Promise.all(contract.signatories.map(s => inviteSignatory({ signatory: s, contract: cinfo, orgName: a.org.name, origin, purpose: "sign", viewerEmail: a.profile.email })));
   }
 
   await logAudit({
@@ -110,7 +114,6 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     action: action === "approve" ? "APPROVED" : action === "cancel" ? "CANCELLED" : action === "return" ? "REJECTED" : action === "submit" ? "SUBMITTED" : "UPDATED",
     entity: "CONTRACT", entityId: id, entityLabel: `${contract.contractNumber} ${contract.title}`, details: { transition: action, to: rule.to, reason, ...(selfApproval && { selfApproved: true, note: "No other approver was available" }), ...(action === "submit" && { approvers: recipients.map(r => r.name) }) },
   });
-  // Signing links are credentials: they're returned only to the people who run the contract, never to an
-  // Approver (who could otherwise sign on someone else's behalf). Invitees are still emailed either way.
+  // Says who was emailed. Nobody is given anybody else's link: see inviteSignatory.
   return NextResponse.json({ status: rule.to, invites: a.profile.role === "APPROVER" ? [] : invites, notified, selfApproval });
 }

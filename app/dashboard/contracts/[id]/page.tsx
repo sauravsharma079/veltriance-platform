@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Sparkles, Copy, Check, Loader2, Trash2, Send } from "lucide-react";
+import { Sparkles, Loader2, Trash2, Send } from "lucide-react";
 import { ActivityLog } from "@/components/ActivityLog";
 import { diffLines } from "@/lib/diff";
 import { STATUS_STYLE, statusLabel } from "@/lib/contract-ui";
@@ -14,7 +14,7 @@ type Ver = { versionNumber: number; changeNote: string | null; source: string; c
 type Contract = { id: string; contractNumber: string; title: string; type: string; status: string; description: string | null; value: string | null; currency: string; startDate: string | null; endDate: string | null; autoRenew: boolean; noticeDays: number; currentVersion: number; ownerId: string; owner: { id: string; name: string }; supplier: { id: string; name: string; contactEmail: string | null; contactName: string | null; status: string; onboardingStage: string | null } | null; signatories: Sig[]; comments: Comment[]; versions: Ver[]; approvedAt: string | null; publishedAt: string | null; terminationReason: string | null };
 type Proposal = { id: string; tool: string; input: { body?: string; changeNote?: string; message?: string; internal?: boolean }; rationale: string | null; createdAt: string };
 type Approval = { meId: string; meRole: string; canApprove: boolean; selfApproval: boolean; reason: string | null; eligible: { id: string; name: string; role: string }[]; designatedName: string | null };
-type Invite = { signatoryId: string; name: string; email: string; party: string; link: string; emailed: boolean; emailNote?: string };
+type Invite = { signatoryId: string; name: string; email: string; party: string; link?: string; emailed: boolean; emailNote?: string };
 
 const TABS = ["Document", "Negotiation", "Signatures", "Details"] as const;
 const EDITABLE = ["DRAFT", "NEGOTIATION"];
@@ -47,7 +47,7 @@ export default function ContractPage() {
   const [aiInstruction, setAiInstruction] = useState("");
   const [comment, setComment] = useState(""); const [internal, setInternal] = useState(true);
   const [sig, setSig] = useState({ party: "SUPPLIER", name: "", email: "", title: "" });
-  const [copied, setCopied] = useState<string | null>(null);
+  const [fixing, setFixing] = useState<{ id: string; email: string } | null>(null);
   const autoDrafted = useRef(false);
   const loadedOnce = useRef(false);
 
@@ -143,7 +143,8 @@ export default function ContractPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [c]);
 
-  function copy(link: string, key: string) { navigator.clipboard.writeText(link); setCopied(key); setTimeout(() => setCopied(null), 1500); }
+  /** Emails their link again, to a corrected address when one is given. */
+  const sendLink = (sid: string, email?: string) => call(`inv-${sid}`, `/api/contracts/${id}/signatories/${sid}/invite`, "POST", { email }, d => { setInvites([d.invite]); setFixing(null); });
 
   if (error && !c) return <div className="p-8 text-sm text-red-600">{error}</div>;
   if (!c) return <div className="p-8 text-sm text-gray-400">Loading…</div>;
@@ -163,6 +164,7 @@ export default function ContractPage() {
     await setVendor(d.supplier.id);
     setInfo(`${d.supplier.name} was added as a new vendor and is now in your supplier onboarding queue. They'll need to be approved before this contract can be sent for signature.`);
   }
+  const canSend = (s: Sig) => !isApprover && s.status !== "SIGNED" && (c.status === "PENDING_SIGNATURE" || (c.status === "NEGOTIATION" && s.party === "SUPPLIER"));
   const suppliers = c.signatories.filter(s => s.party === "SUPPLIER");
   return (
     <div className="p-8 max-w-5xl space-y-5">
@@ -230,21 +232,16 @@ export default function ContractPage() {
         </div>
       )}
 
-      {/* Links returned by share / approve — the only time they're shown */}
-      {!isApprover && invites.length > 0 && (
-        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 space-y-2">
-          <p className="text-xs font-medium text-emerald-800">Personal links issued. Copy any that weren&apos;t emailed — for security they aren&apos;t shown again (you can re-issue one anytime).</p>
-          {invites.map(i => (
-            <div key={i.signatoryId} className="flex items-center gap-2 text-xs">
-              <span className="w-40 truncate text-gray-700">{i.name} <span className="text-gray-400">({i.party.toLowerCase()})</span></span>
-              <span className={i.emailed ? "text-emerald-700" : "text-amber-700"}>{i.emailed ? "emailed" : "not emailed"}</span>
-              <input readOnly value={i.link} className="flex-1 min-w-0 text-xs border border-gray-200 rounded px-2 py-1 bg-white font-mono" />
-              <button onClick={() => copy(i.link, i.signatoryId)} className={ghost}>{copied === i.signatoryId ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}</button>
-            </div>
-          ))}
-          {invites.some(i => !i.emailed) && <p className="text-xs text-emerald-700">Not every email went out ({invites.find(i => !i.emailed)?.emailNote}).</p>}
-        </div>
-      )}
+      {!isApprover && invites.length > 0 && (() => {
+        const missed = invites.filter(i => !i.emailed), own = missed.find(i => i.link);
+        return (
+          <div role="status" className={`rounded-xl border px-4 py-3 text-sm space-y-1 ${missed.length ? "border-amber-200 bg-amber-50 text-amber-900" : "border-emerald-200 bg-emerald-50 text-emerald-800"}`}>
+            {invites.some(i => i.emailed) && <p>Link emailed to {invites.filter(i => i.emailed).map(i => `${i.name} (${i.email})`).join(", ")}.</p>}
+            {missed.length > 0 && <p>The email to {missed.map(i => `${i.name} (${i.email})`).join(", ")} didn&apos;t go out: {missed[0].emailNote}. Check the address under Signatures and send it again.</p>}
+            {own && <p>Your own copy: <a href={own.link} target="_blank" rel="noopener noreferrer" className="font-medium underline">open the contract to sign</a></p>}
+          </div>
+        );
+      })()}
 
       {olderProposals.length > 0 && (
         <div className="flex items-center gap-3 text-xs text-gray-500">
@@ -359,13 +356,23 @@ export default function ContractPage() {
                   <p className="text-sm font-medium text-gray-900">{s.name} <span className="text-xs font-normal text-gray-400">· {s.party.toLowerCase()}{s.title ? ` · ${s.title}` : ""}</span></p>
                   <p className="text-xs text-gray-400">{s.email}</p>
                   {s.status === "SIGNED" && <p className="text-xs text-emerald-700 mt-1">Signed as “{s.signedName}” on {s.signedAt && new Date(s.signedAt).toLocaleString()} (v{s.signedVersion}) · fingerprint {s.signedDocHash?.slice(0, 12)}…</p>}
+                  {canSend(s) && <p className={`mt-1 text-xs ${s.invitedAt ? "text-gray-500" : "text-amber-700"}`}>{s.invitedAt ? `Link emailed ${new Date(s.invitedAt).toLocaleString()}` : "Hasn't been sent their link yet"}</p>}
+                  {canSend(s) && fixing?.id === s.id && (
+                    <form onSubmit={e => { e.preventDefault(); sendLink(s.id, fixing.email); }} className="mt-2 flex flex-wrap items-center gap-2">
+                      <input required type="email" autoFocus aria-label={`New email for ${s.name}`} value={fixing.email} onChange={e => setFixing({ id: s.id, email: e.target.value })} className="w-64 max-w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+                      <button disabled={!!busy} className={primary}>{busy === `inv-${s.id}` ? "Sending…" : "Save and send"}</button>
+                      <button type="button" onClick={() => setFixing(null)} className={ghost}>Cancel</button>
+                      <p className="basis-full text-xs text-gray-500">The link sent to the old address stops working. The change is kept in the contract&apos;s history.</p>
+                    </form>
+                  )}
                   {s.declineReason && s.status === "PENDING" && <p className="text-xs text-red-600 mt-1">Declined: {s.declineReason}</p>}
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${s.status === "SIGNED" ? "bg-emerald-50 text-emerald-700" : "bg-gray-100 text-gray-500"}`}>{s.status.toLowerCase()}</span>
-                  {!isApprover && s.status !== "SIGNED" && (c.status === "PENDING_SIGNATURE" || (c.status === "NEGOTIATION" && s.party === "SUPPLIER")) && (
-                    <button disabled={!!busy} onClick={() => call(`inv-${s.id}`, `/api/contracts/${id}/signatories/${s.id}/invite`, "POST", undefined, d => setInvites([d.invite]))} className={ghost}>{s.invitedAt ? "Re-issue link" : "Send link"}</button>
-                  )}
+                  {canSend(s) && fixing?.id !== s.id && <>
+                    <button disabled={!!busy} onClick={() => setFixing({ id: s.id, email: s.email })} className={ghost}>Change email</button>
+                    <button disabled={!!busy} onClick={() => sendLink(s.id)} className={ghost}>{busy === `inv-${s.id}` ? "Sending…" : s.invitedAt ? "Send again" : "Send link"}</button>
+                  </>}
                   {!isApprover && ["DRAFT", "NEGOTIATION", "PENDING_APPROVAL"].includes(c.status) && <button onClick={() => call(`del-${s.id}`, `/api/contracts/${id}/signatories/${s.id}`, "DELETE")} className="p-1.5 text-gray-400 hover:text-red-600"><Trash2 className="size-3.5" /></button>}
                 </div>
               </div>
