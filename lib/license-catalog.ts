@@ -22,5 +22,5 @@ export const PLANS: Record<string, { label: string; modules: LicenseModuleKey[] 
 };
 
 export function planLabel(plan: string): string {
-  return PLANS[plan]?.label ?? "Custom";
+  return plan === "TRIAL" ? "Trial" : PLANS[plan]?.label ?? "Custom";
 }

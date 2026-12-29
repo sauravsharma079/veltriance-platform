@@ -3,6 +3,7 @@
 import { BrandMark } from "@/components/BrandMark";
 import { useState, useEffect, useRef, useCallback } from "react";
 import Link from "next/link";
+import { readWorkspaceQuery } from "@/lib/workspace-address";
 import { Search, ArrowRight, Plus, Clock, Building2, ChevronRight, Globe } from "lucide-react";
 
 type Org = { name: string; slug: string };
@@ -59,6 +60,7 @@ export default function LandingPage() {
     window.location.assign(`${proto}//${org.slug}.${base}${portStr}/login`);
   }
 
+  const direct = readWorkspaceQuery(query).slug;
   const showDropdown = focused && (query.length >= 2 || recentWorkspaces.length > 0);
   const showResults = query.length >= 2;
 
@@ -95,7 +97,7 @@ export default function LandingPage() {
             <span className="text-celadon">Veltriance workspace</span>
           </h1>
           <p className="text-white/50 text-sm">
-            Enter your organisation name or workspace URL to continue.
+            Type your full organisation name or workspace address to continue.
           </p>
         </div>
 
@@ -111,7 +113,7 @@ export default function LandingPage() {
               onChange={e => setQuery(e.target.value)}
               onFocus={() => setFocused(true)}
               onBlur={() => setTimeout(() => setFocused(false), 150)}
-              placeholder="Search by organisation name or URL…"
+              placeholder="Full organisation name or address"
               className="w-full bg-transparent text-white placeholder:text-white/30 text-sm pl-11 pr-4 py-4 outline-none rounded-2xl"
             />
             {searching && (
@@ -144,10 +146,11 @@ export default function LandingPage() {
                   </div>
                 ) : !searching ? (
                   <div className="px-4 py-6 text-center">
-                    <p className="text-sm text-white/50">No workspace found for &ldquo;{query}&rdquo;</p>
+                    <p className="text-sm text-white/50">No workspace is called exactly &ldquo;{query}&rdquo;</p>
+                    <p className="text-xs text-white/50 mt-1">Type the full name, or ask a colleague for the address.</p>
                     <Link href="/create-organization"
                       className="inline-flex items-center gap-1.5 text-xs text-celadon mt-2 hover:underline">
-                      <Plus className="size-3" /> Create &ldquo;{query}&rdquo; as a new workspace
+                      <Plus className="size-3" /> Create a new workspace
                     </Link>
                   </div>
                 ) : null
@@ -177,11 +180,11 @@ export default function LandingPage() {
           )}
 
           {/* Direct URL entry hint */}
-          {query.length > 0 && !query.includes(" ") && query.length >= 2 && (
+          {direct && query.length >= 2 && (
             <button
-              onClick={() => goToWorkspace({ name: query, slug: query.toLowerCase() })}
+              onClick={() => goToWorkspace({ name: direct, slug: direct })}
               className="mt-2 w-full flex items-center justify-between text-xs text-white/40 hover:text-white/60 transition-colors px-1">
-              <span>Go directly to <strong className="text-white/60">{query.toLowerCase()}.{rootDomain.replace(/:\d+$/, "")}</strong></span>
+              <span>Go directly to <strong className="text-white/60">{direct}.{rootDomain.replace(/:\d+$/, "")}</strong></span>
               <ArrowRight className="size-3.5" />
             </button>
           )}

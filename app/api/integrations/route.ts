@@ -43,7 +43,7 @@ export async function POST(req: NextRequest) {
     create: { key, name: def.name, organizationId: a.org.id, status: "CONNECTED", config },
     update: { status: "CONNECTED", config, lastError: null },
   });
-  await prisma.integrationLog.create({ data: { integrationId: integration.id, level: "INFO", event: "CONNECTED", message: `Successfully connected to ${def.name}` } });
+  await prisma.integrationLog.create({ data: { integrationId: integration.id, level: "INFO", event: "CONNECTED", message: `Connection details for ${def.name} saved` } });
   await logAudit({ organizationId: a.org.id, userId: a.profile.id, userName: a.profile.name, action: "UPDATED", entity: "INTEGRATION", entityId: integration.id, entityLabel: def.name, details: { connected: true } });
   return NextResponse.json({ integration }, { status: 201 });
 }

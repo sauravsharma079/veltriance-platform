@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { literalMatch, readWorkspaceQuery } from "@/lib/workspace-address";
 
 /**
- * Public endpoint — returns organisation name + slug only.
- * No auth required; no sensitive data is exposed.
- * Used by the root landing page workspace search.
+ * Public, for the landing page. Finds a workspace only by its exact name or address (any capitals),
+ * so nobody can browse who our customers are.
  */
 export async function GET(req: NextRequest) {
   const q = req.nextUrl.searchParams.get("q")?.trim() ?? "";
@@ -13,11 +13,12 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ orgs: [] });
   }
 
+  const { name, slug } = readWorkspaceQuery(q);
   const orgs = await prisma.organization.findMany({
     where: {
       OR: [
-        { name: { contains: q, mode: "insensitive" } },
-        { slug: { contains: q, mode: "insensitive" } },
+        { name: { equals: literalMatch(name), mode: "insensitive" } },
+        ...(slug ? [{ slug }] : []),
       ],
     },
     select: { name: true, slug: true },

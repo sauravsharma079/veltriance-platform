@@ -153,10 +153,9 @@ function IntegrationRow({ integration, onClick }: { integration: Integration; on
   );
 }
 
-function DetailPanel({ integration, onClose, onSync }: {
+function DetailPanel({ integration, onClose }: {
   integration: Integration;
   onClose: () => void;
-  onSync?: () => void;
 }) {
   const cfg  = STATUS_CONFIG[integration.status] ?? STATUS_CONFIG.DISCONNECTED;
   const Icon = cfg.icon;
@@ -178,9 +177,6 @@ function DetailPanel({ integration, onClose, onSync }: {
             <Icon className="size-3" /> {cfg.label}
           </span>
         </div>
-        {onSync && <button onClick={onSync} className="flex items-center gap-1.5 text-xs text-brand border border-brand/20 px-3 py-1.5 rounded-lg hover:bg-brand/5">
-          <RefreshCw className="size-3" /> Sync now
-        </button>}
         <button onClick={onClose} className="text-gray-400 hover:text-gray-600">
           <XCircle className="size-5" />
         </button>
@@ -253,13 +249,11 @@ export default function IntegrationsDashboard() {
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<Integration | null>(null);
   const [filter, setFilter] = useState<"all" | "healthy" | "error" | "disconnected">("all");
-  const [, setSyncing] = useState(false);
-  const [canEdit, setCanEdit] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     const res = await fetch("/api/integrations");
-    if (res.ok) { const d = await res.json(); setIntegrations(d.integrations ?? []); setCanEdit(!!d.canEdit); }
+    if (res.ok) { const d = await res.json(); setIntegrations(d.integrations ?? []); }
     setLoading(false);
   }, []);
 
@@ -287,22 +281,6 @@ export default function IntegrationsDashboard() {
     if (filter === "disconnected") return i.status === "DISCONNECTED";
     return i.id !== null; // "all" shows only configured
   });
-
-  async function handleSync(integration: Integration) {
-    if (!integration.id) return;
-    setSyncing(true);
-    // Simulate a sync ping + log
-    await fetch(`/api/integrations/${integration.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        status: "CONNECTED",
-        logEvent: { level: "INFO", event: "SYNC_START", message: "Manual sync triggered" },
-      }),
-    });
-    setSyncing(false);
-    load();
-  }
 
   return (
     <div className="flex h-page bg-canvas overflow-hidden">
@@ -437,7 +415,6 @@ export default function IntegrationsDashboard() {
         <DetailPanel
           integration={selected}
           onClose={() => setSelected(null)}
-          onSync={canEdit ? () => handleSync(selected) : undefined}
         />
       )}
     </div>

@@ -4,6 +4,7 @@ import { timingSafeEqual } from "crypto";
 import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
 import { seatUsage } from "@/lib/licensing";
+import { upgradeNeedsEndDate } from "@/lib/trial";
 import { ALL_MODULES, PLANS } from "@/lib/license-catalog";
 
 /**
@@ -58,6 +59,9 @@ export async function PUT(req: NextRequest, ctx: { params: Promise<{ slug: strin
   // A named plan brings its modules; explicit modules without a plan make it CUSTOM.
   const plan = d.plan ?? (d.modules ? "CUSTOM" : undefined);
   const modules = (d.modules ?? (plan && plan !== "CUSTOM" ? PLANS[plan].modules : undefined)) as typeof org.licensedModules | undefined;
+
+  if (upgradeNeedsEndDate(org.plan, plan, d.licenseExpiresAt !== undefined))
+    return NextResponse.json({ error: "This workspace is on a trial. Also give licenseExpiresAt: a date, or null for no end date." }, { status: 422 });
 
   if (d.seatLimit) {
     const { used } = await seatUsage(org.id);

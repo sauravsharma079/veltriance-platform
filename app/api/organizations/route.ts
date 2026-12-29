@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
+import { TRIAL_PLAN, trialEnd } from "@/lib/trial";
 import { isValidSlug, isReservedSlug } from "@/lib/tenant";
 
 const createOrgSchema = z.object({
@@ -60,7 +61,7 @@ export async function POST(req: NextRequest) {
   // once they click the confirmation link — see that route for the matching logic.
   if (data.session) {
     const organization = await prisma.organization.create({
-      data: { name: organizationName, slug },
+      data: { name: organizationName, slug, plan: TRIAL_PLAN, licenseExpiresAt: trialEnd() },
     });
     await prisma.user.create({
       data: {

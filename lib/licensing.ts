@@ -3,7 +3,7 @@ import type { LicenseModule } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { MODULE_CATALOG } from "@/lib/license-catalog";
 
-type LicensedOrg = { licensedModules: LicenseModule[]; licenseExpiresAt: Date | null };
+type LicensedOrg = { plan?: string; licensedModules: LicenseModule[]; licenseExpiresAt: Date | null };
 
 export function isLicenseExpired(org: Pick<LicensedOrg, "licenseExpiresAt">): boolean {
   return !!org.licenseExpiresAt && org.licenseExpiresAt.getTime() < Date.now();
@@ -30,7 +30,7 @@ export function moduleGuard(org: LicensedOrg, module: LicenseModule): NextRespon
   const expired = isLicenseExpired(org);
   return NextResponse.json({
     error: expired
-      ? "Your license has expired. Contact your account manager to renew."
+      ? org.plan === "TRIAL" ? "Your trial has ended. Contact info@veltriance.com to continue." : "Your license has expired. Contact your account manager to renew."
       : `${MODULE_CATALOG[module].label} isn't included in your license.`,
     code: expired ? "LICENSE_EXPIRED" : "MODULE_NOT_LICENSED",
     module,

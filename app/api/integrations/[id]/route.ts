@@ -34,7 +34,7 @@ export async function PATCH(req: NextRequest, { params }: P) {
   const existing = await prisma.integration.findFirst({ where: mine(id, a.org.id), select: { id: true, name: true } });
   if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const { status, logEvent } = parsed.data;
-  const integration = await prisma.integration.update({ where: { id }, omit: { config: true }, data: { ...(status && { status }), ...(status === "CONNECTED" && { lastSyncAt: new Date() }) } });
+  const integration = await prisma.integration.update({ where: { id }, omit: { config: true }, data: { ...(status && { status }) } });
   if (logEvent) await prisma.integrationLog.create({ data: { integrationId: id, ...logEvent, meta: { by: a.profile.name } } });
   if (status) await logAudit({ organizationId: a.org.id, userId: a.profile.id, userName: a.profile.name, action: "UPDATED", entity: "INTEGRATION", entityId: id, entityLabel: existing.name, details: { status } });
   return NextResponse.json({ integration });

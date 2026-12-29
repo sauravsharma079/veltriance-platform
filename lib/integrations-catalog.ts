@@ -349,3 +349,9 @@ export const CATEGORIES = [
   { key: "finance",       label: "Finance & Accounting" },
   { key: "communication", label: "Communication"      },
 ] as const;
+
+/** Supplier records can only be sent to an ERP with an address, so those are the connections a test can say something true about. */
+export function canTestConnection(key: string): boolean {
+  const def = INTEGRATION_CATALOG.find(d => d.key === key);
+  return !!def && def.category === "erp" && def.fields.some(f => f.type === "url" && f.required);
+}

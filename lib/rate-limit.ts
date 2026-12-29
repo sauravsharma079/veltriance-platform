@@ -17,6 +17,7 @@ export function limitFor(pathname: string, method: string): { name: string; limi
   if (pathname === "/api/oauth2/token") return { name: "token", limit: 30, windowMs: 60_000 };
   if (pathname === "/api/organizations") return { name: "new-workspace", limit: 5, windowMs: 10 * 60_000 };
   if (pathname === "/api/orgs") return { name: "workspace-search", limit: 30, windowMs: 60_000 };
+  if (pathname === "/api/integrations/test") return { name: "connection-test", limit: 10, windowMs: 60_000 };
   if (pathname.startsWith("/api/public/")) return { name: method === "GET" ? "public-read" : "public-write", limit: method === "GET" ? 60 : 20, windowMs: 60_000 };
   return null;
 }

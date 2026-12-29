@@ -133,7 +133,7 @@ export default function CreateOrganizationPage() {
             {loading ? "Creating workspace…" : "Create workspace"}
           </button>
           <p className="text-xs text-gray-400 text-center !mt-3">
-            You&apos;ll be the first Admin for this workspace — no manual setup needed afterward.
+            Starts a free 14-day trial. You&apos;ll be the workspace&apos;s first Admin.
           </p>
         </form>
       </div>

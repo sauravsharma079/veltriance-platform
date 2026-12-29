@@ -7,6 +7,7 @@ import {
   X, Eye, EyeOff, Loader2,
   Wifi, WifiOff, Zap, Search,
 } from "lucide-react";
+import { canTestConnection } from "@/lib/integrations-catalog";
 
 // ─── Connector catalog ────────────────────────────────────────────────────────
 
@@ -213,7 +214,7 @@ function ConfigPanel({
   const [show, setShow] = useState<Record<string, boolean>>({});
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
-  const [testResult, setTestResult] = useState<"ok" | "fail" | null>(null);
+  const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
   const [step, setStep] = useState<"config" | "sync">("config");
@@ -222,10 +223,14 @@ function ConfigPanel({
 
   async function handleTest() {
     setTesting(true); setTestResult(null);
-    const missing = connector.fields.filter(f => f.required && !config[f.key]?.trim());
-    await new Promise(r => setTimeout(r, 1500));
+    try {
+      const res = await fetch("/api/integrations/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: connector.key, config }) });
+      const d = await res.json().catch(() => null);
+      setTestResult({ ok: res.ok && d?.ok === true, message: d?.message ?? d?.error ?? "The test didn't finish. Try again." });
+    } catch {
+      setTestResult({ ok: false, message: "The test didn't finish. Check your internet connection and try again." });
+    }
     setTesting(false);
-    setTestResult(missing.length ? "fail" : "ok");
   }
 
   async function handleSave() {
@@ -284,7 +289,7 @@ function ConfigPanel({
                       type={f.type === "password" && !show[f.key] ? "password" : "text"}
                       placeholder={f.placeholder}
                       value={config[f.key] ?? ""}
-                      onChange={e => setConfig(c => ({ ...c, [f.key]: e.target.value }))}
+                      onChange={e => { setConfig(c => ({ ...c, [f.key]: e.target.value })); setTestResult(null); }}
                       className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm outline-none focus:border-brand focus:ring-1 focus:ring-brand/20 pr-10 transition-all"
                     />
                     {f.type === "password" && (
@@ -299,14 +304,15 @@ function ConfigPanel({
               ))}
 
               {/* Test connection */}
-              <button onClick={handleTest} disabled={testing} hidden={!canEdit}
+              {canEdit && !canTestConnection(connector.key) && <p className="text-sm text-gray-600">There&apos;s no connection test for {connector.name}, so check the details carefully before saving.</p>}
+              {canEdit && canTestConnection(connector.key) && <button onClick={handleTest} disabled={testing}
                 className="w-full flex items-center justify-center gap-2 border border-gray-200 rounded-xl py-2.5 text-sm font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-50 transition-colors">
                 {testing ? <><Loader2 className="size-4 animate-spin" /> Testing connection…</> : <><Wifi className="size-4" /> Test connection</>}
-              </button>
-              {testResult === "ok"   && <div className="flex items-center gap-2 text-sm text-green-700 bg-green-50 border border-green-200 rounded-xl px-4 py-2.5"><CheckCircle2 className="size-4 shrink-0" /> Connection successful!</div>}
-              {testResult === "fail" && <div className="flex items-center gap-2 text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl px-4 py-2.5"><XCircle className="size-4 shrink-0" /> Could not connect. Check your credentials.</div>}
+              </button>}
+              {testResult?.ok && <div role="status" className="flex items-center gap-2 text-sm text-green-700 bg-green-50 border border-green-200 rounded-xl px-4 py-2.5"><CheckCircle2 className="size-4 shrink-0" /> {testResult.message}</div>}
+              {testResult && !testResult.ok && <div role="alert" className="flex items-center gap-2 text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl px-4 py-2.5"><XCircle className="size-4 shrink-0" /> {testResult.message}</div>}
               {error  && <div className="flex items-center gap-2 text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl px-4 py-2.5"><AlertCircle className="size-4 shrink-0" />{error}</div>}
-              {success && <div className="flex items-center gap-2 text-sm text-green-700 bg-green-50 border border-green-200 rounded-xl px-4 py-2.5"><CheckCircle2 className="size-4 shrink-0" /> Saved successfully.</div>}
+              {success && <div className="flex items-center gap-2 text-sm text-green-700 bg-green-50 border border-green-200 rounded-xl px-4 py-2.5"><CheckCircle2 className="size-4 shrink-0" /> Details saved.</div>}
             </div>
           ) : (
             <div className="space-y-3">
