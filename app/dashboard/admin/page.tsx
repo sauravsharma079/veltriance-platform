@@ -976,7 +976,7 @@ export default function AdminPage() {
             title: "Upload Lookup Values",
             description: "Bulk import departments, GL accounts, cost centers, categories, or any new lookup type — the \"type\" column isn't restricted to a fixed list; any value creates that type if it doesn't exist yet.",
             endpoint: "/api/upload/lookups",
-            templateName: "veltriance_lookups_template",
+            templateName: "ocriwa_lookups_template",
             headers: ["type","code","label","sortOrder"],
             requiredHeaders: ["type","code","label"],
             exampleRows: [
@@ -997,7 +997,7 @@ export default function AdminPage() {
             title: "Bulk Invite Users",
             description: "Upload users to invite. They will be created with PENDING status.",
             endpoint: "/api/upload/users",
-            templateName: "veltriance_users_template",
+            templateName: "ocriwa_users_template",
             headers: ["name","email","role","department","jobTitle"],
             requiredHeaders: ["name","email"],
             exampleRows: [
@@ -1017,7 +1017,7 @@ export default function AdminPage() {
             description: "Bulk import items into this hosted catalog.",
             endpoint: "/api/upload/catalog-items",
             extraBody: { catalogId: showCatalogUpload },
-            templateName: "veltriance_catalog_items_template",
+            templateName: "ocriwa_catalog_items_template",
             headers: ["sku","name","unitPrice","currency","category","itemType","supplier","unit","leadDays","description"],
             requiredHeaders: ["name","category","unit","leadDays","supplier"],
             exampleRows: [
@@ -1038,7 +1038,7 @@ export default function AdminPage() {
             description: "Bulk import segment values (e.g. cost centers, GL accounts) into this chart of accounts. Reference each row's segment by its position number or exact name.",
             endpoint: "/api/upload/coa-values",
             extraBody: { coaId: showCoaValueUpload },
-            templateName: "veltriance_coa_values_template",
+            templateName: "ocriwa_coa_values_template",
             headers: ["segment","code","description"],
             requiredHeaders: ["segment","code","description"],
             exampleRows: [
@@ -1058,7 +1058,7 @@ export default function AdminPage() {
             title: "Upload Commodities",
             description: "Bulk import the 3-level commodity hierarchy. Rows can be in any order — parents don't need to appear before their children.",
             endpoint: "/api/upload/commodities",
-            templateName: "veltriance_commodities_template",
+            templateName: "ocriwa_commodities_template",
             headers: ["code","label","parentCode"],
             requiredHeaders: ["code","label"],
             exampleRows: [

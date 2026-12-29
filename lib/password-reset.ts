@@ -33,7 +33,7 @@ export async function requestPasswordReset(opts: {
   await sendEmail({
     to: user.email,
     subject: `Reset your ${opts.organization.name} password`,
-    text: `Hello ${user.name},\n\nSomeone asked to set a new password for your ${opts.organization.name} account on Veltriance. If that was you, choose one here:\n${link}\n\nThis link can be used once and expires soon. If you didn't ask for this, you can ignore this email — your password won't change.\n\n${opts.organization.name}`,
+    text: `Hello ${user.name},\n\nSomeone asked to set a new password for your ${opts.organization.name} account on Ocriwa. If that was you, choose one here:\n${link}\n\nThis link can be used once and expires soon. If you didn't ask for this, you can ignore this email — your password won't change.\n\n${opts.organization.name}`,
   });
   return "sent";
 }

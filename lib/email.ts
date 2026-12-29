@@ -1,6 +1,6 @@
 // Transactional email via Resend (https://resend.com — free tier, 3,000/month).
 // Set RESEND_API_KEY, and EMAIL_FROM to an address on a domain you've verified
-// in Resend (e.g. "Veltriance <notifications@veltriance.com>"). Until a domain
+// in Resend (e.g. "Ocriwa <notifications@veltriance.com>"). Until a domain
 // is verified Resend only delivers to your own account email.
 
 import { errorDetail } from "@/lib/errors";
@@ -20,7 +20,7 @@ export async function sendEmail(opts: { to: string; subject: string; text: strin
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
       body: JSON.stringify({
-        from: process.env.EMAIL_FROM || "Veltriance <onboarding@resend.dev>",
+        from: process.env.EMAIL_FROM || "Ocriwa <onboarding@resend.dev>",
         to: [opts.to], subject: opts.subject, text: opts.text,
         ...(opts.replyTo && { reply_to: opts.replyTo }),
       }),

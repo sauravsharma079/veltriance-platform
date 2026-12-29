@@ -8,7 +8,7 @@ export default function WorkspaceNotFound() {
         <BrandMark className="size-10 mx-auto mb-5" />
         <h1 className="text-white text-lg font-semibold mb-2">This workspace doesn&apos;t exist</h1>
         <p className="text-white/50 text-sm mb-6">
-          We couldn&apos;t find a Veltriance workspace at this address. Double-check the link you were given, or create a new workspace for your company.
+          We couldn&apos;t find an Ocriwa workspace at this address. Double-check the link you were given, or create a new workspace for your company.
         </p>
         <Link
           href={`${process.env.NODE_ENV === "production" ? "https" : "http"}://${process.env.NEXT_PUBLIC_ROOT_DOMAIN || "localhost:3000"}/create-organization`}

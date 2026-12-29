@@ -17,7 +17,7 @@ test("technical text never reaches the person", () => {
 });
 
 test("messages we wrote pass through unchanged", () => {
-  for (const m of ["This contract is closed", "That email address already belongs to a Veltriance account. Use a different one.", "PO-2026-0012 was already cancelled", "Currency is a three-letter code, like INR", "The PAN and GST numbers don't match", "Enter an amount > 0 and < 100"])
+  for (const m of ["This contract is closed", "That email address already belongs to an Ocriwa account. Use a different one.", "PO-2026-0012 was already cancelled", "Currency is a three-letter code, like INR", "The PAN and GST numbers don't match", "Enter an amount > 0 and < 100"])
     assert.equal(errorMessage(make(m)), m);
 });
 

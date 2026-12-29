@@ -1,4 +1,4 @@
-// Veltriance Procurement Platform — Database Schema
+// Ocriwa Procurement Platform — Database Schema
 // Run `npx prisma db push` after setting DATABASE_URL to sync this to Supabase.
 
 generator client {

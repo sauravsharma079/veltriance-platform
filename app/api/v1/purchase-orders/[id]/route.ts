@@ -40,7 +40,7 @@ export async function PATCH(req: NextRequest, { params }: P) {
   const log = (action: "UPDATED", details: Record<string, unknown>) => logAudit({ organizationId, userName: clientName, action, entity: "PURCHASE_ORDER", entityId: id, entityLabel: e.poNumber, details });
 
   if (editing) {
-    if (e.status !== "DRAFT") return apiErr("The supplier already has this order, so it can't be edited here. Change it in Veltriance so they get the new version", 422);
+    if (e.status !== "DRAFT") return apiErr("The supplier already has this order, so it can't be edited here. Change it in Ocriwa so they get the new version", 422);
     if (status && status !== "SENT") return apiErr("Change the fields and the status in separate requests", 422);
     const saved = await prisma.purchaseOrder.updateMany({ where:{id,status:"DRAFT"}, data: fields });
     if (saved.count === 0) return apiErr("This order was just updated. Read it again and retry", 409);

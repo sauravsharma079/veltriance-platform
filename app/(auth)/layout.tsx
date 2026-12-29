@@ -10,7 +10,7 @@ export default async function AuthLayout({ children }: { children: React.ReactNo
         <div className="text-center mb-8">
           <div className="inline-flex items-center gap-2">
             <BrandMark className="size-8" />
-            <span className="text-xl font-semibold text-white tracking-tight">Veltriance</span>
+            <span className="text-xl font-semibold text-white tracking-tight">Ocriwa</span>
           </div>
           <p className="text-sm text-white/40 mt-1">
             {organization ? organization.name : "Procurement Platform"}

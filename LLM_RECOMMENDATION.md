@@ -1,4 +1,4 @@
-# Veltriance Platform — LLM Agent Recommendation Report
+# Ocriwa Platform — LLM Agent Recommendation Report
 
 > **Purpose:** Strategic guide for where LLM agents should (and must not) be introduced, with cost-saving rationale for each decision.
 
@@ -6,7 +6,7 @@
 
 ## Executive Summary
 
-The Veltriance platform is a procurement SaaS for mid-market enterprises. It is **already architected with agent placeholders** — four UI components are named "agents" and the core NLU file has a comment explicitly saying "replace with an LLM call." The question is not *if* to add LLM — it's *where* the ROI justifies the inference cost, and *where* deterministic code is legally required.
+The Ocriwa platform is a procurement SaaS for mid-market enterprises. It is **already architected with agent placeholders** — four UI components are named "agents" and the core NLU file has a comment explicitly saying "replace with an LLM call." The question is not *if* to add LLM — it's *where* the ROI justifies the inference cost, and *where* deterministic code is legally required.
 
 **Bottom line:** 5 of the 9 identified opportunities have clear, measurable cost savings. The other 4 are strategic differentiators that justify premium pricing.
 
@@ -342,7 +342,7 @@ These are areas where **rule-based deterministic code is the correct and legally
 
 ## Conclusion
 
-The Veltriance platform can be transformed into a genuinely intelligent procurement system with **< ₹60/month in LLM inference cost**, generating over **₹1 lakh/month in measurable savings** for a mid-size client.
+The Ocriwa platform can be transformed into a genuinely intelligent procurement system with **< ₹60/month in LLM inference cost**, generating over **₹1 lakh/month in measurable savings** for a mid-size client.
 
 The most important rule: **LLMs handle understanding, reasoning, and recommendations. Deterministic code handles money, access, and audit trails.** Never cross that boundary.
 

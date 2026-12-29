@@ -7,8 +7,8 @@ const plexSans = IBM_Plex_Sans({ subsets: ["latin", "latin-ext"], variable: "--f
 const plexMono = IBM_Plex_Mono({ subsets: ["latin"], weight: ["400", "500", "600"], variable: "--font-plex-mono", display: "swap" });
 
 export const metadata: Metadata = {
-  title: "Veltriance Procurement Platform",
-  description: "AI-assisted intake, supplier management, and requisition routing for Veltriance.",
+  title: "Ocriwa Procurement Platform",
+  description: "AI-assisted intake, supplier management, and requisition routing for Ocriwa.",
 };
 
 export default function RootLayout({

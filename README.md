@@ -1,7 +1,7 @@
-# Veltriance Procurement Platform
+# Ocriwa Procurement Platform
 
 AI-assisted intake → supplier validation → approval routing → (future) downstream
-ERP requisition creation, built per the Veltriance MVP scope. Multi-tenant:
+ERP requisition creation, built per the Ocriwa MVP scope. Multi-tenant:
 each client company gets its own subdomain and fully isolated data.
 
 ## What's built (Sprints 1–4 of the original roadmap, now multi-tenant)

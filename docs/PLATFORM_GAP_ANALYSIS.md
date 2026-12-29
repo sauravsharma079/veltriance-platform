@@ -1,4 +1,4 @@
-# Veltriance — gap analysis and build order
+# Ocriwa — gap analysis and build order
 
 Goal: a source-to-pay platform that runs end to end on agents with minimal human touch, credible next to
 Zip and Oro Labs. Written 2026-09-21 from a review of the code (≈27,500 lines, 42 pages, 122 API routes).

@@ -48,7 +48,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
       />
       {daysLeft !== null && (
         <p className="border-b border-gray-200 bg-brand-soft px-4 py-2 text-center text-sm text-ink print:hidden">
-          Free trial: {daysLeft === 1 ? "last day" : `${daysLeft} days left`}. To keep using Veltriance afterwards, contact{" "}
+          Free trial: {daysLeft === 1 ? "last day" : `${daysLeft} days left`}. To keep using Ocriwa afterwards, contact{" "}
           <a href="mailto:info@veltriance.com" className="font-medium text-brand underline">info@veltriance.com</a>.
         </p>
       )}

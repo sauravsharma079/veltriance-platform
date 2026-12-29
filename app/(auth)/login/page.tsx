@@ -44,7 +44,7 @@ export default function LoginPage() {
   return (
     <div>
       <h1 className="text-lg font-semibold text-gray-900 mb-1">Welcome back</h1>
-      <p className="text-sm text-gray-500 mb-6">Sign in to your Veltriance account.</p>
+      <p className="text-sm text-gray-500 mb-6">Sign in to your Ocriwa account.</p>
       <Suspense><LinkProblem /></Suspense>
 
       <button

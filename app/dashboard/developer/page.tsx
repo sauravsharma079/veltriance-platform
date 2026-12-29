@@ -314,7 +314,7 @@ function ApiClients() {
       <div className="flex items-start justify-between">
         <div>
           <h3 className="text-sm font-semibold text-gray-900">OAuth 2.0 API Clients</h3>
-          <p className="text-xs text-gray-500 mt-0.5">Create credentials for external systems to authenticate with the Veltriance API.</p>
+          <p className="text-xs text-gray-500 mt-0.5">Create credentials for external systems to authenticate with the Ocriwa API.</p>
         </div>
         <button onClick={() => setCreating(v => !v)} className="flex items-center gap-1.5 bg-brand text-white text-sm font-medium px-3.5 py-2 rounded-xl hover:bg-brand-hover">
           <Plus className="size-3.5" /> New client
@@ -395,7 +395,7 @@ function ApiClients() {
         <div className="bg-white border border-gray-100 rounded-2xl px-6 py-12 text-center">
           <Zap className="size-8 text-gray-300 mx-auto mb-3" />
           <p className="text-sm font-medium text-gray-500 mb-1">No API clients yet</p>
-          <p className="text-xs text-gray-400">Create a client to let external systems connect to Veltriance.</p>
+          <p className="text-xs text-gray-400">Create a client to let external systems connect to Ocriwa.</p>
         </div>
       ) : (
         <div className="space-y-3">

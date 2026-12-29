@@ -137,7 +137,7 @@ export async function createPurchaseOrder(requisitionId: string, organizationId:
     }));
     await logAudit({ organizationId, userId: actor.id, userName: actor.name, action: "CREATED", entity: "PURCHASE_ORDER", entityId: po.id, entityLabel: po.poNumber, details: { fromRequisition: fullReq.requisitionNumber, ...(multi && { splitOf: fullReq.requisitionNumber }) } });
     if (supplierId) {
-      const sent = await sendPurchaseOrder({ poId: po.id, organizationId, actorName: "Veltriance (auto-sent on approval)" });
+      const sent = await sendPurchaseOrder({ poId: po.id, organizationId, actorName: "Ocriwa (auto-sent on approval)" });
       if ("error" in sent) console.error("[approve] PO auto-send failed, left as DRAFT:", sent.error);
       else po.status = "SENT"; // keep what we return in step with what sendPurchaseOrder just wrote
     }

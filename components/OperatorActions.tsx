@@ -16,7 +16,7 @@ export function OperatorSignIn({ ready }: { ready: boolean }) {
         <h1 className="mt-4 text-lg font-semibold text-gray-900">Manage workspaces</h1>
         {ready ? (
           <>
-            <p className="mt-1 text-sm text-gray-600">For the Veltriance team only.</p>
+            <p className="mt-1 text-sm text-gray-600">For the Ocriwa team only.</p>
             <div className="mt-5"><Field label="Access code"><input type="password" autoComplete="current-password" autoFocus required value={code} onChange={e => setCode(e.target.value)} className={field} /></Field></div>
             <Err>{error}</Err>
             <button disabled={busy} className={`mt-5 w-full ${primary}`}>{busy ? "Checking…" : "Continue"}</button>

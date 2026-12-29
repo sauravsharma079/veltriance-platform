@@ -45,7 +45,7 @@ export function buildPunchOutSetupRequest(p: PunchOutSetupParams): string {
         <Identity>${escapeXml(p.senderIdentity)}</Identity>
         <SharedSecret>${escapeXml(p.sharedSecret)}</SharedSecret>
       </Credential>
-      <UserAgent>Veltriance/1.0</UserAgent>
+      <UserAgent>Ocriwa/1.0</UserAgent>
     </Sender>
   </Header>
   <Request>

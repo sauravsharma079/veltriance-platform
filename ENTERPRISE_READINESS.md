@@ -1,8 +1,8 @@
 > **Superseded.** See [docs/PLATFORM_GAP_ANALYSIS.md](docs/PLATFORM_GAP_ANALYSIS.md) for the current, code-verified gap analysis and build order. This older report predates the sourcing, contracts, onboarding, invoicing and agent work.
 
-# Veltriance Platform — Enterprise Readiness Report
+# Ocriwa Platform — Enterprise Readiness Report
 
-> **Purpose:** A gap analysis of what needs to be built, hardened, and certified before Veltriance can be sold to enterprise customers (500+ employees, regulated industries, large procurement volumes).
+> **Purpose:** A gap analysis of what needs to be built, hardened, and certified before Ocriwa can be sold to enterprise customers (500+ employees, regulated industries, large procurement volumes).
 
 ---
 
@@ -30,7 +30,7 @@ The platform today is a well-structured **MVP for mid-market SMBs**. It has soli
 **Impact:** Every enterprise customer runs Microsoft Entra ID (formerly Azure AD), Okta, or Google Workspace as their identity provider. If your app doesn't support SSO, employees cannot be provisioned/deprovisioned centrally — a hard security policy violation.
 **What to build:**
 - SAML 2.0 or OIDC integration via Supabase's custom SSO feature (available on Pro plan)
-- Automatic user provisioning from the IdP (so when HR adds a new hire, they appear in Veltriance)
+- Automatic user provisioning from the IdP (so when HR adds a new hire, they appear in Ocriwa)
 - SCIM 2.0 provisioning for automated user lifecycle management
 **Effort:** L | **Cost:** Supabase Pro plan upgrade (~$25/month)
 
@@ -327,7 +327,7 @@ The platform today is a well-structured **MVP for mid-market SMBs**. It has soli
 **What each connector needs:**
 - OAuth2 or API key authentication to the target system
 - Vendor master sync (suppliers → ERP vendor records)
-- PO transmission (Veltriance PO → ERP purchase order)
+- PO transmission (Ocriwa PO → ERP purchase order)
 - GL account pull (import COA from ERP instead of manual entry)
 **Effort:** XL per connector
 
@@ -339,7 +339,7 @@ The platform today is a well-structured **MVP for mid-market SMBs**. It has soli
 **What to build:**
 - Slack Bot: send approval request as a Block Kit message with Approve/Reject buttons
 - Teams Bot: similar via Adaptive Cards
-- Action from Slack/Teams updates the Veltriance DB via webhook
+- Action from Slack/Teams updates the Ocriwa DB via webhook
 **Effort:** M per platform
 
 ---

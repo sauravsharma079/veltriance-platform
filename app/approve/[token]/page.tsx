@@ -80,5 +80,5 @@ export default function ApprovePage() {
 }
 
 function Shell({ children }: { children: React.ReactNode }) {
-  return <div className="min-h-screen bg-canvas"><div className="max-w-2xl mx-auto px-5 py-10">{children}<p className="mt-10 text-xs text-gray-400">Secured by Veltriance</p></div></div>;
+  return <div className="min-h-screen bg-canvas"><div className="max-w-2xl mx-auto px-5 py-10">{children}<p className="mt-10 text-xs text-gray-400">Secured by Ocriwa</p></div></div>;
 }

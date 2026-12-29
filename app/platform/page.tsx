@@ -9,11 +9,11 @@ import { isOperatorSession, operatorPageReady, OPERATOR_COOKIE } from "@/lib/ope
 import { prisma } from "@/lib/prisma";
 import { TRIAL_PLAN } from "@/lib/trial";
 
-export const metadata: Metadata = { title: "Workspaces · Veltriance", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: "Workspaces · Ocriwa", robots: { index: false, follow: false } };
 
 const day = (d: Date) => d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 
-/** For whoever runs Veltriance: every customer workspace and its licence. */
+/** For whoever runs Ocriwa: every customer workspace and its licence. */
 export default async function PlatformPage() {
   if (!isOperatorSession((await cookies()).get(OPERATOR_COOKIE)?.value)) return <OperatorSignIn ready={operatorPageReady()} />;
 
@@ -32,7 +32,7 @@ export default async function PlatformPage() {
     <div className="min-h-screen bg-canvas">
       <header className="bg-ink">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3 md:px-8">
-          <span className="flex items-center gap-3 text-sm font-semibold text-white"><BrandMark className="size-7" />Veltriance</span>
+          <span className="flex items-center gap-3 text-sm font-semibold text-white"><BrandMark className="size-7" />Ocriwa</span>
           <OperatorSignOut />
         </div>
       </header>

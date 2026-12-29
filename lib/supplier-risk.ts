@@ -2,7 +2,7 @@ import { prisma } from "@/lib/prisma";
 import type { Supplier, SupplierOnboardingProfile, SupplierDocument } from "@prisma/client";
 import { requirementsFor } from "@/lib/onboarding-requirements";
 
-// Deterministic, explainable risk scoring across the eleven domains of the Veltriance supplier risk
+// Deterministic, explainable risk scoring across the eleven domains of the Ocriwa supplier risk
 // framework (aligned to ISO 31000 / ISO 37001 / ISO 27001-27036 / NIST CSF / OECD Due Diligence
 // Guidance — see docs/PLATFORM_GAP_ANALYSIS.md for the full design). No black-box ML call, no
 // fabricated numbers: a domain is only scored from a real signal in this database, and is listed as

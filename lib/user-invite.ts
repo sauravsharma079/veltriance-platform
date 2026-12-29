@@ -54,7 +54,7 @@ export async function sendUserInvite(opts: {
     const authId = res.data?.user?.id;
     if (res.error || !authId) throw refused(res.error);
     // This link signs in as whoever owns that sign-in, so it must never be made for somebody else's account.
-    if (await prisma.user.findFirst({ where: { OR: [{ authId }, { authId: { endsWith: authId } }], id: { not: opts.user.id } }, select: { id: true } })) throw new Error("That email address already belongs to a Veltriance account. Use a different one.");
+    if (await prisma.user.findFirst({ where: { OR: [{ authId }, { authId: { endsWith: authId } }], id: { not: opts.user.id } }, select: { id: true } })) throw new Error("That email address already belongs to an Ocriwa account. Use a different one.");
     // A leftover sign-in nobody uses: whoever set its password must not keep it once the invited person joins.
     const reset = await admin.auth.admin.updateUserById(authId, { password: randomBytes(24).toString("base64url") });
     if (reset.error) throw refused(reset.error);
@@ -66,8 +66,8 @@ export async function sendUserInvite(opts: {
   const link = `${workspaceOrigin(opts.origin)}/auth/accept-invite?token_hash=${encodeURIComponent(hashed)}&type=${type}&token=${inviteToken}`;
   const sent = await sendEmail({
     to: opts.user.email,
-    subject: `${opts.invitedBy} invited you to ${opts.organization.name} on Veltriance`,
-    text: `Hello ${opts.user.name},\n\n${opts.invitedBy} has invited you to join ${opts.organization.name} on Veltriance.\n\nAccept your invitation and set up your account here:\n${link}\n\nThis link can be used once and expires soon. If it stops working, ask ${opts.invitedBy} to send a new invitation.\n\n${opts.organization.name}`,
+    subject: `${opts.invitedBy} invited you to ${opts.organization.name} on Ocriwa`,
+    text: `Hello ${opts.user.name},\n\n${opts.invitedBy} has invited you to join ${opts.organization.name} on Ocriwa.\n\nAccept your invitation and set up your account here:\n${link}\n\nThis link can be used once and expires soon. If it stops working, ask ${opts.invitedBy} to send a new invitation.\n\n${opts.organization.name}`,
   });
   return sent.sent === false ? { emailed: false, link, emailNote: sent.reason } : { emailed: true };
 }

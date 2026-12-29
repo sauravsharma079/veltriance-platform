@@ -4,7 +4,7 @@ import { createVersion } from "@/lib/contract-versions";
 import { defineTool, type AgentDef } from "@/lib/agents/runtime";
 import { llmText } from "@/lib/agents/llm";
 
-const AGENT_NAME = "Veltriance Agent";
+const AGENT_NAME = "Ocriwa Agent";
 const MAX_BODY = 15_000; // characters of contract text shown to the model per call
 
 const getContract = defineTool({

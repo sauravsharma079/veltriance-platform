@@ -16,7 +16,7 @@ export function UploadRequisitions() {
             title: "Bulk Upload Requisitions",
             description: "Import purchase requisitions from CSV. All start as DRAFT status.",
             endpoint: "/api/upload/requisitions",
-            templateName: "veltriance_requisitions_template",
+            templateName: "ocriwa_requisitions_template",
             headers: ["title", "category", "amount", "priority", "department", "justification", "supplier", "glAccount", "quantity", "deliveryLocation"],
             requiredHeaders: ["title", "amount"],
             exampleRows: [

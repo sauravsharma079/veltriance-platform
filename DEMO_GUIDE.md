@@ -1,5 +1,5 @@
 
-# Veltriance Platform — Client Demo Guide
+# Ocriwa Platform — Client Demo Guide
 ## Nexcore Technologies Use Case
 
 ---
@@ -135,14 +135,14 @@ Click **Dell Technologies India** →
 
 Click **Connections** →
 
-> *"Veltriance doesn't replace your ERP — it connects to it. Whether you're on SAP, Oracle, NetSuite, or Dynamics 365."*
+> *"Ocriwa doesn't replace your ERP — it connects to it. Whether you're on SAP, Oracle, NetSuite, or Dynamics 365."*
 
 Click **SAP S/4HANA** card →
 - Show the configuration panel
 - *"Once connected, POs flow directly into SAP MM module. COA, vendor master, GL accounts all sync automatically."*
 
 Click **Coupa** card →
-- *"If you're already on Coupa for some spend categories, Veltriance integrates — no double entry."*
+- *"If you're already on Coupa for some spend categories, Ocriwa integrates — no double entry."*
 
 Click **Slack** card →
 - *"Your approvers get approval requests directly in Slack — no need to log into another system."*
@@ -164,12 +164,12 @@ Show:
 
 ## KEY VALUE POINTS TO HIT
 
-| Problem | Veltriance Solution |
+| Problem | Ocriwa Solution |
 |---------|-------------------|
 | "We track POs in Excel" | Real-time dashboard, automated PO creation |
 | "Approvals take a week" | Rule-based workflow, mobile-friendly, Slack integration |
 | "We don't know our spend" | Live spend analytics by category, supplier, cost centre |
-| "Our SAP/Oracle is complex" | Veltriance sits on top — user-friendly front end |
+| "Our SAP/Oracle is complex" | Ocriwa sits on top — user-friendly front end |
 | "Custom fields for our process" | Fully configurable — no code changes |
 | "Vendor risk is a black box" | Supplier scorecard, risk scoring, tier management |
 
@@ -190,7 +190,7 @@ Show:
 > "Fully. You define conditions — amount thresholds, category, department, any combination. No code required."
 
 **"How is this better than SAP Ariba?"**  
-> "Ariba is built for Fortune 500 — complex, expensive, 18-month implementation. Veltriance is built for mid-market India enterprises — 6 weeks to go live, fraction of the cost, and we integrate WITH Ariba if you already use it."
+> "Ariba is built for Fortune 500 — complex, expensive, 18-month implementation. Ocriwa is built for mid-market India enterprises — 6 weeks to go live, fraction of the cost, and we integrate WITH Ariba if you already use it."
 
 ---
 

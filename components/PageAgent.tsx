@@ -157,7 +157,7 @@ function respond(msg: string): string {
 
   // Greetings
   if (/^(hi|hello|hey|sup|yo)\b/.test(m))
-    return "Hello! I'm your Veltriance assistant. I can help you create requisitions, understand PO statuses, configure your workspace, or navigate to any page. What do you need?";
+    return "Hello! I'm your Ocriwa assistant. I can help you create requisitions, understand PO statuses, configure your workspace, or navigate to any page. What do you need?";
 
   // Requisitions
   if (m.includes("create") && (m.includes("req") || m.includes("request") || m.includes("purchase")))
@@ -214,7 +214,7 @@ function respond(msg: string): string {
     return "Go to **Admin → Invite** tab. Enter the person's name, email, and assign them a role:\n\n• **Requestor** — Can create requisitions\n• **Approver** — Can approve requisitions\n• **Procurement** — Can manage POs and suppliers\n• **Admin** — Full workspace access";
 
   if (m.includes("role") || m.includes("permission"))
-    return "Roles in Veltriance:\n\n• **Requestor** — Create and track requisitions\n• **Approver** — Approve or reject requisitions\n• **Procurement** — Manage POs, suppliers, and all requests\n• **Admin** — Everything, plus user and workspace management";
+    return "Roles in Ocriwa:\n\n• **Requestor** — Create and track requisitions\n• **Approver** — Approve or reject requisitions\n• **Procurement** — Manage POs, suppliers, and all requests\n• **Admin** — Everything, plus user and workspace management";
 
   // Help
   if (m.includes("help") || m.includes("what can you") || m.includes("?"))
@@ -298,7 +298,7 @@ export function PageAgent() {
               <Sparkles className="size-4 text-white" />
             </div>
             <div className="flex-1 min-w-0">
-              <p className="text-sm font-semibold text-white leading-tight">Veltriance Assistant</p>
+              <p className="text-sm font-semibold text-white leading-tight">Ocriwa Assistant</p>
               <p className="text-[11px] text-white/60 truncate">{ctx.page}</p>
             </div>
             <button onClick={() => setOpen(false)} className="text-white/50 hover:text-white transition-colors">

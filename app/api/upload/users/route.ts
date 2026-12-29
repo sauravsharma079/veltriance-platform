@@ -29,7 +29,7 @@ export async function POST(req: NextRequest) {
 
         const existing = await prisma.user.findFirst({ where: { email: { equals: email, mode: "insensitive" } }, select: { organizationId: true } });
         if (existing?.organizationId === organizationId) { results.skipped++; continue; }
-        if (existing) { results.errors.push(`"${email}" already belongs to a Veltriance account`); continue; }
+        if (existing) { results.errors.push(`"${email}" already belongs to an Ocriwa account`); continue; }
 
         if (seatsLeft <= 0) { results.errors.push(`"${email}": seat limit reached — no more users can be added`); continue; }
 

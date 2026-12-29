@@ -2,7 +2,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { defineTool, type AgentDef } from "@/lib/agents/runtime";
 
-const AGENT_NAME = "Veltriance Agent";
+const AGENT_NAME = "Ocriwa Agent";
 const TAG = "Renewal alert";
 const COOLDOWN_DAYS = 14;
 const LEAD_DAYS = 30; // start flagging this long before the notice deadline

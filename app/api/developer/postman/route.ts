@@ -132,8 +132,8 @@ export async function GET(req: NextRequest) {
 
   const collection = {
     info: {
-      name: moduleKey ? `Veltriance API — ${moduleKey[0].toUpperCase()}${moduleKey.slice(1)}` : "Veltriance Procurement API",
-      description: "REST API for Veltriance Procurement Platform. Use OAuth 2.0 client credentials to authenticate. Bulk upload endpoints (/api/upload/*) accept the same bearer token and are usable from an external integration, not just the dashboard UI.",
+      name: moduleKey ? `Ocriwa API — ${moduleKey[0].toUpperCase()}${moduleKey.slice(1)}` : "Ocriwa Procurement API",
+      description: "REST API for Ocriwa Procurement Platform. Use OAuth 2.0 client credentials to authenticate. Bulk upload endpoints (/api/upload/*) accept the same bearer token and are usable from an external integration, not just the dashboard UI.",
       schema: "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     },
     variable: [
@@ -147,7 +147,7 @@ export async function GET(req: NextRequest) {
     item,
   };
 
-  const filename = module ? `veltriance_${module}_collection.json` : "veltriance_api_collection.json";
+  const filename = module ? `ocriwa_${module}_collection.json` : "ocriwa_api_collection.json";
   return new NextResponse(JSON.stringify(collection, null, 2), {
     headers: {
       "Content-Type": "application/json",

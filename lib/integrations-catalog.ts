@@ -118,7 +118,7 @@ export const INTEGRATION_CATALOG: IntegrationDef[] = [
     logoInitials: "S4",
     fields: [
       { key: "systemUrl", label: "SAP System URL", type: "url", placeholder: "https://myXXXXXX.s4hana.cloud.sap", required: true, helpText: "Your SAP S/4HANA Cloud URL" },
-      { key: "username", label: "Service User", type: "text", placeholder: "VELTRIANCE_INT", required: true },
+      { key: "username", label: "Service User", type: "text", placeholder: "OCRIWA_INT", required: true },
       { key: "password", label: "Password", type: "password", placeholder: "••••••••••••••••", required: true },
       { key: "clientNumber", label: "Client Number", type: "text", placeholder: "100", required: false },
     ],
@@ -186,7 +186,7 @@ export const INTEGRATION_CATALOG: IntegrationDef[] = [
     logoInitials: "EC",
     fields: [
       { key: "middlewareUrl", label: "Middleware/Gateway URL", type: "url", placeholder: "https://your-sap-gateway.company.com/sap/opu/odata", required: true, helpText: "SAP Gateway or BTP OData endpoint" },
-      { key: "username", label: "Service Account", type: "text", placeholder: "VELTRIANCE_SRV", required: true },
+      { key: "username", label: "Service Account", type: "text", placeholder: "OCRIWA_SRV", required: true },
       { key: "password", label: "Password", type: "password", placeholder: "••••••••••••••••", required: true },
       { key: "systemId", label: "System ID (SID)", type: "text", placeholder: "PRD", required: false },
     ],

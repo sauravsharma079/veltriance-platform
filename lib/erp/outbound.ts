@@ -21,7 +21,7 @@ export class OutboundError extends Error {}
 const publicLookup: LookupFunction = (hostname, options, callback) => {
   dns.lookup(hostname, { ...options, all: true }, (err, found) => {
     if (err) return callback(err, "", 0);
-    if (!found.length || found.some(a => isInternalAddress(a.address))) return callback(new OutboundError("that address is on a private network, which Veltriance can't reach"), "", 0);
+    if (!found.length || found.some(a => isInternalAddress(a.address))) return callback(new OutboundError("that address is on a private network, which Ocriwa can't reach"), "", 0);
     if (options.all) return callback(null, found);
     callback(null, found[0].address, found[0].family);
   });
@@ -44,7 +44,7 @@ export function sendOutbound(address: string, { method, headers = {}, body, time
     try { url = new URL(address); } catch { return reject(new OutboundError("that isn't a full web address")); }
     if (url.protocol !== "https:" && url.protocol !== "http:") return reject(new OutboundError("the address must start with https://"));
     const host = url.hostname.replace(/^\[|\]$/g, "");
-    if (!allowInternal && isIP(host) && isInternalAddress(host)) return reject(new OutboundError("that address is on a private network, which Veltriance can't reach"));
+    if (!allowInternal && isIP(host) && isInternalAddress(host)) return reject(new OutboundError("that address is on a private network, which Ocriwa can't reach"));
 
     const fail = (e: NodeJS.ErrnoException) => reject(e instanceof OutboundError ? e : new OutboundError(REASONS[e.code ?? ""] ?? "the connection failed"));
     const req = (url.protocol === "https:" ? https : http).request(url, {

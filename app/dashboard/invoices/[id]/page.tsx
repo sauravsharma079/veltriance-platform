@@ -82,7 +82,7 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
           )}
           {inv.status === "APPROVED" && (
             <Panel title="Has it been paid?">
-              <p className="mt-1 text-sm text-gray-600">Pay it from your bank or accounts system, then record it here. Veltriance doesn&apos;t move money.</p>
+              <p className="mt-1 text-sm text-gray-600">Pay it from your bank or accounts system, then record it here. Ocriwa doesn&apos;t move money.</p>
               {inv.supplier.status !== "ACTIVE" && <p className="mt-2 text-sm font-medium text-red-700">{inv.supplier.name} is no longer an approved supplier. Check before paying.</p>}
               {notes.length > 0 && <ul className="mt-3 space-y-2">{notes.map((n, k) => <li key={k} className="break-words text-sm text-amber-900">{n.message}</li>)}</ul>}
               <PayInvoice id={inv.id} tells={tells} />

@@ -7,7 +7,7 @@ import { CouldntLoad } from "@/components/LoadProblem";
 type Data = { organization: string; poNumber: string; supplier: string | null; expectedDelivery: string | null; poId: string; canConfirm: boolean; closedReason: string | null; lines: { id: string; description: string; unit: string | null; remaining: number }[] };
 
 function Shell({ children }: { children: React.ReactNode }) {
-  return <div className="min-h-screen bg-canvas"><div className="max-w-xl mx-auto px-5 py-10">{children}<p className="mt-10 text-xs text-gray-400">Secured by Veltriance</p></div></div>;
+  return <div className="min-h-screen bg-canvas"><div className="max-w-xl mx-auto px-5 py-10">{children}<p className="mt-10 text-xs text-gray-400">Secured by Ocriwa</p></div></div>;
 }
 
 export default function ReceivePage() {

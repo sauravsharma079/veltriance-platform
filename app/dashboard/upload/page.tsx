@@ -52,7 +52,7 @@ function downloadTemplate(tab: Tab) {
   const blob = new Blob([rows], { type: "text/csv" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a"); a.href = url;
-  a.download = `veltriance_${tab}_template.csv`; a.click();
+  a.download = `ocriwa_${tab}_template.csv`; a.click();
   URL.revokeObjectURL(url);
 }
 

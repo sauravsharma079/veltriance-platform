@@ -56,7 +56,7 @@ export default function SignupPage() {
   return (
     <div>
       <h1 className="text-lg font-semibold text-gray-900 mb-1">Create your account</h1>
-      <p className="text-sm text-gray-500 mb-6">Get started with Veltriance Procurement.</p>
+      <p className="text-sm text-gray-500 mb-6">Get started with Ocriwa Procurement.</p>
 
       <button
         onClick={handleGoogleSignup}

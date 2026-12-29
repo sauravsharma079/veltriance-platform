@@ -42,7 +42,7 @@ export async function POST(req: NextRequest) {
     if (!email.success || typeof body.name !== "string" || !body.name.trim()) return NextResponse.json({ error: "A name and a valid email address are required" }, { status: 422 });
     const outside = await outsideWorkspace(admin.organizationId, { users: [body.managerId], roles: workspaceRoleIds, groups: contentGroupIds, charts: chartOfAccountIds });
     if (outside) return NextResponse.json({ error: outside }, { status: 422 });
-    if (await emailTaken(email.data)) return NextResponse.json({ error: "That email address already belongs to a Veltriance account" }, { status: 409 });
+    if (await emailTaken(email.data)) return NextResponse.json({ error: "That email address already belongs to an Ocriwa account" }, { status: 409 });
     const user = await prisma.user.create({
       omit: HIDE,
       data: {

@@ -150,7 +150,7 @@ export function ApiClientsTab() {
       <div className="flex items-start justify-between">
         <div>
           <h2 className="text-base font-semibold text-gray-900">API Clients</h2>
-          <p className="text-sm text-gray-500 mt-0.5">Create OAuth 2.0 credentials for external systems to integrate with the Veltriance API.</p>
+          <p className="text-sm text-gray-500 mt-0.5">Create OAuth 2.0 credentials for external systems to integrate with the Ocriwa API.</p>
         </div>
         <button onClick={() => setCreating(v => !v)}
           className="flex items-center gap-1.5 bg-brand text-white text-sm font-medium px-3.5 py-2 rounded-xl hover:bg-brand-hover">
@@ -251,7 +251,7 @@ export function ApiClientsTab() {
         <div className="bg-white border border-gray-100 rounded-2xl px-6 py-14 text-center shadow-sm">
           <Zap className="size-8 text-gray-300 mx-auto mb-3" />
           <p className="text-sm font-medium text-gray-500 mb-1">No API clients yet</p>
-          <p className="text-xs text-gray-400">Create a client to let external systems connect to Veltriance.</p>
+          <p className="text-xs text-gray-400">Create a client to let external systems connect to Ocriwa.</p>
         </div>
       ) : (
         <div className="space-y-3">

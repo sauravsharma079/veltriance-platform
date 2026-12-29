@@ -11,8 +11,8 @@ import { approvalTime, monthly, monthToDate, periodStart, shares, standsOut, typ
 
 const DAY = 86_400_000;
 const IN_APPROVAL = ["SUBMITTED", "MANAGER_APPROVAL", "DIRECTOR_APPROVAL", "PROCUREMENT_REVIEW", "FINANCE_APPROVAL"] as const;
-/** The names automatic work is recorded under in the audit trail. */
-const AUTOMATIC = ["Policy engine", "Auto-match", "Orchestrator", "Veltriance (auto-sent on approval)"];
+/** The names automatic work is recorded under in the audit trail, including the one used before the product was renamed. */
+const AUTOMATIC = ["Policy engine", "Auto-match", "Orchestrator", "Ocriwa (auto-sent on approval)", "Veltriance (auto-sent on approval)"];
 
 export type NeedsYou = { id: string; action: string; title: string; detail: string; href: string; since: Date; amount?: number; currency?: string };
 export type Stage = { key: string; label: string; count: number; value: number; oldest: Date | null; href: string };

@@ -172,7 +172,7 @@ function buildCxmlOrderRequest(po: {
   <Header>
     <From><Credential domain="DUNS"><Identity>${escapeXml(po.organization.name)}</Identity></Credential></From>
     <To><Credential domain="DUNS"><Identity>${escapeXml(po.supplier?.name ?? "Supplier")}</Identity></Credential></To>
-    <Sender><Credential domain="DUNS"><Identity>${escapeXml(po.organization.name)}</Identity></Credential><UserAgent>Veltriance/1.0</UserAgent></Sender>
+    <Sender><Credential domain="DUNS"><Identity>${escapeXml(po.organization.name)}</Identity></Credential><UserAgent>Ocriwa/1.0</UserAgent></Sender>
   </Header>
   <Request>
     <OrderRequest>

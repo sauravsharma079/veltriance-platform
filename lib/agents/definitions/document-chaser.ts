@@ -2,7 +2,8 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { defineTool, type AgentDef } from "@/lib/agents/runtime";
 
-const AGENT_NAME = "Veltriance Agent";
+const AGENT_NAME = "Ocriwa Agent";
+const SENT_AS = { in: [AGENT_NAME, "Veltriance Agent"] }; // its name before the rename, so nobody is chased twice
 const COOLDOWN_DAYS = 7;   // never message the same supplier more often than this
 const WINDOW_DAYS = 30;    // "expiring soon" horizon
 
@@ -29,7 +30,7 @@ const listExpiringDocuments = defineTool({
           organizationId: ctx.organizationId,
           id: { notIn: alreadyQueued },
           status: { in: ["ACTIVE", "PENDING_APPROVAL"] },
-          messages: { none: { fromPortal: false, senderName: AGENT_NAME, createdAt: { gte: daysAgo(COOLDOWN_DAYS) } } },
+          messages: { none: { fromPortal: false, senderName: SENT_AS, createdAt: { gte: daysAgo(COOLDOWN_DAYS) } } },
         },
         OR: [{ expiryDate: { lte: daysAhead(WINDOW_DAYS) } }, { status: "REJECTED" }],
       },
@@ -68,7 +69,7 @@ const sendSupplierMessage = defineTool({
     if (!supplier) throw new Error("Supplier not found");
     if (supplier.status === "BLOCKED" || supplier.status === "INACTIVE") throw new Error(`${supplier.name} is ${supplier.status.toLowerCase()} — not contacting`);
     const recent = await prisma.supplierMessage.findFirst({
-      where: { supplierId: supplier.id, fromPortal: false, senderName: AGENT_NAME, createdAt: { gte: daysAgo(COOLDOWN_DAYS) } },
+      where: { supplierId: supplier.id, fromPortal: false, senderName: SENT_AS, createdAt: { gte: daysAgo(COOLDOWN_DAYS) } },
     });
     if (recent) throw new Error(`${supplier.name} was already contacted in the last ${COOLDOWN_DAYS} days`);
 

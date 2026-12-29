@@ -85,7 +85,7 @@ export default function CreateOrganizationPage() {
         <div className="text-center mb-8">
           <BrandMark className="size-8 mx-auto mb-3" />
           <h1 className="text-xl font-semibold text-white">Create your workspace</h1>
-          <p className="text-sm text-white/40 mt-1">Set up Veltriance Procurement for your company.</p>
+          <p className="text-sm text-white/40 mt-1">Set up Ocriwa Procurement for your company.</p>
         </div>
 
         <form onSubmit={handleSubmit} className="bg-white rounded-2xl shadow-2xl p-8 space-y-3">

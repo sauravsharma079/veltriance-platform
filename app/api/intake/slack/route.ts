@@ -29,7 +29,7 @@ export async function POST(req: NextRequest) {
       const email = info.user?.profile?.email;
       if (!email) return say("I couldn't tell who you are from your Slack profile. Ask your admin to check the app's permissions.");
       const reply = await handleIntakeMessage({ channel: "slack", senderEmail: email, text, origin });
-      await say(reply?.text ?? "I couldn't find a Veltriance account for your Slack email address. Ask your admin to invite you.");
+      await say(reply?.text ?? "I couldn't find an Ocriwa account for your Slack email address. Ask your admin to invite you.");
     } catch (e) { console.error("[intake slack]", errorDetail(e)); await say("Something went wrong — please try again."); }
   });
   return NextResponse.json({ response_type: "ephemeral", text: "On it — reading your request…" });

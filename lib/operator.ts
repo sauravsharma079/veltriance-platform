@@ -1,6 +1,6 @@
 import { createHash, createHmac, timingSafeEqual } from "crypto";
 
-// Whoever runs Veltriance signs in with PLATFORM_ADMIN_SECRET. It has nothing to do with customer accounts,
+// Whoever runs Ocriwa signs in with PLATFORM_ADMIN_SECRET. It has nothing to do with customer accounts,
 // so no customer, Admins included, can reach these controls. Changing the secret signs everyone out.
 
 export const OPERATOR_COOKIE = "vt_operator";

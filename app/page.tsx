@@ -72,7 +72,7 @@ export default function LandingPage() {
       <nav className="flex items-center justify-between px-6 py-4 border-b border-white/10">
         <div className="flex items-center gap-2.5">
           <BrandMark className="size-7" />
-          <span className="text-white font-semibold tracking-tight">Veltriance</span>
+          <span className="text-white font-semibold tracking-tight">Ocriwa</span>
           <span className="text-white/30 text-xs border border-white/20 rounded-full px-2 py-0.5">Enterprise Procurement</span>
         </div>
         <div className="flex items-center gap-3">
@@ -95,7 +95,7 @@ export default function LandingPage() {
           </div>
           <h1 className="text-4xl font-bold text-white leading-tight mb-3">
             Sign in to your<br />
-            <span className="text-celadon">Veltriance workspace</span>
+            <span className="text-celadon">Ocriwa workspace</span>
           </h1>
           <p className="text-white/50 text-sm">
             Type your full organisation name or workspace address to continue.
@@ -228,7 +228,7 @@ export default function LandingPage() {
 
       {/* Footer */}
       <footer className="border-t border-white/10 px-6 py-4 flex items-center justify-between text-xs text-white/30">
-        <span>© {new Date().getFullYear()} Veltriance. All rights reserved.</span>
+        <span>© {new Date().getFullYear()} Ocriwa. All rights reserved.</span>
         <div className="flex items-center gap-4">
           <a href="https://veltriance.com/privacy" className="hover:text-white/50 transition-colors">Privacy</a>
           <a href="https://veltriance.com/terms" className="hover:text-white/50 transition-colors">Terms</a>

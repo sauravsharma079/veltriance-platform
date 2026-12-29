@@ -21,7 +21,7 @@ export default async function ConnectionsPage() {
   return (
     <div className="max-w-6xl px-4 py-8 md:px-8">
       <h1 className="text-2xl font-semibold text-gray-900">Connections</h1>
-      <p className="mt-1 max-w-[68ch] text-sm text-gray-600">Send supplier records from Veltriance to your ERP, so nobody types them twice. You send each one from the supplier&apos;s page. Orders and invoices aren&apos;t sent yet, and nothing is read back from the ERP.</p>
+      <p className="mt-1 max-w-[68ch] text-sm text-gray-600">Send supplier records from Ocriwa to your ERP, so nobody types them twice. You send each one from the supplier&apos;s page. Orders and invoices aren&apos;t sent yet, and nothing is read back from the ERP.</p>
       <section className="mt-8 max-w-3xl">
         <Heading>ERP systems</Heading>
         <ul className="mt-3 divide-y divide-gray-100 rounded-xl border border-gray-200 bg-white">
