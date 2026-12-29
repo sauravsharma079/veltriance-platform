@@ -102,7 +102,7 @@ export function ReceiveGoods({ poId, lines, started }: { poId: string; lines: RL
 type CLine = { id: string; description: string; unit: string | null; quantity: number; unitPrice: number; received: number; fixed: boolean };
 
 /** Changes an order the supplier already has. They're told in the same step. */
-export function ChangeOrder({ po, lines }: { po: { id: string; currency: string; subtotal: number; supplier: string; paymentTerms: string; deliveryAddress: string; notes: string; expectedDelivery: string }; lines: CLine[] }) {
+export function ChangeOrder({ po, lines }: { po: { id: string; currency: string; subtotal: number; taxRate: number; approvedTotal: number; limitPct: number; supplier: string; paymentTerms: string; deliveryAddress: string; notes: string; expectedDelivery: string }; lines: CLine[] }) {
   const { run, error, busy, sending } = useAction();
   const [open, setOpen] = useState(false);
   const start = () => ({ l: Object.fromEntries(lines.map(l => [l.id, { q: String(l.quantity), p: String(l.unitPrice) }])), terms: po.paymentTerms, address: po.deliveryAddress, notes: po.notes, date: po.expectedDelivery });
@@ -110,6 +110,7 @@ export function ChangeOrder({ po, lines }: { po: { id: string; currency: string;
   if (!open) return <button onClick={() => { setF(start()); setOpen(true); }} className={secondary}>Change this order</button>;
 
   const now = lines.reduce((s, l) => s + Math.round(Number(f.l[l.id].q || 0) * Number(f.l[l.id].p || 0) * 100) / 100, 0), diff = Math.round((now - po.subtotal) * 100) / 100;
+  const after = now * (1 + po.taxRate), held = diff > 0 && Math.round(after * 100) > Math.round(po.approvedTotal * (100 + po.limitPct));
   const line = (id: string, k: "q" | "p", x: string) => setF({ ...f, l: { ...f.l, [id]: { ...f.l[id], [k]: x } } });
   return (
     <section className="w-full rounded-xl border border-brand/25 bg-white p-5">
@@ -130,11 +131,37 @@ export function ChangeOrder({ po, lines }: { po: { id: string; currency: string;
         <Field label="Deliver to" wide><input value={f.address} onChange={e => setF({ ...f, address: e.target.value })} className={field} /></Field>
         <Field label="Note to the supplier" wide><textarea rows={2} value={f.notes} onChange={e => setF({ ...f, notes: e.target.value })} className={field} /></Field>
       </div>
-      {diff !== 0 && <p className={`mt-4 text-sm ${diff > 0 ? "text-amber-800" : "text-gray-600"}`}>{diff > 0 ? `This adds ${money(diff, po.currency)} before tax, on top of what was approved.` : `This takes off ${money(-diff, po.currency)} before tax.`} Tax changes in proportion.</p>}
+      {diff !== 0 && <p className={`mt-4 text-sm ${diff > 0 ? "text-amber-800" : "text-gray-600"}`}>{diff > 0 ? `This adds ${money(diff, po.currency)} before tax.` : `This takes off ${money(-diff, po.currency)} before tax.`} Tax changes in proportion.{held && ` It takes the order more than ${po.limitPct}% above the ${money(po.approvedTotal, po.currency)} that was approved, so someone else has to approve it before the supplier is told.`}</p>}
       <Err>{error}</Err>
       <div className="mt-4 flex flex-wrap gap-2.5">
-        <button disabled={busy} className={primary} onClick={async () => { if (await run("change", { url: `/api/purchase-orders/${po.id}/revise`, body: { paymentTerms: f.terms, deliveryAddress: f.address, notes: f.notes, ...(f.date !== po.expectedDelivery && { expectedDelivery: f.date || null }), lineItems: lines.map(l => ({ id: l.id, quantity: Number(f.l[l.id].q), unitPrice: Number(f.l[l.id].p) })) } })) setOpen(false); }}>{sending ? "Sending…" : "Send the change"}</button>
+        <button disabled={busy} className={primary} onClick={async () => { if (await run("change", { url: `/api/purchase-orders/${po.id}/revise`, body: { paymentTerms: f.terms, deliveryAddress: f.address, notes: f.notes, ...(f.date !== po.expectedDelivery && { expectedDelivery: f.date || null }), lineItems: lines.map(l => ({ id: l.id, quantity: Number(f.l[l.id].q), unitPrice: Number(f.l[l.id].p) })) } })) setOpen(false); }}>{sending ? "Sending…" : held ? "Ask for approval" : "Send the change"}</button>
         <button disabled={busy} onClick={() => setOpen(false)} className={secondary}>Cancel</button>
+      </div>
+    </section>
+  );
+}
+
+/** Takes back a change that's still waiting for approval. */
+export function WithdrawChange({ poId }: { poId: string }) {
+  const { run, error, busy } = useAction();
+  return <><Err>{error}</Err><button disabled={busy} onClick={() => run("withdraw", { url: `/api/purchase-orders/${poId}/change`, body: { decision: "WITHDRAW" } })} className={`mt-4 ${secondary}`}>Withdraw the change</button></>;
+}
+
+/** Cancelling can't be undone, so it asks for a reason first and says who will be told. */
+export function CancelOrder({ poId, tells }: { poId: string; tells: string | null }) {
+  const { run, error, setError, busy } = useAction();
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  if (!open) return <button onClick={() => setOpen(true)} className={`${secondary} !text-red-700 hover:!border-red-300`}>Cancel this order</button>;
+  return (
+    <section className="w-full rounded-xl border border-red-200 bg-white p-5">
+      <h2 className="text-base font-semibold text-gray-900">Cancel this order?</h2>
+      <p className="mt-1 text-sm text-gray-600">{tells ?? "It hasn't been sent, so no supplier is involved."} This can&apos;t be undone.</p>
+      <div className="mt-4"><Field label="Reason"><input value={reason} maxLength={500} onChange={e => setReason(e.target.value)} className={field} /></Field></div>
+      <Err>{error}</Err>
+      <div className="mt-4 flex flex-wrap gap-2.5">
+        <button disabled={busy} onClick={() => reason.trim().length < 3 ? setError("Please say why it's being cancelled") : run("cancel", { url: `/api/purchase-orders/${poId}/cancel`, body: { reason: reason.trim() } })} className="h-10 rounded-lg bg-red-700 px-5 text-sm font-semibold text-white transition-colors hover:bg-red-800 disabled:opacity-50">{busy ? "Cancelling…" : "Cancel the order"}</button>
+        <button disabled={busy} onClick={() => { setOpen(false); setError(null); }} className={secondary}>Keep it</button>
       </div>
     </section>
   );

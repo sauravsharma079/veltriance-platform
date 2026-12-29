@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
 import { hasModule } from "@/lib/licensing";
 import { approvalQueue } from "@/lib/approval-queue";
+import { orderChangesFor } from "@/lib/today";
 import { getCurrentOrganization } from "@/lib/tenant";
 
 export async function GET() {
@@ -107,7 +108,12 @@ export async function GET() {
     for (const p of late) invoiceAlerts.push({ id: `late-${p.id}`, type: "delivery_overdue", title: "Delivery overdue", body: `${p.poNumber}${p.supplier ? ` — ${p.supplier.name}` : ""} was due ${p.expectedDelivery!.toLocaleDateString()}`, href: `/dashboard/purchase-orders/${p.id}`, urgent: false, createdAt: p.expectedDelivery!.toISOString() });
   }
 
+  const orderChanges: Notification[] = profile.role === "REQUESTOR" ? [] : (await orderChangesFor({ id: profile.id, organizationId: orgId })).map(c => ({
+    id: `change-${c.id}`, type: "approval_needed", title: "Bigger order needs approval", body: `${c.purchaseOrder.poNumber}, asked for by ${c.requestedBy.name}`, href: `/dashboard/purchase-orders/${c.purchaseOrderId}`, urgent: true, createdAt: c.createdAt.toISOString(),
+  }));
+
   const notifications: Notification[] = [
+    ...orderChanges,
     ...invoiceAlerts,
     ...vendorReviews,
     ...contractApprovals,

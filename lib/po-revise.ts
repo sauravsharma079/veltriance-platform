@@ -30,7 +30,7 @@ export function planRevision(lines: Line[], tax: number, changes: Revision["line
  * Changes an order the supplier already has, and tells them. The two go together: if the supplier can't be
  * reached, the order is put back exactly as it was, so both sides always hold the same version.
  */
-export async function reviseOrder(opts: { organizationId: string; actor: { id: string; name: string }; poId: string; revision: Revision }): Promise<{ status: number; json: unknown }> {
+export async function reviseOrder(opts: { organizationId: string; actor: { id: string; name: string }; poId: string; revision: Revision; /** Set when someone has just approved a bigger total. */ approvedTotal?: number }): Promise<{ status: number; json: unknown }> {
   const { organizationId, actor, poId, revision: v } = opts;
   const po = await prisma.purchaseOrder.findFirst({ where: { id: poId, organizationId }, include: { lineItems: true } });
   if (!po) return { status: 404, json: { error: "Not found" } };
@@ -52,7 +52,7 @@ export async function reviseOrder(opts: { organizationId: string; actor: { id: s
       const ok = await tx.purchaseOrderLineItem.updateMany({ where: { id: l.id, purchaseOrderId: po.id, receivedQty: { lte: l.quantity } }, data: { quantity: l.quantity, unitPrice: l.unitPrice, lineTotal: l.lineTotal } });
       if (ok.count === 0) throw new Error("RECEIVED_MEANWHILE");
     }
-    const moved = await tx.purchaseOrder.updateMany({ where: { id: po.id, status: { in: LIVE_ORDER as never }, changeOrderNumber: po.changeOrderNumber }, data: { ...header, ...(plan.changed.length > 0 && { subtotal: plan.subtotal, taxAmount: plan.taxAmount, totalAmount: plan.totalAmount }) } });
+    const moved = await tx.purchaseOrder.updateMany({ where: { id: po.id, status: { in: LIVE_ORDER as never }, changeOrderNumber: po.changeOrderNumber }, data: { ...header, approvedTotal: opts.approvedTotal ?? po.approvedTotal ?? po.totalAmount, ...(plan.changed.length > 0 && { subtotal: plan.subtotal, taxAmount: plan.taxAmount, totalAmount: plan.totalAmount }) } });
     if (moved.count === 0) throw new Error("CHANGED_MEANWHILE");
     return true;
   }).catch(e => { if (e instanceof Error && /MEANWHILE/.test(e.message)) return false; throw e; });
@@ -62,7 +62,7 @@ export async function reviseOrder(opts: { organizationId: string; actor: { id: s
   if ("error" in sent) {
     await prisma.$transaction([
       ...po.lineItems.filter(l => plan.changed.some(c => c.id === l.id)).map(l => prisma.purchaseOrderLineItem.update({ where: { id: l.id }, data: { quantity: l.quantity, unitPrice: l.unitPrice, lineTotal: l.lineTotal } })),
-      prisma.purchaseOrder.update({ where: { id: po.id }, data: { paymentTerms: po.paymentTerms, deliveryAddress: po.deliveryAddress, notes: po.notes, expectedDelivery: po.expectedDelivery, subtotal: po.subtotal, taxAmount: po.taxAmount, totalAmount: po.totalAmount } }),
+      prisma.purchaseOrder.update({ where: { id: po.id }, data: { approvedTotal: po.approvedTotal, paymentTerms: po.paymentTerms, deliveryAddress: po.deliveryAddress, notes: po.notes, expectedDelivery: po.expectedDelivery, subtotal: po.subtotal, taxAmount: po.taxAmount, totalAmount: po.totalAmount } }),
     ]);
     return { status: sent.status, json: { error: `The order wasn't changed, because the supplier couldn't be told. ${sent.error}` } };
   }

@@ -77,7 +77,8 @@ export async function postReceipt(opts: {
       const now = await tx.purchaseOrderLineItem.findMany({ where: { purchaseOrderId: po.id }, select: { quantity: true, receivedQty: true } });
       const complete = now.every(l => c(num(l.receivedQty)) >= c(num(l.quantity)));
       const any = now.some(l => c(num(l.receivedQty)) > 0);
-      await tx.purchaseOrder.update({ where: { id: po.id }, data: { status: complete ? "RECEIVED" : any ? "PARTIALLY_RECEIVED" : po.status } });
+      const stillOpen = await tx.purchaseOrder.updateMany({ where: { id: po.id, status: { in: RECEIVABLE as never } }, data: { status: complete ? "RECEIVED" : any ? "PARTIALLY_RECEIVED" : po.status } });
+      if (stillOpen.count === 0) throw new ConflictError("closed");
       return { ...created, poStatus: complete ? "RECEIVED" : any ? "PARTIALLY_RECEIVED" : po.status };
     });
         break;
@@ -87,6 +88,7 @@ export async function postReceipt(opts: {
       }
     }
   } catch (e) {
+    if (e instanceof ConflictError && e.message === "closed") return { status: 409, json: { error: "This order was cancelled or closed just now, so the delivery wasn't recorded. Reload to see the latest." } };
     if (e instanceof ConflictError) return { status: 409, json: { error: "Someone else just recorded a receipt for this order and it would now exceed the quantity ordered. Reload to see the latest figures." } };
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") return { status: 409, json: { error: "Please try again — that receipt number was just taken." } };
     throw e;

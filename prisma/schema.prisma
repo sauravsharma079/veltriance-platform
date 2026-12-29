@@ -43,6 +43,7 @@ model Organization {
 
   users           User[]
   suppliers       Supplier[]
+  orderChanges    OrderChange[]
   riskFindings    RiskFinding[]
   riskExceptions  RiskException[]
   requisitions    Requisition[]
@@ -126,6 +127,8 @@ model User {
   approvalSteps         ApprovalStep[]
   supplierRequests      Supplier[]       @relation("SupplierRequestedBy")
   assignedSuppliers     Supplier[]       @relation("SupplierAssignedUser")
+  orderChangesRequested OrderChange[]    @relation("OrderChangeRequestedBy")
+  orderChangesDecided   OrderChange[]    @relation("OrderChangeDecidedBy")
   riskFindingsOwned     RiskFinding[]    @relation("RiskFindingOwner")
   riskFindingsCreated   RiskFinding[]    @relation("RiskFindingCreatedBy")
   riskExceptionsRequested RiskException[] @relation("RiskExceptionRequestedBy")
@@ -677,6 +680,11 @@ model PurchaseOrder {
   issuedAt         DateTime?
   acknowledgedAt   DateTime?
   expectedDelivery DateTime?
+  // What people have approved for this order. Changes are measured against it, so small increases can't add up unseen.
+  // Null until the first change, when it is set to the original total.
+  approvedTotal    Decimal?        @db.Decimal(14, 2)
+  cancelReason     String?
+  changes          OrderChange[]
   // 0 = original PO. Incremented each time a "Revise" (change order) is sent —
   // re-transmits the updated PO to the supplier without needing a whole new PO row.
   changeOrderNumber Int            @default(0)
@@ -692,6 +700,29 @@ model PurchaseOrder {
   receipts         GoodsReceipt[]
   invoices         Invoice[]
   receiptPromptedAt DateTime?  // when we asked the requester to confirm delivery
+}
+
+/// A change that raises an order too far above what was approved. It waits here, untouched, until someone else approves it.
+model OrderChange {
+  id              String        @id @default(uuid())
+  organizationId  String
+  organization    Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  purchaseOrderId String
+  purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  revision        Json
+  totalBefore     Decimal       @db.Decimal(14, 2)
+  totalAfter      Decimal       @db.Decimal(14, 2)
+  status          String        @default("PENDING") // PENDING | APPROVED | REJECTED | WITHDRAWN
+  requestedById   String
+  requestedBy     User          @relation("OrderChangeRequestedBy", fields: [requestedById], references: [id])
+  decidedById     String?
+  decidedBy       User?         @relation("OrderChangeDecidedBy", fields: [decidedById], references: [id])
+  decidedAt       DateTime?
+  comment         String?
+  createdAt       DateTime      @default(now())
+
+  @@index([organizationId, status])
+  @@index([purchaseOrderId])
 }
 
 model PurchaseOrderLineItem {

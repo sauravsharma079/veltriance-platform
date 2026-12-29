@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { cancelBlocker, needsApproval } from "@/lib/order-change";
 import { planRevision } from "@/lib/po-revise";
 import { daysLate, orderHeadline, orderJourney } from "@/lib/order-journey";
 
@@ -35,4 +36,18 @@ test("late: only for orders still due, after a day's grace", () => {
   assert.equal(daysLate(due(0.5), now), 0); assert.equal(daysLate(due(3.2), now), 3); assert.equal(daysLate(due(9, "RECEIVED"), now), 0);
   assert.match(orderHeadline(order(due(3.2)), now), /3 days late/);
   assert.equal(orderHeadline(order({ status: "DRAFT", supplier: null }), now), "Choose a supplier, then send it");
+});
+
+test("increase limit: 10% above what was approved, to the paisa, and cumulative", () => {
+  assert.equal(needsApproval(1000, 1100), false);
+  assert.equal(needsApproval(1000, 1100.01), true);
+  assert.equal(needsApproval(1000, 900), false);
+  assert.equal(needsApproval(1000, 1080 * 1.08), true, "two 8% rises count together");
+  assert.equal(needsApproval(0, 1), true);
+});
+test("cancelling: only before anything arrives or is billed", () => {
+  const c = (status: string, received = false, liveInvoices = 0) => cancelBlocker({ status, received, liveInvoices });
+  for (const s of ["DRAFT", "SENT", "ACKNOWLEDGED"]) assert.equal(c(s), null);
+  assert.match(c("PARTIALLY_RECEIVED", true)!, /already arrived/); assert.match(c("SENT", true)!, /already arrived/);
+  assert.match(c("SENT", false, 1)!, /invoice/); assert.match(c("RECEIVED")!, /finished/); assert.match(c("CANCELLED")!, /already cancelled/);
 });

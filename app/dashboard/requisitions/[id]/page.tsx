@@ -85,7 +85,7 @@ export default async function RequisitionPage({ params }: { params: Promise<{ id
           {deciding && (
             <Panel title="Your decision">
               {facts.length > 0 && <Facts facts={facts} />}
-              <DecisionForm requisitionId={req.id} />
+              <DecisionForm url={`/api/requisitions/${req.id}/approve`} />
             </Panel>
           )}
           {!deciding && inApproval && buyer && req.policyException && <Panel title="Flagged when it was submitted"><Facts facts={facts.slice(0, 1)} /></Panel>}
@@ -95,7 +95,7 @@ export default async function RequisitionPage({ params }: { params: Promise<{ id
               <SubmitDraft requisitionId={req.id} />
             </Panel>
           )}
-          {req.status === "REJECTED" && own && (
+          {own && (req.status === "REJECTED" || (req.purchaseOrders.length > 0 && req.purchaseOrders.every(p => p.status === "CANCELLED"))) && (
             <Panel title="Still need this?">
               <p className="mt-1 text-sm text-gray-600">Raise it again and everything you entered is filled in, so you only change what was asked for.</p>
               <Link href={`/dashboard/intake/form?clone=${req.id}`} className="mt-4 inline-flex h-10 items-center rounded-lg bg-brand px-5 text-sm font-semibold text-white transition-colors hover:bg-brand-hover">Raise it again</Link>

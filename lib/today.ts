@@ -1,6 +1,7 @@
 import type { LicenseModule, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { approvalQueue } from "@/lib/approval-queue";
+import { changeApprovers } from "@/lib/order-change";
 import { getAgent } from "@/lib/agents/registry";
 
 // Everything on the home screen, from live records: what needs this person, where each purchase stands,
@@ -58,7 +59,7 @@ export async function getToday(user: { id: string; role: string; organizationId:
   const ownPo: Prisma.PurchaseOrderWhereInput = buyer ? {} : { OR: [{ createdById: user.id }, { requisition: { requestorId: user.id } }] };
   const since = new Date(now.getFullYear(), now.getMonth() - 5, 1);
 
-  const [approvals, drafts, agentActions, contracts, invoices, vendors, noSupplier, late, evaluations, findings, exceptions, openReqs, openPos, openInvoices, orders] = await Promise.all([
+  const [approvals, drafts, agentActions, contracts, invoices, vendors, noSupplier, late, evaluations, findings, exceptions, changes, openReqs, openPos, openInvoices, orders] = await Promise.all([
     approvalQueue(user),
     prisma.requisition.findMany({ where: { organizationId: org, requestorId: user.id, status: "DRAFT" }, orderBy: { createdAt: "asc" }, take: 20 }),
     when(buyer && has("AGENTS"), () => prisma.agentAction.findMany({ where: { organizationId: org, status: "PENDING" }, orderBy: { createdAt: "asc" }, take: 50 })),
@@ -70,6 +71,7 @@ export async function getToday(user: { id: string; role: string; organizationId:
     when(buyer && has("SOURCING"), () => prisma.sourcingEvent.findMany({ where: { organizationId: org, status: "EVALUATION" }, orderBy: { updatedAt: "asc" }, take: 50 })),
     when(buyer && has("SUPPLIER_RISK"), () => prisma.riskFinding.findMany({ where: { organizationId: org, status: { not: "CLOSED" }, dueDate: { lt: now } }, include: { supplier: { select: { name: true } } }, orderBy: { dueDate: "asc" }, take: 50 })),
     when(buyer && has("SUPPLIER_RISK"), () => prisma.riskException.findMany({ where: { organizationId: org, status: "PENDING", requestedById: { not: user.id } }, include: { supplier: { select: { name: true } } }, orderBy: { createdAt: "asc" }, take: 50 })),
+    when(user.role !== "REQUESTOR", () => orderChangesFor(user)),
     prisma.requisition.findMany({ where: { ...reqScope, OR: [{ status: { in: [...IN_APPROVAL] } }, { status: "APPROVED", purchaseOrders: { none: {} } }] }, select: { status: true, requireSourcing: true, sourcingEventId: true, totalAmount: true, currency: true, submittedAt: true, createdAt: true } }),
     prisma.purchaseOrder.findMany({ where: { ...poScope, status: { in: ["DRAFT", "SENT", "ACKNOWLEDGED", "PARTIALLY_RECEIVED"] } }, select: { status: true, totalAmount: true, currency: true, createdAt: true, issuedAt: true } }),
     when(buyer && has("INVOICING"), () => prisma.invoice.findMany({ where: { organizationId: org, status: { in: ["RECEIVED", "MATCHED", "EXCEPTION", "APPROVED"] } }, select: { totalAmount: true, currency: true, createdAt: true } })),
@@ -87,6 +89,7 @@ export async function getToday(user: { id: string; role: string; organizationId:
     ...late.map(p => ({ id: `la-${p.id}`, action: "Chase", title: `${p.poNumber}${p.supplier ? ` from ${p.supplier.name}` : ""}`, detail: "Delivery is overdue", href: `/dashboard/purchase-orders/${p.id}`, since: p.expectedDelivery!, amount: Number(p.totalAmount), currency: p.currency })),
     ...evaluations.map(e => ({ id: `ev-${e.id}`, action: "Award", title: e.title, detail: `Bidding on ${e.eventNumber} has closed`, href: `/dashboard/sourcing/${e.id}`, since: e.updatedAt })),
     ...findings.map(f => ({ id: `fi-${f.id}`, action: "Resolve", title: f.description, detail: `Overdue risk finding on ${f.supplier.name}`, href: `/dashboard/suppliers/${f.supplierId}`, since: f.dueDate! })),
+    ...changes.map(c => ({ id: `ch-${c.id}`, action: "Approve", title: `Bigger order: ${c.purchaseOrder.poNumber}${c.purchaseOrder.supplier ? ` from ${c.purchaseOrder.supplier.name}` : ""}`, detail: `${c.requestedBy.name} wants to raise the total`, href: `/dashboard/purchase-orders/${c.purchaseOrderId}`, since: c.createdAt, amount: Number(c.totalAfter), currency: c.purchaseOrder.currency })),
     ...exceptions.map(x => ({ id: `ex-${x.id}`, action: "Decide", title: x.justification, detail: `Risk exception requested for ${x.supplier.name}`, href: `/dashboard/suppliers/${x.supplierId}`, since: x.createdAt })),
   ].sort((a, b) => a.since.getTime() - b.since.getTime());
 
@@ -113,6 +116,13 @@ export async function getToday(user: { id: string; role: string; organizationId:
     handled: buyer ? await handledAutomatically(org, now) : null,
     spend: spendSummary(orders.filter(o => o.currency === currency).map(o => ({ totalAmount: Number(o.totalAmount), createdAt: o.createdAt, category: o.requisition?.category ?? o.supplier?.category ?? null })), now),
   };
+}
+
+/** Order increases this person may approve. */
+export async function orderChangesFor(user: { id: string; organizationId: string }) {
+  const pending = await prisma.orderChange.findMany({ where: { organizationId: user.organizationId, status: "PENDING" }, include: { purchaseOrder: { select: { poNumber: true, currency: true, supplier: { select: { name: true } } } }, requestedBy: { select: { name: true } } }, orderBy: { createdAt: "asc" }, take: 50 });
+  const mine = await Promise.all(pending.map(async c => (await changeApprovers(c)).people.some(p => p.id === user.id)));
+  return pending.filter((_, i) => mine[i]);
 }
 
 /** What the platform finished in the last seven days with nobody involved, read back from the audit trail. */

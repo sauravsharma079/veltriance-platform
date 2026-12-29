@@ -3,12 +3,12 @@
 import { useState } from "react";
 import { useAction } from "@/components/useAction";
 
-export function DecisionForm({ requisitionId }: { requisitionId: string }) {
+/** Approve or reject: a request, or a change to an order. */
+export function DecisionForm({ url }: { url: string }) {
   const { run, error, setError, busy, sending } = useAction();
   const [comment, setComment] = useState("");
-  const url = `/api/requisitions/${requisitionId}/approve`;
   function reject() {
-    if (comment.trim().length < 3) { setError("Add a short reason so the requester knows what to change."); document.getElementById("decision-comment")?.focus(); return; }
+    if (comment.trim().length < 3) { setError("Add a short reason so they know what to change."); document.getElementById("decision-comment")?.focus(); return; }
     run("reject", { url, body: { decision: "REJECT", comment: comment.trim() } });
   }
   return (
