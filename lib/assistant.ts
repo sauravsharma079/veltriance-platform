@@ -103,7 +103,7 @@ export async function look(org: Organization, me: Me, text: string, page: { supp
       return r && buys && canSeeRequisition(r, me, await activeDelegators(me.id)) ? { text: `${r.title}. ${headline(r)}.`, links: [{ label: `Open ${what.ref}`, href: `/dashboard/requisitions/${r.id}` }] } : none;
     }
     if (what.ref.startsWith("PO")) {
-      const o = await prisma.purchaseOrder.findFirst({ where: { organizationId: org.id, poNumber: what.ref, ...orderScopeFor(me) }, include: { supplier: { select: { name: true, status: true } }, createdBy: { select: { name: true } } } });
+      const o = await prisma.purchaseOrder.findFirst({ where: { organizationId: org.id, poNumber: what.ref, ...orderScopeFor(me) }, include: { supplier: { select: { name: true, status: true } }, createdBy: { select: { name: true } }, requisition: { select: { id: true, status: true, requisitionNumber: true } } } });
       return o && buys ? { text: `${orderHeadline({ ...o, receipts: [], invoices: [] })}.`, links: [{ label: `Open ${what.ref}`, href: `/dashboard/purchase-orders/${o.id}` }] } : none;
     }
     const i = buyer && hasModule(org, "INVOICING") ? await prisma.invoice.findFirst({ where: { organizationId: org.id, internalNumber: what.ref }, select: { id: true, status: true, supplier: { select: { name: true } } } }) : null;

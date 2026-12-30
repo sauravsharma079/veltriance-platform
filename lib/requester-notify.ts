@@ -3,11 +3,12 @@ import { sendEmail } from "@/lib/email";
 const host = () => (process.env.NEXT_PUBLIC_ROOT_DOMAIN || "app.veltriance.com").replace(/^https?:\/\//, "");
 
 /** Why an approved order hasn't gone to the supplier yet. */
-export type Held = { why: "supplier" | "price" | "onboarding" | "sending"; supplier?: string };
+export type Held = { why: "supplier" | "price" | "onboarding" | "sending" | "yours"; supplier?: string };
 const WAITING = (h: Held) => ({
   supplier: "Procurement is choosing a supplier, and then it goes out.",
   price: `Procurement is confirming the price${h.supplier ? ` with ${h.supplier}` : ""}, and then it goes out.`,
   onboarding: `${h.supplier} is still being set up as a supplier. The order goes to them as soon as they're approved, and we'll tell you.`,
+  yours: `You chose to send this one yourself. Send it to ${h.supplier ?? "the supplier"} now, then open the order and mark it as sent.`,
   sending: `It couldn't be sent to ${h.supplier ?? "the supplier"} by itself, so Procurement is sending it.`,
 })[h.why];
 

@@ -1,3 +1,4 @@
+import { approvalOf } from "@/lib/order-approval";
 import { INVOICE_STATUS } from "@/lib/invoice-rules";
 import { ORDER_STATUS } from "@/lib/order-status";
 import { DOC_STATUS, RISK_WORDS, SUPPLIER_STATUS } from "@/lib/supplier-rules";
@@ -14,7 +15,11 @@ function Pill({ status, words }: { status: string; words: Record<string, { label
   return <TonePill {...s} />;
 }
 export const RequisitionStatusPill = ({ status }: { status: string }) => <Pill status={status} words={REQUISITION_STATUS} />;
-export const OrderStatusPill = ({ status }: { status: string }) => <Pill status={status} words={ORDER_STATUS} />;
+/** With its request (null when it has none), an unsent order also says whether it may go out yet. */
+export function OrderStatusPill({ status, request }: { status: string; request?: { status: string } | null }) {
+  const approval = status === "DRAFT" && request !== undefined ? approvalOf(request) : "given";
+  return approval === "waiting" ? <TonePill label="In approval" tone="waiting" /> : approval === "needed" ? <TonePill label="Needs approval" tone="waiting" /> : <Pill status={status} words={ORDER_STATUS} />;
+}
 export const InvoiceStatusPill = ({ status }: { status: string }) => <Pill status={status} words={INVOICE_STATUS} />;
 export const SupplierStatusPill = ({ status }: { status: string }) => <Pill status={status} words={SUPPLIER_STATUS} />;
 export const RiskPill = ({ level }: { level: string }) => <Pill status={level} words={RISK_WORDS} />;

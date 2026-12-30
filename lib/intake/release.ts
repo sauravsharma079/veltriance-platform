@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { isDirect } from "@/lib/order-approval";
 import { sendPurchaseOrder } from "@/lib/po-send";
 import { tellRequester } from "@/lib/requester-notify";
 
@@ -30,10 +31,12 @@ export async function releaseHeldOrders(opts: { organizationId: string; supplier
   }
 
   const held = await prisma.purchaseOrder.findMany({
-    where: { organizationId, supplierId, status: "DRAFT", requisition: { sourcingEventId: null } },
-    include: { lineItems: { select: { lineTotal: true } }, requisition: { select: { id: true, requisitionNumber: true, title: true, totalAmount: true, requestor: { select: { name: true, email: true } } } } }, orderBy: { createdAt: "asc" }, take: 50,
+    where: { organizationId, supplierId, status: "DRAFT", requisition: { sourcingEventId: null, status: { in: ["APPROVED", "PO_CREATED"] } } },
+    include: { lineItems: { select: { lineTotal: true } }, requisition: { select: { id: true, requisitionNumber: true, title: true, totalAmount: true, customFieldAnswers: true, requestor: { select: { name: true, email: true } } } } }, orderBy: { createdAt: "asc" }, take: 50,
   });
   for (const o of held) {
+    // Whoever wrote this one said they'd send it themselves.
+    if (o.routingMethod === "MANUAL" && isDirect(o.requisition?.customFieldAnswers)) { left++; continue; }
     if (!mayRelease(o)) { left++; continue; }
     // Onboarding may have corrected the address or terms copied when the order was drawn up.
     await prisma.purchaseOrder.update({ where: { id: o.id }, data: { supplierEmail: supplier.contactEmail, paymentTerms: o.paymentTerms ?? supplier.paymentTerms, routingMethod: supplier.poTransmissionMethod ?? o.routingMethod, cxmlEndpoint: supplier.cxmlEndpoint ?? o.cxmlEndpoint } });

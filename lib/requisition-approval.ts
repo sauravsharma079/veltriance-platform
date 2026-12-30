@@ -9,6 +9,8 @@ import { hasModule } from "@/lib/licensing";
 import { startSourcing } from "@/lib/orchestrator";
 import { activeDelegators } from "@/lib/approval-delegation";
 import { notifyCurrentApprovers } from "@/lib/approval-notify";
+import { dropUnsentOrders } from "@/lib/direct-order-drop";
+import { isDirect } from "@/lib/order-approval";
 
 export type Result = { status: number; json: unknown };
 export type Actor = { id: string; name: string; role: string };
@@ -62,6 +64,7 @@ export async function decideStep(opts: {
       prisma.approvalStep.updateMany({ where: { requisitionId: id, status: "PENDING" }, data: { status: "SKIPPED" } }),
       prisma.requisition.update({ where: { id }, data: { status: "REJECTED" } }),
     ]);
+    await dropUnsentOrders(id, `Not approved by ${actor.name}${opts.comment ? `: ${opts.comment}` : ""}`);
     await audit("REJECTED", { comment: opts.comment });
     await tellRequester(requisition, "rejected", { by: actor.name, comment: opts.comment });
     return { status: 200, json: { status: "REJECTED" } };
@@ -156,6 +159,22 @@ export async function createPurchaseOrder(requisitionId: string, organizationId:
   return pos;
 }
 
+/** The order was written before its approval, so there's nothing to raise: it goes out as it is. */
+async function sendDirectOrder(req: { id: string; organizationId: string; requisitionNumber: string; title: string; requestor: { name: string; email: string }; purchaseOrders: { id: string; poNumber: string }[] }) {
+  const claimed = await prisma.requisition.updateMany({ where: { id: req.id, status: "APPROVED" }, data: { status: "PO_CREATED" } });
+  if (claimed.count === 0) return req.purchaseOrders;
+  const orders = await prisma.purchaseOrder.findMany({ where: { requisitionId: req.id, status: "DRAFT" }, select: { id: true, poNumber: true, routingMethod: true, supplier: { select: { name: true } }, lineItems: { select: { lineTotal: true } } } }), held: Held[] = [];
+  for (const o of orders) {
+    const supplier = o.supplier?.name;
+    if (o.lineItems.some(l => Number(l.lineTotal) <= 0)) { held.push({ why: "price", supplier }); continue; }
+    if (o.routingMethod === "MANUAL") { held.push({ why: "yours", supplier }); continue; }
+    const sent = await sendPurchaseOrder({ poId: o.id, organizationId: req.organizationId, actorName: "Ocriwa (auto-sent on approval)" });
+    if ("error" in sent) { held.push({ why: "sending", supplier }); console.error("[approve] direct order not sent, left as DRAFT:", sent.error); }
+  }
+  await tellRequester(req, "approved", { poNumber: orders.map(o => o.poNumber).join(", ") || undefined, held });
+  return req.purchaseOrders;
+}
+
 /**
  * A request is fully approved (by people, or by policy). What happens next is decided by policy, not by
  * someone remembering to do it: above the quote threshold it goes out to competitive quotes; otherwise the
@@ -164,6 +183,7 @@ export async function createPurchaseOrder(requisitionId: string, organizationId:
 export async function routeApproved(opts: { requisitionId: string; organizationId: string; actor: Actor }) {
   const req = await prisma.requisition.findUnique({ where: { id: opts.requisitionId }, include: { organization: { select: { licensedModules: true, licenseExpiresAt: true } }, requestor: { select: { name: true, email: true } }, purchaseOrders: { select: { id: true, poNumber: true } } } });
   if (!req || req.organizationId !== opts.organizationId) return null;
+  if (isDirect(req.customFieldAnswers)) return { purchaseOrders: await sendDirectOrder(req), sourcingEventId: null };
   if (req.purchaseOrders.length > 0) return { purchaseOrders: req.purchaseOrders, sourcingEventId: req.sourcingEventId };
   if (req.requireSourcing && (req.sourcingEventId || hasModule(req.organization, "SOURCING"))) {
     if (req.sourcingEventId) return { purchaseOrders: [], sourcingEventId: req.sourcingEventId };

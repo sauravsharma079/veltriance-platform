@@ -54,9 +54,9 @@ export function journey(r: Req, links: { orders: boolean; sourcing: boolean }): 
     return out;
   }
   for (const p of r.purchaseOrders) out.push({
-    key: p.id, state: p.status === "DRAFT" ? "now" : p.status === "CANCELLED" ? "stopped" : "done",
+    key: p.id, state: p.status === "DRAFT" ? (approved ? "now" : "next") : p.status === "CANCELLED" ? "stopped" : "done",
     title: `Order ${p.poNumber}`, ...(links.orders && { href: `/dashboard/purchase-orders/${p.id}` }),
-    detail: p.status === "DRAFT" ? (!p.supplier ? "Procurement is choosing a supplier" : p.supplier.status === "PENDING_APPROVAL" ? `Goes to ${p.supplier.name} once they're approved` : `Ready to send to ${p.supplier.name}`) : p.status === "CANCELLED" ? "Cancelled" : `Sent to ${p.supplier?.name ?? "the supplier"}${p.status === "SENT" ? "" : ", and confirmed"}`,
+    detail: p.status === "DRAFT" ? (!approved ? `Goes to ${p.supplier?.name ?? "the supplier"} once this is approved` : !p.supplier ? "Procurement is choosing a supplier" : p.supplier.status === "PENDING_APPROVAL" ? `Goes to ${p.supplier.name} once they're approved` : `Ready to send to ${p.supplier.name}`) : p.status === "CANCELLED" ? "Cancelled" : `Sent to ${p.supplier?.name ?? "the supplier"}${p.status === "SENT" ? "" : ", and confirmed"}`,
   });
   const live = r.purchaseOrders.filter(p => p.status !== "CANCELLED");
   if (live.length === 0) return out;

@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { RequisitionPriority } from "@prisma/client";
 import { z } from "zod";
+import { dropUnsentOrders } from "@/lib/direct-order-drop";
 import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
 import { submitDraft } from "@/lib/requisition-submit";
@@ -48,6 +49,7 @@ export async function PATCH(req: NextRequest, { params }: P) {
     // Once approved, there may be an order or a sourcing event behind it, and those have to be dealt with first.
     const done = await prisma.requisition.updateMany({ where: { id, status: { in: ["DRAFT", ...IN_APPROVAL] } }, data: { status: "CANCELLED" } });
     if (done.count === 0) return apiErr(`This request is ${e.status}, so it can't be cancelled here. If it has an order, cancel the order`, 422);
+    await dropUnsentOrders(id, "The request for it was cancelled");
     await log("CANCELLED", { from: e.status });
   }
   return apiOk(await prisma.requisition.findUnique({ where: { id }, select: { id: true, requisitionNumber: true, status: true, updatedAt: true } }));

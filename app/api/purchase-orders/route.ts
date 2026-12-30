@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
@@ -8,6 +9,8 @@ import { problem } from "@/lib/errors";
 import { moduleGuard } from "@/lib/licensing";
 import { logAudit } from "@/lib/audit";
 import { withNumber } from "@/lib/numbering";
+import { aboutSchema, writeDirectOrder } from "@/lib/direct-order";
+import { money } from "@/lib/format";
 import { vendorReadiness } from "@/lib/vendors";
 import { failed } from "@/lib/api-error";
 
@@ -45,16 +48,17 @@ export async function GET(req: NextRequest) {
 
 const lineSchema = z.object({
   description: z.string().trim().min(1).max(300),
-  quantity: z.number().positive().max(1e9),
-  unitPrice: z.number().min(0).max(1e9),
+  quantity: z.number("Enter a quantity").positive("Quantities must be more than zero").max(9_999_999),
+  unitPrice: z.number("Enter a price").min(0, "Prices can't be below zero").max(9_999_999_999),
   glAccount: z.string().trim().max(60).optional(),
 });
 const createSchema = z.object({
   requisitionId: z.string().min(1).optional(),
+  about: aboutSchema.optional(), // for the approvers, when there is no request yet
   supplierId: z.string().min(1).optional(),
   supplierEmail: z.string().trim().max(500).optional(), // the cXML endpoint URL when routingMethod is CXML
   routingMethod: z.enum(["EMAIL", "MANUAL", "CXML"]).default("EMAIL"),
-  currency: z.string().trim().length(3).default("USD"),
+  currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, "Currency is a three-letter code, like INR"),
   paymentTerms: z.string().trim().max(120).optional(),
   deliveryAddress: z.string().trim().max(500).optional(),
   notes: z.string().trim().max(1000).optional(),
@@ -63,9 +67,8 @@ const createSchema = z.object({
 });
 
 /**
- * Creates a PO directly, outside the requisition flow — for a standing order, a direct negotiation, or
- * any purchase that doesn't start as a requisition. Always a DRAFT: unlike a PO raised automatically on
- * approval, a manually entered one is reviewed and sent deliberately (the PO detail page's Send button).
+ * Writes an order without waiting for one to be raised. For an approved request it can be sent at once, within what was
+ * approved. Without one, the order goes for approval like any other purchase and is sent when that's given.
  */
 export async function POST(req: NextRequest) {
   try {
@@ -74,7 +77,7 @@ export async function POST(req: NextRequest) {
     if (!user) return NextResponse.json({ error: "You're not signed in. Sign in and try again" }, { status: 401 });
     const org = await getMemberOrganization(user.id);
     if (!org) return NextResponse.json({ error: "This workspace wasn't found" }, { status: 404 });
-    const profile = await prisma.user.findFirst({ where: { authId: user.id, organizationId: org.id }, select: { id: true, name: true, role: true } });
+    const profile = await prisma.user.findFirst({ where: { authId: user.id, organizationId: org.id }, select: { id: true, name: true, role: true, managerId: true, department: true, businessUnit: true, costCenter: true } });
     if (!profile) return NextResponse.json({ error: "Not found" }, { status: 404 });
     if (profile.role !== "PROCUREMENT" && profile.role !== "ADMIN") return NextResponse.json({ error: "You don't have permission to do this" }, { status: 403 });
     { const blocked = moduleGuard(org, "INTAKE_TO_PO"); if (blocked) return blocked; }
@@ -85,9 +88,12 @@ export async function POST(req: NextRequest) {
 
     let requisition: { id: string; requisitionNumber: string } | null = null;
     if (d.requisitionId) {
-      const found = await prisma.requisition.findFirst({ where: { id: d.requisitionId, organizationId: org.id, status: "APPROVED" }, select: { id: true, requisitionNumber: true, requireSourcing: true, sourcingEventId: true } });
+      const found = await prisma.requisition.findFirst({ where: { id: d.requisitionId, organizationId: org.id, status: "APPROVED" }, select: { id: true, requisitionNumber: true, requireSourcing: true, sourcingEventId: true, currency: true, totalAmount: true, purchaseOrders: { where: { status: { not: "CANCELLED" } }, select: { totalAmount: true } } } });
       if (!found) return NextResponse.json({ error: "That requisition isn't approved and waiting for a PO" }, { status: 422 });
       if (found.requireSourcing && !found.sourcingEventId) return NextResponse.json({ error: "This requisition is going out for competitive quotes — a PO can't be raised for it directly" }, { status: 422 });
+      const ordered = found.purchaseOrders.reduce((n, o) => n + Number(o.totalAmount), 0), wanted = d.lineItems.reduce((n, l) => n + Math.round(l.quantity * l.unitPrice * 100) / 100, 0);
+      if (found.currency !== d.currency) return NextResponse.json({ error: `${found.requisitionNumber} was approved in ${found.currency}, so the order has to be in ${found.currency} too` }, { status: 422 });
+      if (Math.round((ordered + wanted) * 100) > Math.round(Number(found.totalAmount) * 100)) return NextResponse.json({ error: `That's more than was approved: ${found.requisitionNumber} is for ${money(Number(found.totalAmount), found.currency)}${ordered ? `, and ${money(ordered, found.currency)} of it is already ordered` : ""}. Lower the order, or leave the request off and ask for approval` }, { status: 422 });
       requisition = found;
     }
 
@@ -104,11 +110,11 @@ export async function POST(req: NextRequest) {
     const lines = d.lineItems.map(li => ({ ...li, lineTotal: Math.round(li.quantity * li.unitPrice * 100) / 100 }));
     const totalAmount = Math.round(lines.reduce((s, l) => s + l.lineTotal * 100, 0)) / 100;
 
-    const po = await withNumber("ORDER", org.id, poNumber => prisma.purchaseOrder.create({
+    const save = (db: Prisma.TransactionClient, poNumber: string, requisitionId?: string) => db.purchaseOrder.create({
       data: {
         organizationId: org.id, poNumber, createdById: profile.id,
-        requisitionId: requisition?.id, supplierId: supplier?.id, status: "DRAFT",
-        routingMethod: d.routingMethod, currency: d.currency.toUpperCase(),
+        requisitionId, supplierId: supplier?.id, status: "DRAFT",
+        routingMethod: d.routingMethod, currency: d.currency,
         subtotal: totalAmount, taxAmount: 0, totalAmount,
         supplierEmail: d.routingMethod === "CXML" ? undefined : (d.supplierEmail || supplier?.contactEmail || undefined),
         cxmlEndpoint: d.routingMethod === "CXML" ? d.supplierEmail : undefined,
@@ -118,9 +124,19 @@ export async function POST(req: NextRequest) {
         lineItems: { create: lines.map(l => ({ description: l.description, quantity: l.quantity, unitPrice: l.unitPrice, lineTotal: l.lineTotal, glAccount: l.glAccount, supplierId: supplier?.id })) },
       },
       include: { supplier: { select: { id: true, name: true, contactEmail: true, contactName: true } }, requisition: { select: { requisitionNumber: true, title: true } }, lineItems: true },
-    }));
-    await logAudit({ organizationId: org.id, userId: profile.id, userName: profile.name, action: "CREATED", entity: "PURCHASE_ORDER", entityId: po.id, entityLabel: po.poNumber, details: { manual: true, ...(requisition && { fromRequisition: requisition.requisitionNumber }) } });
-    return NextResponse.json({ purchaseOrder: po }, { status: 201 });
+    });
+    let po: Awaited<ReturnType<typeof save>>, asked: { requisitionId?: string; approved?: boolean } = {};
+    if (requisition) po = await withNumber("ORDER", org.id, n => save(prisma, n, requisition!.id));
+    else {
+      if (!d.about) return NextResponse.json({ error: "Say what this is for and choose a category, so it can be approved" }, { status: 422 });
+      const about = d.about;
+      // If the number was just taken nothing was saved, so the whole thing is simply tried again.
+      const r = await withNumber("ORDER", org.id, poNumber => writeDirectOrder({ org, profile, about, origin: req.nextUrl.origin, order: { currency: d.currency, supplierId: supplier?.id ?? null, deliveryAddress: d.deliveryAddress, expectedDelivery: d.expectedDelivery, lines: d.lineItems }, create: async (tx, requisitionId) => { po = await save(tx, poNumber, requisitionId); } }));
+      if (r.status !== 201) return NextResponse.json(r.json, { status: r.status });
+      asked = r.json;
+    }
+    await logAudit({ organizationId: org.id, userId: profile.id, userName: profile.name, action: "CREATED", entity: "PURCHASE_ORDER", entityId: po.id, entityLabel: po.poNumber, details: { manual: true, ...(asked.requisitionId && { askedForApproval: true }), ...(requisition && { fromRequisition: requisition.requisitionNumber }) } });
+    return NextResponse.json({ purchaseOrder: po, ...asked }, { status: 201 });
   } catch (e) {
     return failed("purchase-orders POST", e, "Could not create the purchase order");
   }

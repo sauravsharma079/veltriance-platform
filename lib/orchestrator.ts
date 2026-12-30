@@ -25,13 +25,13 @@ export type RequestPlan = { decision: PolicyDecision; budget: BudgetCheckResult;
  */
 export async function planRequisition(r: {
   organizationId: string; requestorId: string; amount: number; currency: string;
-  category: string | null; department: string | null; costCenter: string | null; supplierIds: string[]; requisitionId?: string; unpriced?: boolean; unsourced?: boolean; exception?: boolean;
+  category: string | null; department: string | null; costCenter: string | null; supplierIds: string[]; requisitionId?: string; unpriced?: boolean; unsourced?: boolean; exception?: boolean; excludeOrderId?: string;
 }): Promise<RequestPlan> {
   const [org, baseSteps, rules, budget, suppliers, contracts, recent] = await Promise.all([
     prisma.organization.findUniqueOrThrow({ where: { id: r.organizationId }, select: { licensedModules: true, licenseExpiresAt: true } }),
     resolveApprovalSteps(r.organizationId, r.amount, r.category, r.department),
     prisma.policyRule.findMany({ where: { organizationId: r.organizationId, active: true }, orderBy: { createdAt: "asc" } }),
-    checkBudgets({ organizationId: r.organizationId, amount: r.amount, currency: r.currency, department: r.department, costCenter: r.costCenter, category: r.category, excludeRequisitionId: r.requisitionId }),
+    checkBudgets({ organizationId: r.organizationId, amount: r.amount, currency: r.currency, department: r.department, costCenter: r.costCenter, category: r.category, excludeRequisitionId: r.requisitionId, excludeOrderId: r.excludeOrderId }),
     prisma.supplier.findMany({ where: { organizationId: r.organizationId, id: { in: r.supplierIds } }, select: { id: true, status: true, preferred: true, riskLevel: true } }),
     prisma.contract.findMany({ where: { organizationId: r.organizationId, status: "ACTIVE", supplierId: { in: r.supplierIds }, OR: [{ endDate: null }, { endDate: { gt: new Date() } }] }, select: { supplierId: true } }),
     prisma.requisition.findMany({

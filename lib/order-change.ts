@@ -5,6 +5,7 @@ import { publicBaseUrl } from "@/lib/contracts";
 import { sendEmail } from "@/lib/email";
 import { money } from "@/lib/format";
 import { LIVE_ORDER } from "@/lib/order-status";
+import { IN_APPROVAL } from "@/lib/requisition-status";
 import { planRevision, reviseOrder, type Revision } from "@/lib/po-revise";
 
 /** An order may grow this much beyond what was approved before someone else has to agree. */
@@ -101,7 +102,7 @@ export function cancelBlocker(o: { status: string; received: boolean; liveInvoic
 /** Cancels an order nothing has arrived on, and tells the supplier. If they should be told and can't be, it isn't cancelled. */
 export async function cancelOrder(opts: { organizationId: string; actor: { id?: string; name: string }; poId: string; reason: string }): Promise<Result> {
   const { organizationId, actor, poId, reason } = opts;
-  const po = await prisma.purchaseOrder.findFirst({ where: { id: poId, organizationId }, include: { supplier: { select: { name: true, contactName: true, contactEmail: true } }, organization: { select: { name: true } }, lineItems: { select: { receivedQty: true } }, requisition: { select: { requisitionNumber: true, title: true, requestor: { select: { id: true, name: true, email: true } } } }, invoices: { where: { status: { not: "REJECTED" } }, select: { id: true } } } });
+  const po = await prisma.purchaseOrder.findFirst({ where: { id: poId, organizationId }, include: { supplier: { select: { name: true, contactName: true, contactEmail: true } }, organization: { select: { name: true } }, lineItems: { select: { receivedQty: true } }, requisition: { select: { id: true, requisitionNumber: true, title: true, requestor: { select: { id: true, name: true, email: true } } } }, invoices: { where: { status: { not: "REJECTED" } }, select: { id: true } } } });
   if (!po) return { status: 404, json: { error: "Not found" } };
   const no = cancelBlocker({ status: po.status, received: po.lineItems.some(l => Number(l.receivedQty) > 0), liveInvoices: po.invoices.length });
   if (no) return { status: 422, json: { error: no } };
@@ -125,6 +126,11 @@ export async function cancelOrder(opts: { organizationId: string; actor: { id?: 
     }
   }
   await prisma.orderChange.updateMany({ where: { purchaseOrderId: po.id, status: "PENDING" }, data: { status: "WITHDRAWN", decidedById: actor.id ?? null, decidedAt: new Date(), comment: "The order was cancelled" } });
+  // An order still waiting for approval takes its request with it, so nobody is asked about something that won't happen.
+  if (po.requisition) {
+    const withdrawn = await prisma.requisition.updateMany({ where: { id: po.requisition.id, status: { in: [...IN_APPROVAL] } }, data: { status: "CANCELLED" } });
+    if (withdrawn.count) await prisma.approvalStep.updateMany({ where: { requisitionId: po.requisition.id, status: "PENDING" }, data: { status: "SKIPPED" } });
+  }
   await logAudit({ organizationId, userId: actor.id, userName: actor.name, action: "CANCELLED", entity: "PURCHASE_ORDER", entityId: po.id, entityLabel: po.poNumber, details: { reason, supplierTold: wasSent && !note } });
   const asker = po.requisition?.requestor;
   if (asker && asker.id !== actor.id) await sendEmail({ to: asker.email, subject: `Order cancelled: ${po.requisition!.title}`, text: `Hello ${asker.name},\n\n${actor.id ? actor.name : "Another system"} cancelled the order for "${po.requisition!.title}" (${po.requisition!.requisitionNumber}).\n\nReason: ${reason}\n\nIf you still need it, open the request and raise it again.` }).catch(() => {});

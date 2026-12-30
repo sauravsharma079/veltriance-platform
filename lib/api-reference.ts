@@ -39,7 +39,7 @@ export const ENDPOINTS: Endpoint[] = [
   },
   {
     method: "PATCH", path: "/api/v1/purchase-orders/:id", scope: "purchase_orders:write",
-    description: "Send, confirm, cancel or close an order. SENT really sends it to the supplier. CANCELLED needs a reason, tells the supplier, and is refused once anything has arrived. supplier_email, notes and payment_terms can only change on a draft.",
+    description: "Send, confirm, cancel or close an order. SENT really sends it to the supplier, and is refused until the order has been approved. CANCELLED needs a reason, tells the supplier, and is refused once anything has arrived. supplier_email, notes and payment_terms can only change on a draft.",
     body: `{ "status": "CANCELLED", "reason": "No longer needed" }`,
     response: `{ "data": { "id": "...", "poNumber": "PO-000001", "status": "CANCELLED" } }`,
   },

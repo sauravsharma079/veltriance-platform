@@ -9,7 +9,7 @@ export type SupplierOption = { id: string; name: string; email: string | null; t
 type Draft = { id: string; supplierId: string | null; supplierEmail: string | null; paymentTerms: string | null; deliveryAddress: string | null; notes: string | null; expectedDelivery: string | null; cxmlEndpoint: string | null; routingMethod: string };
 
 /** Everything needed to get a draft out of the door. What's typed is always saved before it's sent. */
-export function SendOrder({ po, suppliers }: { po: Draft; suppliers: SupplierOption[] }) {
+export function SendOrder({ po, suppliers, fixedSupplier }: { po: Draft; suppliers: SupplierOption[]; /** The approvers agreed to this supplier in particular. */ fixedSupplier?: boolean }) {
   const { run, error, busy, sending } = useAction();
   const [supplierId, setSupplierId] = useState(po.supplierId ?? "");
   const [f, setF] = useState({ email: po.supplierEmail ?? suppliers.find(s => s.id === po.supplierId)?.email ?? "", terms: po.paymentTerms ?? "", address: po.deliveryAddress ?? "", date: po.expectedDelivery ?? "", notes: po.notes ?? "", endpoint: po.cxmlEndpoint ?? "" });
@@ -28,7 +28,7 @@ export function SendOrder({ po, suppliers }: { po: Draft; suppliers: SupplierOpt
   return (
     <div className="mt-4">
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Supplier"><select value={supplierId} onChange={e => choose(e.target.value)} className={field}><option value="" disabled>Choose a supplier</option>{suppliers.map(s => <option key={s.id} value={s.id}>{s.name}{s.ready ? "" : " (onboarding)"}</option>)}</select></Field>
+        <Field label="Supplier"><select value={supplierId} disabled={fixedSupplier} onChange={e => choose(e.target.value)} className={field}><option value="" disabled>Choose a supplier</option>{suppliers.map(s => <option key={s.id} value={s.id}>{s.name}{s.ready ? "" : " (onboarding)"}</option>)}</select></Field>
         <Field label="How to send it"><select value={method} onChange={e => setMethod(e.target.value)} className={field}><option value="EMAIL">Email</option><option value="CXML">cXML, straight to their system</option><option value="MANUAL">I&apos;ve already sent it myself</option></select></Field>
         {method === "EMAIL" && <Field label="Supplier's email" wide><input type="email" value={f.email} onChange={set("email")} className={field} /></Field>}
         {method === "CXML" && <Field label="Supplier's cXML address" wide><input type="url" value={f.endpoint} onChange={set("endpoint")} placeholder="https://" className={field} /></Field>}

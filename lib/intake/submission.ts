@@ -77,7 +77,7 @@ async function missingCode(coded: { chart?: string | null; coding?: unknown }[])
 }
 
 /** Checks a request and works out its route. Changes nothing. */
-export async function prepareRequest(org: Organization, profile: Profile, data: RequestInput): Promise<{ ok: true; request: Prepared } | ({ ok: false } & Refused)> {
+export async function prepareRequest(org: Organization, profile: Profile, data: RequestInput, opts: { /** An order already on file that this request is for, so budgets don't count it twice. */ excludeOrderId?: string } = {}): Promise<{ ok: true; request: Prepared } | ({ ok: false } & Refused)> {
   const no = (error: string, status = 422, code?: string) => ({ ok: false as const, error, status, ...(code && { code }) });
   const outside = await outsideWorkspace(org.id, { suppliers: data.lineItems.map(l => l.supplierId), charts: [data.chartOfAccountId, ...data.lineItems.map(l => l.glCoaId)] });
   if (outside) return no(outside);
@@ -126,7 +126,7 @@ export async function prepareRequest(org: Organization, profile: Profile, data: 
     prisma.requisition.findFirst({ where: { organizationId: org.id, requestorId: profile.id, title: { equals: data.title, mode: "insensitive" }, createdAt: { gte: new Date(Date.now() - 7 * 86_400_000) }, status: { notIn: ["DRAFT", "REJECTED", "CANCELLED"] } }, orderBy: { createdAt: "desc" }, select: { id: true, requisitionNumber: true } }),
     planRequisition({
       organizationId: org.id, requestorId: profile.id, amount: total, currency: data.currency, category: data.category, unpriced,
-      unsourced: lines.some(l => !l.supplierId && !l.newSupplier), exception: data.policyException,
+      unsourced: lines.some(l => !l.supplierId && !l.newSupplier), exception: data.policyException, excludeOrderId: opts.excludeOrderId,
       department: data.department ?? profile.department ?? null, costCenter: data.costCenter ?? profile.costCenter ?? null,
       // Someone not on file yet counts as a supplier nobody has approved, so no rule can wave them through.
       supplierIds: [...supplierIds, ...[...added.keys()].map(k => `new:${k}`)],
@@ -137,7 +137,7 @@ export async function prepareRequest(org: Organization, profile: Profile, data: 
 }
 
 /** Submits it: new suppliers go on file, approvers are told, and anything approved by rule carries straight on. */
-export async function submitRequest(org: Organization, profile: Profile, r: Prepared, origin?: string) {
+export async function submitRequest(org: Organization, profile: Profile, r: Prepared, origin?: string, order?: { /** Noted beside the answers. */ keep: Record<string, true>; /** Ties the order to its request. If that fails, neither is saved. */ link: (tx: Prisma.TransactionClient, requisitionId: string) => Promise<void> }) {
   const { data: d, plan } = r, steps = plan.decision.steps;
   if (d.draftId && !(await prisma.requisition.findFirst({ where: { id: d.draftId, organizationId: org.id, requestorId: profile.id, status: "DRAFT" }, select: { id: true } }))) return { ok: false as const, status: 409, error: "This draft has already been submitted" };
 
@@ -148,19 +148,26 @@ export async function submitRequest(org: Organization, profile: Profile, r: Prep
   }
 
   const managerId = await currentManager(profile.managerId);
-  const requisition = await withNumber("REQUEST", org.id, requisitionNumber => prisma.requisition.create({
+  const save = (db: Prisma.TransactionClient, requisitionNumber: string) => db.requisition.create({
     data: {
       organizationId: org.id, requisitionNumber, title: d.title, description: d.description, category: d.category, commodity: d.commodity, priority: d.priority,
       status: steps.length > 0 ? STATUS_FOR_STEP[steps[0].stepType] : RequisitionStatus.APPROVED, intakeSource: d.intakeSource, requestorId: profile.id,
       businessUnit: d.businessUnit ?? profile.businessUnit, department: d.department ?? profile.department, project: d.project, budget: d.budget, costCenter: d.costCenter ?? profile.costCenter,
       deliveryLocation: d.deliveryLocation, requiredDate: r.requiredDate, currency: d.currency, totalAmount: r.total, taxAmount: r.tax, businessJustification: d.businessJustification,
       policyException: d.policyException || plan.policyException, policyExceptionNote: [d.policyExceptionNote, plan.policyExceptionNote].filter(Boolean).join(" ") || undefined,
-      requireSourcing: plan.decision.requireSourcing, chartOfAccountId: d.chartOfAccountId, glCoding: d.glCoding, customFieldAnswers: r.answers as Prisma.InputJsonValue | undefined, submittedAt: new Date(),
+      requireSourcing: plan.decision.requireSourcing, chartOfAccountId: d.chartOfAccountId, glCoding: d.glCoding, customFieldAnswers: (order ? { ...r.answers, ...order.keep } : r.answers) as Prisma.InputJsonValue | undefined, submittedAt: new Date(),
       lineItems: { create: r.lines.map(({ newSupplier, ...l }) => ({ ...l, category: l.category ?? d.category, costCenter: l.costCenter ?? d.costCenter, glCoaId: l.glCoaId ?? d.chartOfAccountId, glCoding: l.glCoding ?? d.glCoding, supplierId: l.supplierId ?? (newSupplier ? ids.get(nameKey(newSupplier.name)) : undefined) })) },
       approvalSteps: { create: approvalRows(steps, managerId, profile.id) },
     },
     include: { lineItems: true, approvalSteps: true },
-  }));
+  });
+  let requisition: Awaited<ReturnType<typeof save>>;
+  try {
+    requisition = await withNumber("REQUEST", org.id, n => (order ? prisma.$transaction(async tx => { const made = await save(tx, n); await order.link(tx, made.id); return made; }) : save(prisma, n)));
+  } catch (e) {
+    if (e instanceof Error && e.message === "ORDER_TAKEN") return { ok: false as const, status: 409, error: "This order was just changed by someone else. Reload the page and try again" };
+    throw e;
+  }
   await logAudit({ organizationId: org.id, userId: profile.id, userName: profile.name, action: "SUBMITTED", entity: "REQUISITION", entityId: requisition.id, entityLabel: requisition.requisitionNumber, details: { source: d.intakeSource, totalAmount: r.total, status: requisition.status, ...(r.newSuppliers.length && { newSuppliers: r.newSuppliers.map(s => s.name) }) } });
   if (d.draftId) await prisma.requisition.updateMany({ where: { id: d.draftId, organizationId: org.id, requestorId: profile.id, status: "DRAFT" }, data: { status: "CANCELLED", description: `Finished as ${requisition.requisitionNumber}.` } });
 

@@ -26,7 +26,7 @@ export default async function BudgetsPage() {
           first: b.startDate.toISOString().slice(0, 10), last: b.endDate.toISOString().slice(0, 10), dates: `${date(b.startDate)} to ${date(b.endDate)}`, when: b.endDate < now ? "ended" as const : b.startDate > now ? "later" as const : "now" as const,
           requested: b.requested, ordered: b.ordered, committed: b.committed, remaining: b.remaining, pct: b.pct,
         }))} />
-        <p className="mt-6 max-w-[72ch] text-sm text-gray-600">Only purchases in a budget&apos;s own currency count. Budgets check requests, so they don&apos;t stop an order Procurement creates directly, or an increase to an order already placed. Both still count, but a direct order only counts towards budgets that cover everything.</p>
+        <p className="mt-6 max-w-[72ch] text-sm text-gray-600">Only purchases in a budget&apos;s own currency count. Every new purchase is checked, including orders Procurement writes directly. An increase to an order already placed counts too, but isn&apos;t stopped.</p>
       </div>
     </div>
   );

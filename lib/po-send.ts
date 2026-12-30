@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { createClient } from "@/lib/supabase/server";
 import { logAudit } from "@/lib/audit";
 import { sendEmail } from "@/lib/email";
+import { sendBlocker } from "@/lib/order-approval";
 import { vendorReadiness } from "@/lib/vendors";
 
 type SupabaseClient = Awaited<ReturnType<typeof createClient>>;
@@ -37,10 +38,14 @@ export async function sendPurchaseOrder(opts: {
       supplier: true,
       lineItems: true,
       organization: { select: { name: true } },
+      requisition: { select: { status: true, requisitionNumber: true } },
     },
   });
   if (!po || po.organizationId !== organizationId) return { error: "Not found", status: 404 };
   if (!isChangeOrder && po.status !== "DRAFT") return { error: "PO has already been sent", status: 422 };
+  // The one way out for every order, so nothing reaches a supplier that nobody approved. Changes have their own approval.
+  const unapproved = isChangeOrder ? null : sendBlocker(po.requisition);
+  if (unapproved) return { error: unapproved, status: 422 };
   // Never place an order with a vendor who hasn't finished onboarding and been approved. The PO stays
   // a draft (auto-send after approval simply doesn't happen) until they're Active.
   if (po.supplier) {

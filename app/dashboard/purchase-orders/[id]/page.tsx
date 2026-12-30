@@ -2,14 +2,17 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ActivityLog } from "@/components/ActivityLog";
 import { CancelOrder, ChangeOrder, ReceiveGoods, SendOrder, WithdrawChange } from "@/components/OrderActions";
+import { AskForApproval } from "@/components/DirectOrder";
 import { DecisionForm } from "@/components/RequisitionActions";
 import { Heading, Panel, Progress } from "@/components/RecordPage";
 import { OrderStatusPill } from "@/components/StatusPill";
+import { aboutOptions } from "@/lib/direct-order-options";
 import { ago, day, money } from "@/lib/format";
 import { hasModule } from "@/lib/licensing";
 import { INCREASE_LIMIT_PCT, cancelBlocker, changeApprovers, unpack } from "@/lib/order-change";
 import { orderHeadline, orderJourney } from "@/lib/order-journey";
 import { INVOICE_WORDS, LIVE_ORDER } from "@/lib/order-status";
+import { approvalOf, isDirect } from "@/lib/order-approval";
 import { orderScopeFor } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { mayReceive } from "@/lib/receiving";
@@ -27,7 +30,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
     where: { id, organizationId: organization.id, ...orderScopeFor(profile) },
     include: {
       supplier: { select: { id: true, name: true, status: true, contactName: true, contactEmail: true } }, createdBy: { select: { name: true } }, chartOfAccount: { select: { name: true, code: true } },
-      requisition: { select: { id: true, requisitionNumber: true, title: true, requestor: { select: { name: true } } } },
+      requisition: { select: { id: true, status: true, customFieldAnswers: true, requisitionNumber: true, title: true, requestor: { select: { name: true } } } },
       lineItems: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
       receipts: { orderBy: { receivedAt: "desc" }, include: { receivedBy: { select: { name: true } }, lines: true } },
       changes: { where: { status: "PENDING" }, take: 1, include: { requestedBy: { select: { name: true } } } },
@@ -37,11 +40,13 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   if (!po) notFound();
 
   const draft = po.status === "DRAFT", live = LIVE_ORDER.includes(po.status);
-  const change = po.changes[0] ?? null;
-  const [approvers, canReceive, suppliers] = await Promise.all([
+  const change = po.changes[0] ?? null, approval = draft ? approvalOf(po.requisition) : "given", direct = isDirect(po.requisition?.customFieldAnswers);
+  const sendable = draft && buyer && approval === "given", unasked = draft && buyer && approval === "needed";
+  const [approvers, canReceive, suppliers, about] = await Promise.all([
     change ? changeApprovers(change).then(a => a.people) : [],
     live ? mayReceive(profile, po) : false,
-    draft && buyer ? prisma.supplier.findMany({ where: { organizationId: organization.id, OR: [{ status: { in: ["ACTIVE", "PENDING_APPROVAL"] } }, { id: po.supplierId ?? "" }] }, orderBy: { name: "asc" }, select: { id: true, name: true, status: true, contactEmail: true, paymentTerms: true, cxmlEndpoint: true } }) : [],
+    sendable || unasked ? prisma.supplier.findMany({ where: { organizationId: organization.id, OR: [{ status: { in: ["ACTIVE", "PENDING_APPROVAL"] } }, { id: po.supplierId ?? "" }] }, orderBy: { name: "asc" }, select: { id: true, name: true, status: true, contactEmail: true, paymentTerms: true, cxmlEndpoint: true } }) : [],
+    unasked ? aboutOptions(organization.id, profile) : null,
   ]);
   const lines = po.lineItems.map(l => ({ ...l, ordered: Number(l.quantity), received: Number(l.receivedQty), remaining: Math.max(0, Math.round((Number(l.quantity) - Number(l.receivedQty)) * 100) / 100) }));
   const started = lines.some(l => l.received > 0);
@@ -55,13 +60,13 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   const deciding = approvers.some(a => a.id === profile.id);
   const changeText = change ? describeChange(po, unpack(change.revision)) : [];
   const cancellable = buyer && !cancelBlocker({ status: po.status, received: started, liveInvoices: po.invoices.filter(i => i.status !== "REJECTED").length });
-  const actionFirst = (draft && buyer) || canReceive || deciding;
+  const actionFirst = sendable || unasked || canReceive || deciding;
 
   return (
     <div className="max-w-6xl px-4 py-8 md:px-8">
       <header className="flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
         <div className="min-w-0 max-w-2xl">
-          <OrderStatusPill status={po.status} />
+          <OrderStatusPill status={po.status} request={po.requisition} />
           <h1 className="mt-2 text-2xl font-semibold text-gray-900">{po.poNumber}</h1>
           <p className="mt-1 break-words text-sm text-gray-600">{orderHeadline(j)}{po.status === "CANCELLED" && po.cancelReason ? `: ${po.cancelReason}` : ""}</p>
         </div>
@@ -80,9 +85,15 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
               {deciding ? <DecisionForm url={`/api/purchase-orders/${po.id}/change`} /> : buyer && <WithdrawChange poId={po.id} />}
             </Panel>
           )}
-          {draft && buyer && (
+          {draft && approval === "waiting" && (
+            <Panel title="Waiting for approval">
+              <p className="mt-1 text-sm text-gray-600">{po.routingMethod === "MANUAL" ? "You can send this order once it's approved." : `This order goes to ${po.supplier?.name ?? "the supplier"} by itself once it's approved.`} <Link href={`/dashboard/requisitions/${po.requisition!.id}`} className="font-medium text-brand underline-offset-2 hover:underline">See who is deciding</Link></p>
+            </Panel>
+          )}
+          {about && <Panel title="Ask for approval"><AskForApproval poId={po.id} options={about} suppliers={po.supplierId ? null : suppliers.filter(s => s.status === "ACTIVE").map(s => ({ id: s.id, name: s.name }))} /></Panel>}
+          {sendable && (
             <Panel title="Send this order">
-              <SendOrder suppliers={suppliers.map(s => ({ id: s.id, name: s.name, email: s.contactEmail, terms: s.paymentTerms, endpoint: s.cxmlEndpoint, ready: s.status === "ACTIVE" }))}
+              <SendOrder fixedSupplier={direct && !!po.supplierId} suppliers={suppliers.map(s => ({ id: s.id, name: s.name, email: s.contactEmail, terms: s.paymentTerms, endpoint: s.cxmlEndpoint, ready: s.status === "ACTIVE" }))}
                 po={{ id: po.id, supplierId: po.supplierId, supplierEmail: po.supplierEmail, paymentTerms: po.paymentTerms, deliveryAddress: po.deliveryAddress, notes: po.notes, expectedDelivery: isoDay(po.expectedDelivery), cxmlEndpoint: po.cxmlEndpoint, routingMethod: po.routingMethod }} />
             </Panel>
           )}
@@ -127,7 +138,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
             </section>
           )}
 
-          {(!draft || !buyer) && details.length > 0 && (
+          {!sendable && details.length > 0 && (
             <section>
               <Heading>Details</Heading>
               <dl className="mt-3 grid gap-x-8 gap-y-4 sm:grid-cols-2">{details.map(([k, v]) => <div key={k} className="min-w-0"><dt className="text-sm text-gray-500">{k}</dt><dd className="mt-0.5 break-words text-sm text-gray-900">{v}</dd></div>)}</dl>

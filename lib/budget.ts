@@ -28,7 +28,7 @@ const COUNTED_REQ = ["SUBMITTED", "MANAGER_APPROVAL", "DIRECTOR_APPROVAL", "PROC
 const ci = (v: string | null) => (v ? { equals: v, mode: "insensitive" as const } : undefined);
 
 /** How much of this budget is already spoken for. */
-async function committedParts(b: Pick<Budget, "organizationId" | "startDate" | "endDate" | "currency" | "department" | "costCenter" | "category">, excludeRequisitionId?: string): Promise<{ requested: number; ordered: number }> {
+async function committedParts(b: Pick<Budget, "organizationId" | "startDate" | "endDate" | "currency" | "department" | "costCenter" | "category">, excludeRequisitionId?: string, excludeOrderId?: string): Promise<{ requested: number; ordered: number }> {
   const dims = { department: ci(b.department), costCenter: ci(b.costCenter), category: ci(b.category) };
   const [reqs, pos] = await Promise.all([
     // A requisition that already has a PO is counted through the PO below.
@@ -38,7 +38,7 @@ async function committedParts(b: Pick<Budget, "organizationId" | "startDate" | "
       _sum: { totalAmount: true },
     }),
     prisma.purchaseOrder.aggregate({
-      where: { organizationId: b.organizationId, status: { not: "CANCELLED" }, currency: b.currency, createdAt: { gte: b.startDate, lte: b.endDate },
+      where: { organizationId: b.organizationId, status: { not: "CANCELLED" }, currency: b.currency, ...(excludeOrderId && { id: { not: excludeOrderId } }), createdAt: { gte: b.startDate, lte: b.endDate },
         ...(b.department || b.costCenter || b.category ? { requisition: { is: { ...dims } } } : {}), // A plain "not this one" would also drop orders that have no request at all.
         ...(excludeRequisitionId && { OR: [{ requisitionId: null }, { requisitionId: { not: excludeRequisitionId } }] }) },
       _sum: { totalAmount: true },
@@ -52,7 +52,7 @@ export type BudgetCheckResult = { checks: BudgetCheck[]; worst: BudgetStatus; bl
 
 /** Every active budget that covers this request, and how the request fares against each. */
 export async function checkBudgets(r: {
-  organizationId: string; amount: number; currency: string; department: string | null; costCenter: string | null; category: string | null; at?: Date; excludeRequisitionId?: string;
+  organizationId: string; amount: number; currency: string; department: string | null; costCenter: string | null; category: string | null; at?: Date; excludeRequisitionId?: string; excludeOrderId?: string;
 }): Promise<BudgetCheckResult> {
   const at = r.at ?? new Date();
   const budgets = await prisma.budget.findMany({ where: { organizationId: r.organizationId, active: true, currency: r.currency, startDate: { lte: at }, endDate: { gte: at } } });
@@ -60,7 +60,7 @@ export async function checkBudgets(r: {
   const checks: BudgetCheck[] = [];
   for (const b of budgets) {
     if (!same(b.department, r.department) || !same(b.costCenter, r.costCenter) || !same(b.category, r.category)) continue;
-    const c = await committedParts(b, r.excludeRequisitionId), committed = c.requested + c.ordered;
+    const c = await committedParts(b, r.excludeRequisitionId, r.excludeOrderId), committed = c.requested + c.ordered;
     checks.push({ budgetId: b.id, name: b.name, hardStop: b.hardStop, verdict: evaluateBudget({ amount: Number(b.amount), warnPct: b.warnPct }, committed, r.amount) });
   }
   const over = checks.filter(c => c.verdict.status === "OVER"), warn = checks.filter(c => c.verdict.status === "WARN");
