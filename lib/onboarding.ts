@@ -14,7 +14,7 @@ const STRING_FIELDS = [
   "accountNumber", "ifscCode", "routingNumber", "bsb", "iban", "swiftCode", "accountType", "regAddressLine1", "regCity", "regState", "regPostal",
 ] as const;
 /** Where a supplier's money goes. Changing any of these needs a second person to approve the supplier. */
-const BANK_FIELDS = ["beneficiaryName", "bankName", "accountNumber", "ifscCode", "routingNumber", "bsb", "iban", "swiftCode"] as const;
+export const BANK_FIELDS = ["beneficiaryName", "bankName", "accountNumber", "ifscCode", "routingNumber", "bsb", "iban", "swiftCode"] as const;
 const BOOL_FIELDS = ["womenOwned", "minorityOwned", "smallBusiness"] as const;
 
 /** Only these keys can ever be written from a request. (The old route spread the whole body into the row.) */

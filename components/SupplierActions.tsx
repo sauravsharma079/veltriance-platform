@@ -28,7 +28,7 @@ export function OnboardingDecision({ id, name, email, invited, missing, onboardi
       {canSend && fixing !== null && (
         <form onSubmit={e => { e.preventDefault(); send(fixing); }} className="mb-4 rounded-xl border border-brand/25 bg-white p-5">
           <Field label={`New email for ${name}`}><input required autoFocus type="email" value={fixing} onChange={e => setFixing(e.target.value)} className={field} /></Field>
-          <p className="mt-2 text-sm text-gray-500">The link sent to the old address stops working. The change is kept in the supplier&apos;s history.</p>
+          <p className="mt-2 text-sm text-gray-500">The link sent to the old address stops working, and that address is told about the change. Someone else then has to approve this supplier.</p>
           <div className="mt-4 flex flex-wrap gap-2.5"><button disabled={busy} className={primary}>{sending === "invite" ? "Sending…" : "Save and send"}</button><button type="button" disabled={busy} onClick={() => setFixing(null)} className={secondary}>Cancel</button></div>
         </form>
       )}
@@ -125,6 +125,7 @@ export function EditSupplier({ id, start, people }: { id: string; start: Supplie
         {people.length > 0 && <Field label="Looked after by (they can edit this supplier)"><select value={f.assignedUserId} onChange={set("assignedUserId")} className={field}><option value="">Nobody in particular</option>{people.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>}
         <label className="flex items-center gap-2.5 text-sm text-gray-700 sm:col-span-2"><input type="checkbox" checked={f.preferred} onChange={e => setF({ ...f, preferred: e.target.checked })} className="size-4 accent-brand" />Preferred supplier</label>
       </div>
+      {start.contactEmail && changed.contactEmail !== undefined && <p className="mt-4 text-sm text-amber-800">{start.contactEmail} is told that the address was changed. If this supplier is in review, or goes back to it, someone other than you has to approve them.</p>}
       <Err>{error}</Err>
       <div className="mt-4 flex gap-2.5"><button disabled={busy || Object.keys(changed).length === 0} onClick={async () => { if (await run("save", { url: `/api/suppliers/${id}`, method: "PATCH", body: changed })) setOpen(false); }} className={primary}>{busy ? "Saving…" : "Save"}</button><button disabled={busy} onClick={() => setOpen(false)} className={secondary}>Cancel</button></div>
     </section>

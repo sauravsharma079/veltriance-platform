@@ -13,7 +13,7 @@ import { canSeeRequisition } from "@/lib/requisition-access";
 import { headline } from "@/lib/requisition-journey";
 import { supplierHeadline } from "@/lib/supplier-journey";
 import type { RiskBreakdown } from "@/lib/supplier-risk";
-import { supplierRights } from "@/lib/supplier-rules";
+import { ownChange, supplierRights } from "@/lib/supplier-rules";
 
 // The small helper on every page. It looks things up rather than guessing, and hands anything to buy to the request
 // assistant. No AI: every sentence here is either fixed or read from the record.
@@ -88,7 +88,7 @@ async function lookAtSuppliers(org: Organization, me: Me, text: string, what: No
     return { text: b.knockOut ? `${s.name} is rated critical, because of a confirmed sanctions match.` : `${s.name} is rated ${b.riskLevel.toLowerCase()} risk. ${top.length ? `What counts most: ${top.map(d => `${d.domain.toLowerCase()}${d.rationale[0] ? ` (${d.rationale[0].replace(/[.\s]+$/, "")})` : ""}`).join("; ")}.` : "Nothing on file stands out."}`, links: [open] };
   }
   const missing = onboarding && s.status === "PENDING_APPROVAL" ? (await checklistFor(s.id))?.checklist.missing ?? [] : [];
-  const line = `${s.name}: ${supplierHeadline(s, { onboarding, missing: missing.length, toCheck: 0, manage: rights.manage, ownBank: rights.manage && s.bankChangedById === me.id }).replace(/^./, c => c.toLowerCase())}`;
+  const line = `${s.name}: ${supplierHeadline(s, { onboarding, missing: missing.length, toCheck: 0, manage: rights.manage, own: rights.manage ? ownChange(s, me.id) : null }).replace(/^./, c => c.toLowerCase())}`;
   const list = missing.slice(0, 6).map(m => m.label).join(", ");
   return { text: what === "needs" && rights.insight && missing.length ? `${line} Still to come: ${list}${missing.length > 6 ? `, and ${missing.length - 6} more` : ""}.` : line, links: [open] };
 }

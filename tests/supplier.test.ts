@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fromApi } from "@/lib/supplier-api";
 import { supplierHeadline, supplierJourney } from "@/lib/supplier-journey";
-import { bankAccount, bankProblem, moveProblem, supplierRights } from "@/lib/supplier-rules";
+import { bankAccount, contactChange, moveProblem, secondPersonProblem, supplierRights } from "@/lib/supplier-rules";
 
 const s = (status: string, x: object = {}) => ({ status, onboardingStage: null, sanctionsConfirmed: false, ...x });
 const move = (from: object, to: "ACTIVE" | "PENDING_APPROVAL" | "BLOCKED" | "INACTIVE", reason = "", missing = 0) => moveProblem(from as never, to, { reason, missing });
@@ -50,13 +50,30 @@ test("the public API can't pass anything it doesn't offer", () => {
   assert.deepEqual(fromApi({ name: "A", contact_email: "x", status: "ACTIVE", bankName: "B", bank_name: "B" }), { name: "A", contactEmail: "x" });
 });
 
-test("whoever entered the bank details can't approve them", () => {
-  const by = (bankChangedById: string | null) => ({ bankChangedById, bankChangedByName: bankChangedById && "Asha" });
-  assert.match(bankProblem(by("asha"), "asha")!, /someone else/);
-  assert.equal(bankProblem(by("asha"), "ravi"), null);
-  assert.equal(bankProblem(by(null), "asha"), null); // the supplier entered them
-  assert.match(bankProblem(by("asha"), undefined)!, /Asha entered.*in the app/); // another system isn't a second person
-  assert.equal(bankProblem(by(null), undefined), null);
+test("whoever entered the bank details or changed the contact email can't approve them", () => {
+  const by = (bank: string | null, email: string | null = null) => ({ bankChangedById: bank, bankChangedByName: bank && "Asha", contactChangedById: email, contactChangedByName: email && "Asha", contactChangedAt: email ? new Date() : null });
+  assert.match(secondPersonProblem(by("asha"), "asha")!, /bank details.*someone else/);
+  assert.match(secondPersonProblem(by(null, "asha"), "asha")!, /contact email.*someone else/);
+  assert.equal(secondPersonProblem(by("asha", "asha"), "ravi"), null);
+  assert.equal(secondPersonProblem(by(null), "asha"), null); // the supplier entered them
+  assert.match(secondPersonProblem(by("asha"), undefined)!, /Asha entered.*in the app/); // another system isn't a second person
+  assert.match(secondPersonProblem(by(null, "asha"), undefined)!, /Asha changed.*in the app/);
+  assert.equal(secondPersonProblem(by(null), undefined), null);
+});
+test("changing a contact email is remembered, whichever way it's done", () => {
+  const t0 = new Date("2026-01-01"), t1 = new Date("2026-01-02"), t2 = new Date("2026-01-03"), asha = { id: "asha", name: "Asha" }, ravi = { id: "ravi", name: "Ravi" };
+  const none = { contactEmail: "real@x.com" as string | null, contactChangedById: null as string | null, contactChangedAt: null as Date | null, contactChangedFrom: null as string | null, bankChangedById: null as string | null, bankChangedAt: null as Date | null };
+  assert.deepEqual(contactChange({ ...none, contactEmail: null }, asha, "real@x.com", t0), { stamp: {}, untrusted: false });
+  assert.deepEqual(contactChange(none, asha, "real@x.com", t0).stamp, {});
+  const cleared = contactChange(none, asha, null, t0).stamp as object;
+  assert.equal((contactChange({ ...none, contactEmail: null, ...cleared }, asha, "bad@x.com", t1).stamp as { contactChangedFrom: string }).contactChangedFrom, "real@x.com"); // removing it first is no way round
+  const bad = { ...none, contactEmail: "bad@x.com", contactChangedById: "asha", contactChangedAt: t0, contactChangedFrom: "real@x.com" }, filled = { ...bad, bankChangedAt: t1 };
+  assert.equal((contactChange(filled, asha, "bad2@x.com", t2).stamp as { contactChangedAt: Date }).contactChangedAt, t0);
+  assert.equal(contactChange(filled, asha, "bad2@x.com", t2).untrusted, false); // still hers to have checked
+  for (const who of [asha, ravi]) { const r = contactChange(filled, who, "real@x.com", t2); assert.equal(r.untrusted, true); assert.equal((r.stamp as { contactChangedAt: null }).contactChangedAt, null); }
+  assert.equal(contactChange(filled, ravi, "other@x.com", t2).untrusted, true);
+  assert.equal(contactChange({ ...filled, bankChangedById: "ravi" }, ravi, "other@x.com", t2).untrusted, false); // entered by a colleague, not through the address
+  assert.equal(contactChange(bad, ravi, "real@x.com", t2).untrusted, false);
 });
 test("one account is shown, approved and sent on", () => {
   const none = { bankName: null, accountNumber: null, iban: null, ifscCode: null, routingNumber: null, bsb: null, swiftCode: null, beneficiaryName: null };
@@ -67,6 +84,6 @@ test("one account is shown, approved and sent on", () => {
 });
 test("the headline says a colleague has to decide", () => {
   const sup = { status: "PENDING_APPROVAL", createdAt: new Date(), contactEmail: null, portalInvitedAt: null, portalSubmittedAt: null, onboardingReminders: 0, approvedAt: null, requestedBy: null, sanctionsConfirmed: false };
-  assert.match(supplierHeadline(sup, { onboarding: true, missing: 0, toCheck: 0, manage: true, ownBank: true }), /colleague/);
-  assert.match(supplierHeadline(sup, { onboarding: true, missing: 2, toCheck: 0, manage: true, ownBank: true }), /contact email/);
+  assert.match(supplierHeadline(sup, { onboarding: true, missing: 0, toCheck: 0, manage: true, own: "bank" }), /colleague/);
+  assert.match(supplierHeadline(sup, { onboarding: true, missing: 2, toCheck: 0, manage: true, own: "bank" }), /contact email/);
 });

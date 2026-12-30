@@ -42,12 +42,38 @@ export function bankAccount(s: Bank, p: Profile | null | undefined): { name: str
   return s.bankAccountNumber ? { name: s.bankName, number: s.bankAccountNumber, routing: s.bankRoutingNumber, holder: null } : null;
 }
 
-/** Pure: why this person can't approve the supplier's bank details, or null if they can. Whoever entered them needs a second pair of eyes. */
-export function bankProblem(s: { bankChangedById: string | null; bankChangedByName: string | null }, actorId: string | undefined): string | null {
-  if (!s.bankChangedById) return null;
-  if (s.bankChangedById === actorId) return "You entered this supplier's bank details, so someone else in Procurement or an Admin has to approve them";
+export type Vouched = { bankChangedById: string | null; bankChangedByName: string | null; contactChangedById: string | null; contactChangedByName: string | null; contactChangedAt: Date | null };
+
+/** Pure: what this person did to the supplier that a second person has to check, or null if they may approve it themselves. */
+export function ownChange(s: Vouched, actorId: string): "bank" | "email" | null {
+  return s.bankChangedById === actorId ? "bank" : s.contactChangedAt && s.contactChangedById === actorId ? "email" : null;
+}
+
+/** Pure: why this person can't approve the supplier, or null if they can. Whoever could have steered the money needs a second pair of eyes. */
+export function secondPersonProblem(s: Vouched, actorId: string | undefined): string | null {
+  if (actorId) {
+    const own = ownChange(s, actorId);
+    return own && `You ${own === "bank" ? "entered this supplier's bank details" : "changed this supplier's contact email"}, so someone else in Procurement or an Admin has to approve them`;
+  }
   // Another system can't show that a second person looked.
-  return actorId ? null : `${s.bankChangedByName ?? "A colleague"} entered this supplier's bank details, so someone else has to approve them in the app`;
+  if (s.bankChangedById) return `${s.bankChangedByName ?? "A colleague"} entered this supplier's bank details, so someone else has to approve them in the app`;
+  return s.contactChangedAt ? `${s.contactChangedByName ?? "A colleague"} changed this supplier's contact email, so someone else has to approve them in the app` : null;
+}
+
+type Contact = { contactEmail: string | null; contactChangedById: string | null; contactChangedAt: Date | null; contactChangedFrom: string | null; bankChangedById: string | null; bankChangedAt: Date | null };
+/**
+ * Pure: what changing the contact email to `to` means for approval. `stamp` is what to remember about it, and `untrusted` says
+ * the bank details came in through an address a colleague had put there and that is now being replaced, so they have to be given again.
+ */
+export function contactChange(s: Contact, actor: { id?: string; name: string }, to: string | null, now = new Date()) {
+  const was = s.contactEmail?.toLowerCase() ?? null, open = !!s.contactChangedAt;
+  if (to === was || (!was && !open)) return { stamp: {}, untrusted: false }; // a first address isn't a change
+  const back = open && to === s.contactChangedFrom, same = open && !!actor.id && s.contactChangedById === actor.id;
+  const untrusted = open && !!s.bankChangedAt && s.bankChangedAt > s.contactChangedAt! && !s.bankChangedById && (back || !same);
+  const stamp = back ? { contactChangedById: null, contactChangedByName: null, contactChangedAt: null, contactChangedFrom: null }
+    // Someone changing it twice keeps the first date, so nothing entered in between is forgotten.
+    : { contactChangedById: actor.id ?? null, contactChangedByName: actor.name, contactChangedAt: same ? s.contactChangedAt : now, contactChangedFrom: open ? s.contactChangedFrom : was };
+  return { stamp, untrusted };
 }
 
 /** Pure: what someone may do with one supplier. Everyone in the workspace can see that a supplier exists and how to reach them. */

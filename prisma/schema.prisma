@@ -203,6 +203,12 @@ model Supplier {
   bankChangedById   String?
   bankChangedByName String?
   bankChangedAt     DateTime?
+  // The same for the contact email, because whoever receives the onboarding link can enter bank details as the supplier.
+  // Set when an address already on file is changed or removed, and emptied when a second person approves the supplier.
+  contactChangedById   String?
+  contactChangedByName String?
+  contactChangedAt     DateTime?
+  contactChangedFrom   String?   // the last address nobody here had questioned
   category        String?
   subcategory     String?
   diversityStatus String?

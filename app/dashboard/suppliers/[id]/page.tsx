@@ -19,7 +19,7 @@ import { getCurrentUser } from "@/lib/supabase/server";
 import { supplierHeadline, supplierJourney } from "@/lib/supplier-journey";
 import { DOMAIN_WEIGHTS, type RiskBreakdown } from "@/lib/supplier-risk";
 import { otherApprovers } from "@/lib/supplier-approval";
-import { bankAccount, supplierRights } from "@/lib/supplier-rules";
+import { bankAccount, ownChange, supplierRights } from "@/lib/supplier-rules";
 
 const ERP = INTEGRATION_CATALOG.filter(d => d.category === "erp").map(d => d.key);
 const DOMAINS = Object.keys(DOMAIN_WEIGHTS);
@@ -40,7 +40,7 @@ export default async function SupplierPage({ params }: { params: Promise<{ id: s
   const risk = hasModule(organization, "SUPPLIER_RISK"), rights = supplierRights(profile, s, await canEditSupplier(profile, s)), { manage } = rights;
   const insight = risk && rights.insight, pending = s.status === "PENDING_APPROVAL", stopped = s.status === "BLOCKED" || s.status === "INACTIVE";
   const mine = { organizationId: organization.id, supplierId: s.id, ...orderScopeFor(profile) };
-  const ownBank = pending && manage && s.bankChangedById === profile.id;
+  const own = pending && manage ? ownChange(s, profile.id) : null;
   const [questions, orders, openOrders, findings, exceptions, contracts, people, logs, erp, others] = await Promise.all([
     risk && pending ? applicableQuestions(organization.id, s) : [],
     prisma.purchaseOrder.findMany({ where: mine, orderBy: { createdAt: "desc" }, take: 5, select: { id: true, poNumber: true, status: true, currency: true, totalAmount: true, createdAt: true, requisition: { select: { title: true } } } }),
@@ -51,7 +51,7 @@ export default async function SupplierPage({ params }: { params: Promise<{ id: s
     manage ? prisma.user.findMany({ where: { organizationId: organization.id }, orderBy: { name: "asc" }, select: { id: true, name: true } }) : [],
     stopped && rights.insight ? getAuditLogs(organization.id, { entity: "SUPPLIER", entityId: s.id, limit: 30 }) : [],
     manage && risk ? prisma.integration.count({ where: { organizationId: organization.id, status: "CONNECTED", key: { in: ERP } } }) : 0,
-    ownBank ? otherApprovers(organization.id, profile.id) : [],
+    own ? otherApprovers(organization.id, profile.id) : [],
   ]);
 
   const checklist = computeChecklist({ supplier: s, profile: s.onboardingProfile, documents: s.documents, questions: questions.map(q => ({ fieldKey: q.fieldKey, name: q.name, required: q.required })), answers: s.customFieldAnswers as Record<string, unknown> | null });
@@ -60,7 +60,7 @@ export default async function SupplierPage({ params }: { params: Promise<{ id: s
   const docs = s.documents.map(d => ({ ...d, shown: d.status !== "REJECTED" && d.expiryDate && d.expiryDate < now ? "EXPIRED" : d.status, hasFile: /^https?:/.test(d.fileUrl) }));
   const toCheck = docs.filter(d => d.shown === "PENDING").length;
   const reason = logs.map(l => l.request?.details as { to?: string; reason?: string } | undefined).find(d => d?.to === s.status)?.reason ?? null;
-  const state = { onboarding: risk, missing: missing.length, toCheck: insight ? toCheck : 0, manage, reason, ownBank };
+  const state = { onboarding: risk, missing: missing.length, toCheck: insight ? toCheck : 0, manage, reason, own };
   const breakdown = insight ? (s.riskBreakdown as unknown as RiskBreakdown | null) : null;
   const advice = pending && insight ? (s.onboardingRecommendation as { decision: keyof typeof ADVICE; reasoning: string; at: string } | null) : null;
   const open = findings.filter(f => f.status !== "CLOSED"), closed = findings.length - open.length;
@@ -88,14 +88,15 @@ export default async function SupplierPage({ params }: { params: Promise<{ id: s
       <div className="mt-8 grid gap-10 lg:grid-cols-[minmax(0,1fr)_19rem]">
         <div className="min-w-0 space-y-10">
           {pending && (manage || (rights.work && missing.length > 0)) && (
-            <Panel title={!manage ? "What they still need to send" : missing.length === 0 ? (ownBank ? "Someone else has to approve them" : "Approve this supplier?") : `${missing.length} thing${missing.length === 1 ? "" : "s"} still needed`}>
-              {ownBank && missing.length === 0 && <p className="mt-1 text-sm text-gray-600">You entered their bank details{shownAccount && ` (${shownAccount})`}, so a second person checks them before any money goes there. {others.length > 0 ? `${others.length > 3 ? "Anyone else in Procurement or an Admin" : either(others.map(o => o.name))} can approve.` : "Nobody else here can approve suppliers yet, so an Admin needs to add someone to Procurement first."}</p>}
-              {!ownBank && manage && s.bankChangedById && missing.length === 0 && <p className="mt-3 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900">{s.bankChangedByName ?? "A colleague"} entered their bank details{s.bankChangedAt && ` ${ago(s.bankChangedAt)}`}{shownAccount && `: ${shownAccount}`}. Confirm the account with the supplier by phone, on a number you already know, before you approve.</p>}
-              {manage && !ownBank && missing.length === 0 && <p className="mt-1 text-sm text-gray-600">Once approved, people can order from them.{risk && toCheck > 0 && ` ${toCheck} document${toCheck === 1 ? " hasn't" : "s haven't"} been checked yet. You'll find ${toCheck === 1 ? "it" : "them"} below.`}</p>}
+            <Panel title={!manage ? "What they still need to send" : missing.length === 0 ? (own ? "Someone else has to approve them" : "Approve this supplier?") : `${missing.length} thing${missing.length === 1 ? "" : "s"} still needed`}>
+              {own && missing.length === 0 && <p className="mt-1 break-words text-sm text-gray-600">{own === "bank" ? `You entered their bank details${shownAccount ? ` (${shownAccount})` : ""}` : `You changed their contact email${s.contactChangedFrom ? ` from ${s.contactChangedFrom}` : ""}`}, so a second person checks {own === "bank" ? "them" : "it"} before any money goes {own === "bank" ? "there" : "to them"}. {others.length > 0 ? `${others.length > 3 ? "Anyone else in Procurement or an Admin" : either(others.map(o => o.name))} can approve.` : "Nobody else here can approve suppliers yet, so an Admin needs to add someone to Procurement first."}</p>}
+              {!own && manage && s.contactChangedAt && missing.length === 0 && <p className="mt-3 break-words rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900">{s.contactChangedByName ?? "A colleague"} changed their contact email {ago(s.contactChangedAt)}{s.contactChangedFrom && `, from ${s.contactChangedFrom}`}{s.contactEmail ? ` to ${s.contactEmail}` : ""}. Whoever has that address can fill in the bank details, so phone the supplier on a number you already know and confirm both{shownAccount && ` (${shownAccount})`}.</p>}
+              {!own && manage && s.bankChangedById && missing.length === 0 && <p className="mt-3 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900">{s.bankChangedByName ?? "A colleague"} entered their bank details{s.bankChangedAt && ` ${ago(s.bankChangedAt)}`}{shownAccount && `: ${shownAccount}`}. Confirm the account with the supplier by phone, on a number you already know, before you approve.</p>}
+              {manage && !own && missing.length === 0 && <p className="mt-1 text-sm text-gray-600">Once approved, people can order from them.{risk && toCheck > 0 && ` ${toCheck} document${toCheck === 1 ? " hasn't" : "s haven't"} been checked yet. You'll find ${toCheck === 1 ? "it" : "them"} below.`}</p>}
               {advice && missing.length === 0 && <div className="mt-3 border-l-2 border-brand pl-4 text-sm"><p className="font-medium text-gray-900">{ADVICE[advice.decision]}</p><p className="mt-1 whitespace-pre-line break-words text-gray-700">{advice.reasoning}</p></div>}
               {missing.length > 0 && <Missing items={missing} />}
               {manage && missing.length > 0 && !s.contactEmail && <p className="mt-4 text-sm text-amber-800">There&apos;s no contact email, so they can&apos;t be invited. Add one under Edit details.</p>}
-              {manage && <OnboardingDecision id={s.id} name={s.name} email={s.contactEmail} invited={!!s.portalInvitedAt} missing={missing.length} onboarding={risk} second={ownBank ? others.map(o => o.name) : null} />}
+              {manage && <OnboardingDecision id={s.id} name={s.name} email={s.contactEmail} invited={!!s.portalInvitedAt} missing={missing.length} onboarding={risk} second={own ? others.map(o => o.name) : null} />}
             </Panel>
           )}
 
