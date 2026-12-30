@@ -88,7 +88,7 @@ async function lookAtSuppliers(org: Organization, me: Me, text: string, what: No
     return { text: b.knockOut ? `${s.name} is rated critical, because of a confirmed sanctions match.` : `${s.name} is rated ${b.riskLevel.toLowerCase()} risk. ${top.length ? `What counts most: ${top.map(d => `${d.domain.toLowerCase()}${d.rationale[0] ? ` (${d.rationale[0].replace(/[.\s]+$/, "")})` : ""}`).join("; ")}.` : "Nothing on file stands out."}`, links: [open] };
   }
   const missing = onboarding && s.status === "PENDING_APPROVAL" ? (await checklistFor(s.id))?.checklist.missing ?? [] : [];
-  const line = `${s.name}: ${supplierHeadline(s, { onboarding, missing: missing.length, toCheck: 0, manage: rights.manage }).replace(/^./, c => c.toLowerCase())}`;
+  const line = `${s.name}: ${supplierHeadline(s, { onboarding, missing: missing.length, toCheck: 0, manage: rights.manage, ownBank: rights.manage && s.bankChangedById === me.id }).replace(/^./, c => c.toLowerCase())}`;
   const list = missing.slice(0, 6).map(m => m.label).join(", ");
   return { text: what === "needs" && rights.insight && missing.length ? `${line} Still to come: ${list}${missing.length > 6 ? `, and ${missing.length - 6} more` : ""}.` : line, links: [open] };
 }

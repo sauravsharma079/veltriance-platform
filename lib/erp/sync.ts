@@ -1,7 +1,8 @@
 import { prisma } from "@/lib/prisma";
-import type { Integration, Supplier } from "@prisma/client";
+import type { Integration, Supplier, SupplierOnboardingProfile } from "@prisma/client";
 import { sendOutbound } from "@/lib/erp/outbound";
 import { readTestAnswer, type TestResult } from "@/lib/erp/test-result";
+import { bankAccount } from "@/lib/supplier-rules";
 import { errorDetail, errorMessage } from "@/lib/errors";
 
 // Generic outbound supplier sync. This is deliberately NOT a certified per-vendor SAP/
@@ -49,7 +50,10 @@ function targetUrl(config: Record<string, unknown>): string | null {
   return null;
 }
 
-function buildSupplierPayload(supplier: Supplier) {
+type Full = Supplier & { onboardingProfile?: SupplierOnboardingProfile | null };
+
+export function buildSupplierPayload(supplier: Full) {
+  const bank = bankAccount(supplier, supplier.onboardingProfile);
   // Reasonably common vendor-master field names; the receiving middleware/ERP should
   // remap to its own schema. Not a substitute for a certified per-vendor field map.
   return {
@@ -65,7 +69,7 @@ function buildSupplierPayload(supplier: Supplier) {
     contact: { name: supplier.contactName, email: supplier.contactEmail, phone: supplier.contactPhone },
     paymentTerms: supplier.paymentTerms,
     currency: supplier.currency,
-    bank: { name: supplier.bankName, accountNumber: supplier.bankAccountNumber, routingNumber: supplier.bankRoutingNumber },
+    bank: { name: bank?.name ?? null, accountNumber: bank?.number ?? null, routingNumber: bank?.routing ?? null, accountHolder: bank?.holder ?? null },
     category: supplier.category,
     status: supplier.status,
   };
@@ -84,7 +88,7 @@ export function theirReason(text: string): string {
   return plain ? ` It said: ${plain}` : "";
 }
 
-export async function syncSupplierToErp(supplier: Supplier, integration: Integration): Promise<ErpSyncResult> {
+export async function syncSupplierToErp(supplier: Full, integration: Integration): Promise<ErpSyncResult> {
   const config = (integration.config as Record<string, unknown>) ?? {};
   const url = targetUrl(config);
   if (!url) return { ok: false, message: `No endpoint URL configured for ${integration.name}. Set it on the integration's connection page.` };
@@ -124,10 +128,12 @@ export async function testConnection(name: string, config: Record<string, unknow
 
 export async function syncSupplierAndLog(supplierId: string, integrationId: string): Promise<ErpSyncResult> {
   const [supplier, integration] = await Promise.all([
-    prisma.supplier.findUnique({ where: { id: supplierId } }),
+    prisma.supplier.findUnique({ where: { id: supplierId }, include: { onboardingProfile: true } }),
     prisma.integration.findUnique({ where: { id: integrationId } }),
   ]);
   if (!supplier) return { ok: false, message: "Supplier not found." };
+  // Bank details nobody has approved yet stay here.
+  if (supplier.status === "PENDING_APPROVAL") return { ok: false, message: `${supplier.name} has to be approved before they're sent to the ERP.` };
   if (!integration) return { ok: false, message: "Integration not found." };
   if (integration.organizationId !== supplier.organizationId) return { ok: false, message: "Integration does not belong to this organization." };
   if (integration.status !== "CONNECTED") return { ok: false, message: `${integration.name} is not connected — connect it first from Integrations.` };

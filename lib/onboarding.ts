@@ -13,6 +13,8 @@ const STRING_FIELDS = [
   "legalName", "businessType", "panNumber", "gstNumber", "msmeNumber", "taxIdType", "taxIdValue", "beneficiaryName", "bankName",
   "accountNumber", "ifscCode", "routingNumber", "bsb", "iban", "swiftCode", "accountType", "regAddressLine1", "regCity", "regState", "regPostal",
 ] as const;
+/** Where a supplier's money goes. Changing any of these needs a second person to approve the supplier. */
+const BANK_FIELDS = ["beneficiaryName", "bankName", "accountNumber", "ifscCode", "routingNumber", "bsb", "iban", "swiftCode"] as const;
 const BOOL_FIELDS = ["womenOwned", "minorityOwned", "smallBusiness"] as const;
 
 /** Only these keys can ever be written from a request. (The old route spread the whole body into the row.) */
@@ -24,10 +26,11 @@ function pickProfileFields(body: Record<string, unknown>): Prisma.SupplierOnboar
 }
 
 export type SaveProfileResult =
-  | { ok: true; profile: SupplierOnboardingProfile; completionScore: number; requirements: ReturnType<typeof requirementsFor> }
+  | { ok: true; profile: SupplierOnboardingProfile; bankChanged: boolean; completionScore: number; requirements: ReturnType<typeof requirementsFor> }
   | { ok: false; status: number; error: string; validation?: Record<string, { valid: boolean; message?: string }> };
 
-export async function saveOnboardingProfile(supplierId: string, body: Record<string, unknown>): Promise<SaveProfileResult> {
+/** `by` is the colleague filling it in, or null when it's the supplier. */
+export async function saveOnboardingProfile(supplierId: string, body: Record<string, unknown>, by: { id: string; name: string } | null): Promise<SaveProfileResult> {
   const supplier = await prisma.supplier.findUnique({ where: { id: supplierId } });
   if (!supplier) return { ok: false, status: 404, error: "Not found" };
 
@@ -51,17 +54,25 @@ export async function saveOnboardingProfile(supplierId: string, body: Record<str
   const filled = FIELDS.filter(f => typeof merged[f] === "string" && String(merged[f]).trim()).length;
   const completionScore = Math.round((filled / FIELDS.length) * 100);
 
-  const profile = await prisma.supplierOnboardingProfile.upsert({
-    where: { supplierId },
-    create: { supplierId, ...(fields as object), country, completionScore, validation },
-    update: { ...fields, country, completionScore, validation, updatedAt: new Date() },
+  const bankChanged = BANK_FIELDS.some(k => ((existing?.[k] ?? "") as string) !== ((merged[k] ?? "") as string));
+  // A supplier takes over from a colleague only by giving an account of their own.
+  // Who changed the bank details is kept with the change itself, and only while the supplier is still to be approved.
+  const profile = await prisma.$transaction(async tx => {
+    const open = await tx.supplier.updateMany({ where: { id: supplierId, status: "PENDING_APPROVAL" }, data: bankChanged && (by || merged.iban || merged.accountNumber) ? { bankChangedById: by?.id ?? null, bankChangedByName: by?.name ?? null, bankChangedAt: new Date() } : { updatedAt: new Date() } });
+    if (open.count === 0) return null;
+    return tx.supplierOnboardingProfile.upsert({
+      where: { supplierId },
+      create: { supplierId, ...(fields as object), country, completionScore, validation },
+      update: { ...fields, country, completionScore, validation, updatedAt: new Date() },
+    });
   });
+  if (!profile) return { ok: false, status: 409, error: "This supplier isn't in onboarding any more, so nothing was saved" };
   // Stages only ever move forward here, and never past review: reaching ACTIVE is a human approval.
   const idx = completionScore >= 80 ? 3 : completionScore >= 50 ? 2 : completionScore >= 20 ? 1 : 0;
   const current = supplier.onboardingStage ? STAGES.indexOf(supplier.onboardingStage as (typeof STAGES)[number]) : 0;
   await prisma.supplier.update({ where: { id: supplierId }, data: { country, ...(supplier.status === "PENDING_APPROVAL" && idx > current ? { onboardingStage: STAGES[idx] as never } : {}) } });
   await recomputeAndSaveSupplierRisk(supplierId);
-  return { ok: true, profile, completionScore, requirements: reqs };
+  return { ok: true, profile, bankChanged, completionScore, requirements: reqs };
 }
 
 // ─── The organisation's own questionnaire (Admin → custom fields for suppliers) ───

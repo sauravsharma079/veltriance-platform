@@ -32,6 +32,24 @@ export function moveProblem(s: { status: string; onboardingStage: string | null;
   return null;
 }
 
+type Bank = { bankName: string | null; bankAccountNumber: string | null; bankRoutingNumber: string | null };
+type Profile = { bankName: string | null; accountNumber: string | null; iban: string | null; ifscCode: string | null; routingNumber: string | null; bsb: string | null; swiftCode: string | null; beneficiaryName: string | null };
+
+/** Pure: the one account we pay. What's approved on screen and what's sent to the ERP both come from here. */
+export function bankAccount(s: Bank, p: Profile | null | undefined): { name: string | null; number: string; routing: string | null; holder: string | null } | null {
+  const own = p?.iban || p?.accountNumber;
+  if (p && own) return { name: p.bankName || null, number: own, routing: p.ifscCode || p.routingNumber || p.bsb || p.swiftCode || null, holder: p.beneficiaryName || null };
+  return s.bankAccountNumber ? { name: s.bankName, number: s.bankAccountNumber, routing: s.bankRoutingNumber, holder: null } : null;
+}
+
+/** Pure: why this person can't approve the supplier's bank details, or null if they can. Whoever entered them needs a second pair of eyes. */
+export function bankProblem(s: { bankChangedById: string | null; bankChangedByName: string | null }, actorId: string | undefined): string | null {
+  if (!s.bankChangedById) return null;
+  if (s.bankChangedById === actorId) return "You entered this supplier's bank details, so someone else in Procurement or an Admin has to approve them";
+  // Another system can't show that a second person looked.
+  return actorId ? null : `${s.bankChangedByName ?? "A colleague"} entered this supplier's bank details, so someone else has to approve them in the app`;
+}
+
 /** Pure: what someone may do with one supplier. Everyone in the workspace can see that a supplier exists and how to reach them. */
 export function supplierRights(user: { id: string; role: string }, s: { requestedById: string | null; status: string }, canEdit: boolean) {
   const manage = user.role === "PROCUREMENT" || user.role === "ADMIN";

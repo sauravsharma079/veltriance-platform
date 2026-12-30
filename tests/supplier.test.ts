@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fromApi } from "@/lib/supplier-api";
 import { supplierHeadline, supplierJourney } from "@/lib/supplier-journey";
-import { moveProblem, supplierRights } from "@/lib/supplier-rules";
+import { bankAccount, bankProblem, moveProblem, supplierRights } from "@/lib/supplier-rules";
 
 const s = (status: string, x: object = {}) => ({ status, onboardingStage: null, sanctionsConfirmed: false, ...x });
 const move = (from: object, to: "ACTIVE" | "PENDING_APPROVAL" | "BLOCKED" | "INACTIVE", reason = "", missing = 0) => moveProblem(from as never, to, { reason, missing });
@@ -48,4 +48,25 @@ test("headline and progress follow the same facts", () => {
 });
 test("the public API can't pass anything it doesn't offer", () => {
   assert.deepEqual(fromApi({ name: "A", contact_email: "x", status: "ACTIVE", bankName: "B", bank_name: "B" }), { name: "A", contactEmail: "x" });
+});
+
+test("whoever entered the bank details can't approve them", () => {
+  const by = (bankChangedById: string | null) => ({ bankChangedById, bankChangedByName: bankChangedById && "Asha" });
+  assert.match(bankProblem(by("asha"), "asha")!, /someone else/);
+  assert.equal(bankProblem(by("asha"), "ravi"), null);
+  assert.equal(bankProblem(by(null), "asha"), null); // the supplier entered them
+  assert.match(bankProblem(by("asha"), undefined)!, /Asha entered.*in the app/); // another system isn't a second person
+  assert.equal(bankProblem(by(null), undefined), null);
+});
+test("one account is shown, approved and sent on", () => {
+  const none = { bankName: null, accountNumber: null, iban: null, ifscCode: null, routingNumber: null, bsb: null, swiftCode: null, beneficiaryName: null };
+  const file = { bankName: "Old Bank", bankAccountNumber: "111", bankRoutingNumber: "R" };
+  assert.equal(bankAccount(file, { ...none, accountNumber: "999", iban: "", bankName: "New", ifscCode: "I", beneficiaryName: "Acme" })?.number, "999");
+  assert.deepEqual(bankAccount(file, { ...none, bankName: "New" }), { name: "Old Bank", number: "111", routing: "R", holder: null });
+  assert.equal(bankAccount({ ...file, bankAccountNumber: null }, null), null);
+});
+test("the headline says a colleague has to decide", () => {
+  const sup = { status: "PENDING_APPROVAL", createdAt: new Date(), contactEmail: null, portalInvitedAt: null, portalSubmittedAt: null, onboardingReminders: 0, approvedAt: null, requestedBy: null, sanctionsConfirmed: false };
+  assert.match(supplierHeadline(sup, { onboarding: true, missing: 0, toCheck: 0, manage: true, ownBank: true }), /colleague/);
+  assert.match(supplierHeadline(sup, { onboarding: true, missing: 2, toCheck: 0, manage: true, ownBank: true }), /contact email/);
 });

@@ -5,10 +5,11 @@ import { AskReason, Err, Field, field, primary, secondary, textButton } from "@/
 import { useAction } from "@/components/useAction";
 import Link from "next/link";
 
-/** Invite, approve or turn down a supplier that's still onboarding. */
-export function OnboardingDecision({ id, name, email, invited, missing, onboarding }: { id: string; name: string; email: string | null; invited: boolean; missing: number; onboarding: boolean }) {
+/** Invite, approve or turn down a supplier that's still onboarding. `second` names who can approve instead, when you can't. */
+export function OnboardingDecision({ id, name, email, invited, missing, onboarding, second }: { id: string; name: string; email: string | null; invited: boolean; missing: number; onboarding: boolean; second: string[] | null }) {
   const { run, error, busy, sending } = useAction();
   const [sent, setSent] = useState<{ email: string; emailed: boolean; emailNote?: string } | null>(null);
+  const [asked, setAsked] = useState<string[] | null>(null);
   const [fixing, setFixing] = useState<string | null>(null);
   const ready = missing === 0, canSend = onboarding && !ready && !!email;
   const send = async (to?: string) => {
@@ -31,16 +32,20 @@ export function OnboardingDecision({ id, name, email, invited, missing, onboardi
           <div className="mt-4 flex flex-wrap gap-2.5"><button disabled={busy} className={primary}>{sending === "invite" ? "Sending…" : "Save and send"}</button><button type="button" disabled={busy} onClick={() => setFixing(null)} className={secondary}>Cancel</button></div>
         </form>
       )}
+      {asked && <p role="status" className="mb-4 rounded-lg bg-brand-soft px-4 py-3 text-sm text-gray-700">Emailed {names(asked)}. You&apos;ll see here when they&apos;ve decided.</p>}
       <Err>{error}</Err>
       <div className="flex flex-wrap items-start gap-2.5">
-        {ready && <button disabled={busy} onClick={() => run("approve", { url: `/api/suppliers/${id}/status`, body: { to: "ACTIVE" } })} className={primary}>{sending === "approve" ? "Approving…" : "Approve"}</button>}
+        {ready && second && second.length > 0 && !asked && <button disabled={busy} onClick={async () => { const r = await run("ask", { url: `/api/suppliers/${id}/approval-request` }); if (r) setAsked(r.asked as string[]); }} className={primary}>{sending === "ask" ? "Asking…" : "Ask them to approve"}</button>}
+        {ready && !second && <button disabled={busy} onClick={() => run("approve", { url: `/api/suppliers/${id}/status`, body: { to: "ACTIVE" } })} className={primary}>{sending === "approve" ? "Approving…" : "Approve"}</button>}
         {canSend && fixing === null && <button disabled={busy} onClick={() => send()} className={primary}>{sending === "invite" ? "Sending…" : invited ? "Send again" : "Send them the onboarding link"}</button>}
-        {onboarding && !ready && <Link href={`/dashboard/suppliers/${id}/details`} className={`${secondary} inline-flex items-center`}>Fill in for them</Link>}
+        {onboarding && <Link href={`/dashboard/suppliers/${id}/details`} className={`${secondary} inline-flex items-center`}>{ready ? "See or change their details" : "Fill in for them"}</Link>}
         <AskReason label="Turn down" red title={`Turn down ${name}?`} note="They can't be ordered from. Whoever asked for them is told why. You can bring them back into review later." submit="Turn down" call={{ url: `/api/suppliers/${id}/status`, body: { to: "INACTIVE" } }} />
       </div>
     </div>
   );
 }
+
+const names = (n: string[]) => (n.length < 2 ? n[0] ?? "" : `${n.slice(0, -1).join(", ")} and ${n[n.length - 1]}`);
 
 /** Block, retire or bring back a supplier that has been decided on. */
 export function SupplierStanding({ id, name, status, approvedBefore, sanctions, openOrders }: { id: string; name: string; status: string; approvedBefore: boolean; sanctions: boolean; openOrders: number }) {
@@ -51,6 +56,7 @@ export function SupplierStanding({ id, name, status, approvedBefore, sanctions, 
     <>
       {status === "INACTIVE" && approvedBefore && !sanctions && <button disabled={busy} onClick={() => run("use", { url, body: { to: "ACTIVE" } })} className={secondary}>Use them again</button>}
       {(status === "BLOCKED" || (status === "INACTIVE" && !approvedBefore)) && !sanctions && <AskReason label="Send back to review" title={`Review ${name} again?`} note="They stay unavailable until someone approves them." submit="Send to review" call={{ url, body: { to: "PENDING_APPROVAL" } }} />}
+      {status === "ACTIVE" && !sanctions && <AskReason label="Send back to review" title={`Review ${name} again?`} note={`Use this to change their bank details. Nobody can order from them, and invoices you haven't approved yet wait, until they're approved again.${orders}`} submit="Send to review" call={{ url, body: { to: "PENDING_APPROVAL" } }} />}
       {status === "ACTIVE" && <AskReason label="Stop using" title={`Stop using ${name}?`} note={`Nobody can start a new order with them. You can use them again at any time.${orders}`} submit="Stop using them" call={{ url, body: { to: "INACTIVE" } }} />}
       {status !== "BLOCKED" && <AskReason label="Block" red title={`Block ${name}?`} note={`Nobody can order from them or sign a contract with them, and they need a full review to come back.${orders}`} submit="Block" call={{ url, body: { to: "BLOCKED" } }} />}
       {error && <div className="w-full"><Err>{error}</Err></div>}

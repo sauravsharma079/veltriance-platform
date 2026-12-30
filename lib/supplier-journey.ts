@@ -2,7 +2,7 @@ import { ago, day } from "@/lib/format";
 import type { JourneyItem } from "@/lib/requisition-journey";
 
 type S = { status: string; createdAt: Date; contactEmail: string | null; portalInvitedAt: Date | null; portalSubmittedAt: Date | null; onboardingReminders: number; approvedAt: Date | null; requestedBy: { name: string } | null; sanctionsConfirmed: boolean };
-type State = { onboarding: boolean; missing: number; toCheck: number; manage: boolean; reason?: string | null };
+type State = { onboarding: boolean; missing: number; toCheck: number; manage: boolean; reason?: string | null; ownBank?: boolean };
 const things = (n: number) => `${n} thing${n === 1 ? "" : "s"}`;
 
 /** One sentence: where this supplier stands and whose turn it is. */
@@ -11,6 +11,7 @@ export function supplierHeadline(s: S, x: State): string {
   if (s.status === "ACTIVE") return "Approved. You can order from them.";
   if (s.status === "BLOCKED") return s.sanctionsConfirmed ? "Blocked because of a confirmed sanctions match. Nobody can order from them." : `Blocked. Nobody can order from them${why}`;
   if (s.status === "INACTIVE") return `Not in use, so they can't be ordered from${why}`;
+  if (x.ownBank && x.missing === 0) return "Waiting for a colleague to approve them, because you entered their bank details.";
   if (!x.onboarding) return x.manage ? "Waiting for your decision." : "Waiting for Procurement to approve them.";
   if (x.missing === 0) return x.manage ? "Everything is in. Ready for your decision." : "Everything is in. Waiting for Procurement to decide.";
   if (s.portalSubmittedAt) return `They've finished their part, but ${things(x.missing)} ${x.missing === 1 ? "is" : "are"} still missing.`;

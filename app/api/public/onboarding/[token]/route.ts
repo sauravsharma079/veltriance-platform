@@ -39,7 +39,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ token: str
   const audit = (details: Record<string, unknown>) => logAudit({ organizationId: sup.organizationId, userName: `${sup.name} (vendor)`, action: "UPDATED", entity: "SUPPLIER", entityId: sup.id, entityLabel: sup.name, details });
 
   if (d.action !== "submit") {
-    const r = await saveFormSection(sup.id, d);
+    const r = await saveFormSection(sup.id, d, null);
     if (r.ok === false) return NextResponse.json({ error: r.error }, { status: r.status });
     await audit({ portal: `${r.changed} saved` });
     return NextResponse.json({ ok: true });

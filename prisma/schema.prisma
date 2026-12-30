@@ -198,6 +198,11 @@ model Supplier {
   bankName        String?
   bankAccountNumber String?
   bankRoutingNumber String?
+  // The colleague who last entered or changed the bank details, here or in the onboarding profile. They can't be the
+  // one who approves this supplier. Empty when the supplier entered them, or once a second person has approved them.
+  bankChangedById   String?
+  bankChangedByName String?
+  bankChangedAt     DateTime?
   category        String?
   subcategory     String?
   diversityStatus String?

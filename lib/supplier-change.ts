@@ -11,7 +11,7 @@ import { hasModule } from "@/lib/licensing";
 import { checklistFor } from "@/lib/onboarding";
 import { prisma } from "@/lib/prisma";
 import { recomputeAndSaveSupplierRisk } from "@/lib/supplier-risk";
-import { moveProblem, type SupplierMove } from "@/lib/supplier-rules";
+import { bankProblem, moveProblem, type SupplierMove } from "@/lib/supplier-rules";
 import { withNumber } from "@/lib/numbering";
 import { problem } from "@/lib/errors";
 
@@ -22,7 +22,7 @@ type Result<T> = { ok: true; supplier: T } | { ok: false; status: number; error:
 const fail = (status: number, error: string) => ({ ok: false as const, status, error });
 
 /** Never sent to a browser or listed: credentials, bank details and internal working. */
-export const PRIVATE_FIELDS = { bankName: true, bankAccountNumber: true, bankRoutingNumber: true, portalTokenHash: true, customFieldAnswers: true, riskBreakdown: true, onboardingRecommendation: true } satisfies Prisma.SupplierOmit;
+export const PRIVATE_FIELDS = { bankName: true, bankAccountNumber: true, bankRoutingNumber: true, bankChangedById: true, bankChangedByName: true, bankChangedAt: true, portalTokenHash: true, customFieldAnswers: true, riskBreakdown: true, onboardingRecommendation: true } satisfies Prisma.SupplierOmit;
 
 const text = (max = 200) => z.string().trim().max(max).nullable().transform(v => v || null).optional();
 const editSchema = z.object({
@@ -48,6 +48,9 @@ export async function editSupplier(opts: { organizationId: string; actor: Actor;
   if (!opts.mayEditBank && BANK.some(k => d[k] !== undefined)) return fail(403, "Only Procurement or an Admin can change bank details");
   if (d.assignedUserId && !(await prisma.user.findFirst({ where: { id: d.assignedUserId, organizationId: opts.organizationId }, select: { id: true } }))) return fail(422, "That person isn't in this workspace");
   const changed = (Object.keys(d) as (keyof typeof d)[]).filter(k => d[k] !== undefined && d[k] !== supplier[k]);
+  const bank = BANK.some(k => changed.includes(k));
+  if (bank && !opts.actor.id) return fail(403, "Only a person in Procurement or an Admin can change bank details");
+  if (bank && supplier.status !== "PENDING_APPROVAL") return fail(422, "Bank details can only be changed while a supplier is in review, so that a second person approves them. Send this supplier back to review first");
   const moved = changed.includes("contactEmail") && (d.contactEmail ?? "") !== (supplier.contactEmail ?? "").toLowerCase();
   const wrong = moved && d.contactEmail ? await supplierSideProblem(opts.organizationId, [d.contactEmail]) : null;
   if (wrong) return fail(422, wrong);
@@ -56,7 +59,11 @@ export async function editSupplier(opts: { organizationId: string; actor: Actor;
     // The onboarding link belongs to the old mailbox, so it stops working, and the new one hasn't been invited yet.
     ...(moved && { portalTokenHash: null, ...(supplier.status === "PENDING_APPROVAL" && !supplier.portalSubmittedAt && { portalInvitedAt: null, onboardingReminders: 0, lastOnboardingReminderAt: null }) }),
   };
-  const updated = await prisma.supplier.update({ where: { id: supplier.id }, data, omit: PRIVATE_FIELDS });
+  if (bank) Object.assign(data, { bankChangedById: opts.actor.id, bankChangedByName: opts.actor.name, bankChangedAt: new Date() });
+  // Bank details can't slip in after someone has just approved the supplier.
+  const updated = await prisma.supplier.update({ where: { id: supplier.id, ...(bank && { status: "PENDING_APPROVAL" as const }) }, data, omit: PRIVATE_FIELDS })
+    .catch(e => { if (bank && (e as { code?: string }).code === "P2025") return null; throw e; });
+  if (!updated) return fail(409, "This supplier was updated by someone else just now. Reload the page and try again.");
   if (changed.length === 0) return { ok: true, supplier: updated };
   // Where orders and sign-in links go is worth seeing exactly. Bank numbers are named but never copied into the log.
   const from = Object.fromEntries((["name", "contactEmail", "cxmlEndpoint", "poTransmissionMethod"] as const).filter(k => changed.includes(k)).map(k => [k, { from: supplier[k], to: d[k] }]));
@@ -96,17 +103,19 @@ export async function moveSupplier(opts: { organizationId: string; actor: Actor;
   const missing = to === "ACTIVE" && s.status === "PENDING_APPROVAL" && hasModule(s.organization, "SUPPLIER_RISK") ? (await checklistFor(s.id))?.checklist.missing.length ?? 0 : 0;
   const no = moveProblem(s, to, { reason, missing });
   if (no) return fail(422, no);
+  const own = to === "ACTIVE" ? bankProblem(s, actor.id) : null;
+  if (own) return fail(403, own);
 
   const data: Prisma.SupplierUncheckedUpdateManyInput =
-    to === "ACTIVE" ? { status: to, onboardingStage: "ACTIVE", approvedAt: s.status === "PENDING_APPROVAL" ? new Date() : s.approvedAt }
+    to === "ACTIVE" ? { status: to, onboardingStage: "ACTIVE", approvedAt: s.status === "PENDING_APPROVAL" ? new Date() : s.approvedAt, bankChangedById: null, bankChangedByName: null }
     // Reopened: they submit again, and earlier advice no longer counts.
     : to === "PENDING_APPROVAL" ? { status: to, onboardingStage: "VALIDATION", approvedAt: null, portalSubmittedAt: null }
     // Remember that a retired supplier had been approved, so they can simply be used again.
     : to === "INACTIVE" ? { status: to, ...(s.status === "ACTIVE" && { onboardingStage: "ACTIVE" as const }) } : { status: to };
-  const claimed = await prisma.supplier.updateMany({ where: { id: s.id, status: s.status, sanctionsConfirmed: s.sanctionsConfirmed }, data });
+  const claimed = await prisma.supplier.updateMany({ where: { id: s.id, status: s.status, sanctionsConfirmed: s.sanctionsConfirmed, ...(to === "ACTIVE" && { bankChangedAt: s.bankChangedAt }) }, data });
   if (claimed.count === 0) return fail(409, "This supplier was updated by someone else just now. Reload the page and try again.");
 
-  await logAudit({ organizationId, userId: actor.id, userName: actor.name, action: to === "ACTIVE" ? "APPROVED" : to === "PENDING_APPROVAL" ? "UPDATED" : s.status === "PENDING_APPROVAL" ? "REJECTED" : "CANCELLED", entity: "SUPPLIER", entityId: s.id, entityLabel: s.name, details: { from: s.status, to, ...(reason && { reason }) } });
+  await logAudit({ organizationId, userId: actor.id, userName: actor.name, action: to === "ACTIVE" ? "APPROVED" : to === "PENDING_APPROVAL" ? "UPDATED" : s.status === "PENDING_APPROVAL" ? "REJECTED" : "CANCELLED", entity: "SUPPLIER", entityId: s.id, entityLabel: s.name, details: { from: s.status, to, ...(reason && { reason }), ...(to === "ACTIVE" && s.bankChangedById && { bankDetailsEnteredBy: s.bankChangedByName }) } });
   // Their unpaid invoices are held or released to match.
   await rematchInvoicesForSupplier(s.id).catch(e => console.error("[supplier] invoices not re-checked:", e));
   // Whatever was only waiting for them to be approved goes ahead now.

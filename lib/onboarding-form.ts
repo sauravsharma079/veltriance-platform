@@ -43,15 +43,13 @@ export const formSaves = [
 ] as const;
 export const formSave = z.discriminatedUnion("action", formSaves);
 
-/** Saves one section. `changed` is what to write in the history; it never contains the details themselves. */
-export async function saveFormSection(supplierId: string, d: z.infer<typeof formSave>): Promise<{ ok: true; changed: string } | { ok: false; status: number; error: string }> {
+/** Saves one section. `changed` is what to write in the history; it never contains the details themselves. `by` is null when it's the supplier. */
+export async function saveFormSection(supplierId: string, d: z.infer<typeof formSave>, by: { id: string; name: string } | null): Promise<{ ok: true; changed: string } | { ok: false; status: number; error: string }> {
   if (d.action === "save_details") {
-    const before = await prisma.supplierOnboardingProfile.findUnique({ where: { supplierId } }) as Record<string, unknown> | null;
     const fields = Object.fromEntries(PROFILE_KEYS.filter(k => k in d.fields).map(k => [k, d.fields[k]]));
-    const saved = await saveOnboardingProfile(supplierId, { ...fields, ...(d.country && { country: d.country }) });
+    const saved = await saveOnboardingProfile(supplierId, { ...fields, ...(d.country && { country: d.country }) }, by);
     if (saved.ok === false) return { ok: false, status: saved.status, error: saved.validation ? Object.values(saved.validation).filter(v => !v.valid).map(v => v.message).join(" ") || saved.error : saved.error };
-    const after = saved.profile as unknown as Record<string, unknown>, moved = (["beneficiaryName", "bankName", "accountNumber", "ifscCode", "routingNumber", "bsb", "iban", "swiftCode"] as const).some(k => (before?.[k] ?? "") !== (after[k] ?? ""));
-    return { ok: true, changed: moved ? "company and bank details" : "company details" };
+    return { ok: true, changed: saved.bankChanged ? "company and bank details" : "company details" };
   }
   if (d.action === "save_declarations") {
     const values = Object.fromEntries(DECLARATIONS.map(x => [x.key, d.values[x.key]]).filter(([, v]) => typeof v === "boolean"));

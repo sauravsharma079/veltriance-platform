@@ -21,7 +21,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   const p = formSave.safeParse(await req.json().catch(() => null));
   if (!p.success) return NextResponse.json({ error: problem(p.error) }, { status: 422 });
   try {
-    const r = await saveFormSection(a.supplier.id, p.data);
+    const r = await saveFormSection(a.supplier.id, p.data, { id: a.profile.id, name: a.profile.name });
     if (r.ok === false) return NextResponse.json({ error: r.error }, { status: r.status });
     await logAudit({ organizationId: a.org.id, userId: a.profile.id, userName: a.profile.name, action: "UPDATED", entity: "SUPPLIER", entityId: a.supplier.id, entityLabel: a.supplier.name, details: { fields: [`${r.changed}, filled in for them`] } });
     return NextResponse.json({ ok: true });

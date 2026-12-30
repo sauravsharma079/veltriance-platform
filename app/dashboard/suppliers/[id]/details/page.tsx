@@ -20,7 +20,7 @@ export default async function SupplierDetailsPage({ params }: { params: Promise<
     <div className="max-w-3xl px-4 py-8 md:px-8">
       <Link href={`/dashboard/suppliers/${s.id}`} className="text-sm font-medium text-brand underline-offset-2 hover:underline">Back to {s.name}</Link>
       <h1 className="mt-3 break-words text-2xl font-semibold text-gray-900">Fill in the details for {s.name}</h1>
-      <p className="mb-6 mt-1 max-w-[65ch] text-sm text-gray-600">Best left to the supplier. If they can&apos;t do it, enter what they sent you, and confirm the bank account by phone on a number you already know. The history shows that you filled it in.</p>
+      <p className="mb-6 mt-1 max-w-[65ch] text-sm text-gray-600">Best left to the supplier. If they can&apos;t do it, enter what they sent you, and confirm the bank account by phone on a number you already know. The history shows that you filled it in, and if you enter bank details, a colleague has to approve this supplier.</p>
       <OnboardingForm url={`/api/suppliers/${s.id}/onboarding`} upload={`/api/suppliers/${s.id}/documents/upload`} own={false} gone={<p className="text-sm text-gray-600">This form isn&apos;t available.</p>} />
     </div>
   );
