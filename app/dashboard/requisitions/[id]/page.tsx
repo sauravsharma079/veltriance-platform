@@ -1,18 +1,16 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { AlertTriangle, Check } from "lucide-react";
 import { ActivityLog } from "@/components/ActivityLog";
-import { Heading, Panel, Progress } from "@/components/RecordPage";
+import { Facts, Heading, Panel, Progress } from "@/components/RecordPage";
 import { DecisionForm, SubmitDraft } from "@/components/RequisitionActions";
 import { RequisitionStatusPill } from "@/components/StatusPill";
 import { activeDelegators } from "@/lib/approval-delegation";
 import { nobodyCanApprove, soleAdminSteps } from "@/lib/approval-matrix";
-import { checkBudgets } from "@/lib/budget";
-import { ago, day, money, moneyShort } from "@/lib/format";
+import { decisionFacts, exceptionFact, suppliersOn } from "@/lib/decision-facts";
+import { ago, day, money } from "@/lib/format";
 import { isPrivateKey, newSupplierOn } from "@/lib/intake/answers";
 import { hasModule } from "@/lib/licensing";
 import { prisma } from "@/lib/prisma";
-import { requestBrief } from "@/lib/request-brief";
 import { canDecide, canSeeRequisition, currentStage } from "@/lib/requisition-access";
 import { headline, journey } from "@/lib/requisition-journey";
 import { IN_APPROVAL } from "@/lib/requisition-status";
@@ -46,22 +44,13 @@ export default async function RequisitionPage({ params }: { params: Promise<{ id
   const total = Number(req.totalAmount);
 
   const coaIds = [...new Set(req.lineItems.map(l => l.glCoaId).filter((x): x is string => !!x))];
-  const [coas, budgets, brief] = await Promise.all([
+  const [coas, facts] = await Promise.all([
     coaIds.length ? prisma.chartOfAccount.findMany({ where: { id: { in: coaIds }, organizationId: organization.id }, select: { id: true, name: true } }) : [],
-    // What approving would do to the budget, for the person deciding (this request isn't counted twice).
-    deciding ? checkBudgets({ organizationId: organization.id, amount: total, currency: req.currency, department: req.department, costCenter: req.costCenter, category: req.category, excludeRequisitionId: req.id }) : null,
-    deciding && hasModule(organization, "AGENTS") ? requestBrief(req.id, organization.id) : [],
+    deciding ? decisionFacts(req, organization) : [],
   ]);
   const coaName = new Map(coas.map(c => [c.id, c.name] as const));
 
-  const suppliers = [...new Map(req.lineItems.filter(l => l.supplier).map(l => [l.supplier!.id, l.supplier!])).values()];
-  const facts: { text: string; warn: boolean }[] = [
-    ...(req.policyException ? [{ warn: true, text: req.policyExceptionNote || "Raised as an exception to policy." }] : []),
-    ...(budgets?.checks ?? []).map(b => ({ warn: b.verdict.status !== "OK", text: b.verdict.status === "OVER" ? `Puts the ${b.name} budget over by ${moneyShort(b.verdict.overBy, req.currency)}.` : `Uses the ${b.name} budget up to ${Math.round(b.verdict.pct)}% of ${moneyShort(b.verdict.amount, req.currency)}.` })),
-    ...suppliers.filter(s => s.riskLevel === "HIGH" || s.riskLevel === "CRITICAL" || s.status !== "ACTIVE").map(s => ({ warn: true, text: s.status !== "ACTIVE" ? `${s.name} isn't an approved supplier yet. The order waits until they are.` : `${s.name} is rated ${s.riskLevel!.toLowerCase()} risk.` })),
-    ...(req.requireSourcing ? [{ warn: false, text: "Suppliers will be asked to quote before anything is ordered." }] : []),
-    ...brief,
-  ];
+  const suppliers = suppliersOn(req.lineItems);
 
   const details = ([
     ["Category", req.category], ["Needed by", req.requiredDate && day(req.requiredDate)], ["Deliver to", req.deliveryLocation],
@@ -102,7 +91,7 @@ export default async function RequisitionPage({ params }: { params: Promise<{ id
               <p className="mt-1 text-sm text-gray-600">You can&apos;t approve your own request, so it waits here until an Admin joins the workspace. They can approve it as soon as they sign in.</p>
             </Panel>
           )}
-          {!deciding && inApproval && buyer && req.policyException && <Panel title="Flagged when it was submitted"><Facts facts={facts.slice(0, 1)} /></Panel>}
+          {!deciding && inApproval && buyer && req.policyException && <Panel title="Flagged when it was submitted"><Facts facts={[exceptionFact(req)]} /></Panel>}
           {req.status === "DRAFT" && (own || buyer) && (
             <Panel title={req.intakeSource === "PUNCHOUT" ? "Check this cart, then submit it" : "Ready to submit?"}>
               <p className="mt-1 text-sm text-gray-600">Check the items below. Nobody is asked to approve anything until you submit.</p>
@@ -166,16 +155,3 @@ export default async function RequisitionPage({ params }: { params: Promise<{ id
 }
 
 const sentence = (key: string) => { const s = key.replace(/_/g, " ").toLowerCase(); return s.charAt(0).toUpperCase() + s.slice(1); };
-
-function Facts({ facts }: { facts: { text: string; warn: boolean }[] }) {
-  return (
-    <ul className="mt-3 space-y-2">
-      {facts.map((f, i) => (
-        <li key={i} className="flex gap-2.5 text-sm">
-          {f.warn ? <AlertTriangle aria-label="Warning" className="mt-0.5 size-4 shrink-0 text-amber-600" /> : <Check aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-moss" />}
-          <span className={f.warn ? "text-gray-900" : "text-gray-600"}>{f.text}</span>
-        </li>
-      ))}
-    </ul>
-  );
-}

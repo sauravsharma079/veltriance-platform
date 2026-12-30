@@ -57,7 +57,7 @@ export async function getToday(user: { id: string; role: string; organizationId:
     approvalQueue(user),
     prisma.requisition.findMany({ where: { organizationId: org, requestorId: user.id, status: "DRAFT" }, orderBy: { createdAt: "asc" }, take: 20 }),
     when(buyer && has("AGENTS"), () => pendingActions(org, getAgent)),
-    when(user.role !== "REQUESTOR" && has("CONTRACTS"), () => prisma.contract.findMany({ where: { organizationId: org, status: "PENDING_APPROVAL", ownerId: { not: user.id }, OR: [{ approverId: user.id }, { approverId: null }] }, orderBy: { updatedAt: "asc" }, take: 50 })),
+    when(user.role !== "REQUESTOR" && has("CONTRACTS"), () => contractsFor(user)),
     when(buyer && has("INVOICING"), () => prisma.invoice.findMany({ where: { organizationId: org, OR: [{ status: "EXCEPTION" }, { status: "MATCHED", OR: [{ createdById: { not: user.id } }, { source: "SUPPLIER" }] }] }, include: { supplier: { select: { name: true } } }, orderBy: { createdAt: "asc" }, take: 50 })),
     when(buyer, () => prisma.supplier.findMany({ where: { organizationId: org, status: "PENDING_APPROVAL", portalSubmittedAt: { not: null } }, orderBy: { portalSubmittedAt: "asc" }, take: 50 })),
     when(buyer, () => prisma.supplierUpload.findMany({ where: { organizationId: org, status: "WAITING", uploadedById: { not: user.id } }, orderBy: { createdAt: "asc" }, take: 20, select: { id: true, count: true, uploadedByName: true, createdAt: true } })),
@@ -146,6 +146,10 @@ export async function getToday(user: { id: string; role: string; organizationId:
     facts: standsOut({ now, currency, links, waiting: reqAt.filter(r => r.status !== "APPROVED").map(r => ({ amount: r.currency === currency ? Number(r.totalAmount) : null, at: r.at, status: r.status })), late: lateOrders, overdueInvoices: overdue, budgets: live, endingContracts: ending.map(c => ({ title: c.title, endDate: c.endDate! })) }),
   };
 }
+
+/** Contracts waiting for this person to approve. */
+export const contractsFor = (user: { id: string; organizationId: string }) =>
+  prisma.contract.findMany({ where: { organizationId: user.organizationId, status: "PENDING_APPROVAL", ownerId: { not: user.id }, OR: [{ approverId: user.id }, { approverId: null }] }, orderBy: { updatedAt: "asc" }, take: 50 });
 
 /** Order increases this person may approve. */
 export async function orderChangesFor(user: { id: string; organizationId: string }) {

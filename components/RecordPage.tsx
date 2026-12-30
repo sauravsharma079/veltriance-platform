@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { Check, X } from "lucide-react";
+import { AlertTriangle, Check, X } from "lucide-react";
 import type { JourneyItem } from "@/lib/requisition-journey";
 
 // The pieces a request and an order page are both built from.
@@ -25,5 +25,19 @@ export function Progress({ items }: { items: JourneyItem[] }) {
         </li>
       ))}
     </ol>
+  );
+}
+
+/** What to know before deciding. */
+export function Facts({ facts }: { facts: { text: string; warn: boolean }[] }) {
+  return (
+    <ul className="mt-3 space-y-2">
+      {facts.map((f, i) => (
+        <li key={i} className="flex gap-2.5 text-sm">
+          {f.warn ? <AlertTriangle aria-label="Warning" className="mt-0.5 size-4 shrink-0 text-amber-600" /> : <Check aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-moss" />}
+          <span className={f.warn ? "text-gray-900" : "text-gray-600"}>{f.text}</span>
+        </li>
+      ))}
+    </ul>
   );
 }

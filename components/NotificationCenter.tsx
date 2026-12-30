@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { Bell, CheckSquare, X, FileText, Building2 } from "lucide-react";
+import { REFRESHING } from "@/components/useAction";
 import { request } from "@/lib/request";
 
 type Notification = {
@@ -25,13 +26,12 @@ export function NotificationCenter() {
   const [now, setNow] = useState(() => Date.now());
   const ref = useRef<HTMLDivElement>(null);
 
+  // Again after anything is decided or saved, so the number doesn't count what's already done.
   useEffect(() => {
-    request("/api/notifications")
-      .then(r => r.json())
-      .then(d => {
-        setNotifications(d.notifications ?? []);
-        setUnread(d.unreadCount ?? 0);
-      });
+    const load = () => request("/api/notifications").then(r => (r.ok ? r.json() : null)).then(d => { if (d) { setNotifications(d.notifications ?? []); setUnread(d.unreadCount ?? 0); } }).catch(() => {});
+    load();
+    window.addEventListener(REFRESHING, load);
+    return () => window.removeEventListener(REFRESHING, load);
   }, []);
 
   // Keep relative timestamps fresh while the page stays open.
