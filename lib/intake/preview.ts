@@ -1,0 +1,41 @@
+import type { Organization, User } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
+import { approvalRows } from "@/lib/approval-matrix";
+import { onboardingPromise, onboardingStart } from "@/lib/intake/onboarding";
+import type { Prepared } from "@/lib/intake/submission";
+import { OPEN_TO, STAGE } from "@/lib/requisition-journey";
+
+export type Preview = {
+  total: number; currency: string;
+  /** What happens after they press submit, in order. */
+  steps: { title: string; detail?: string }[];
+  /** Things worth a second look first. */
+  warnings: string[]; notes: string[];
+  duplicate: { id: string; number: string } | null;
+};
+
+/** What will really happen to this request, from the same decision that submitting it uses. */
+export async function previewOf(org: Organization, profile: Pick<User, "managerId">, r: Prepared): Promise<Preview> {
+  const { decision } = r.plan, rows = approvalRows(decision.steps, profile.managerId);
+  const people = await prisma.user.findMany({ where: { organizationId: org.id, id: { in: rows.flatMap(x => (x.approverId ? [x.approverId] : [])) } }, select: { id: true, name: true } });
+  const name = new Map(people.map(p => [p.id, p.name] as const));
+  const steps: Preview["steps"] = [];
+  for (const seq of [...new Set(rows.map(x => x.sequence))]) {
+    const group = rows.filter(x => x.sequence === seq), who = [...new Set(group.map(x => (x.approverId && name.get(x.approverId)) || OPEN_TO[x.stepType] || "an approver"))];
+    const all = group[0].approverMode === "ALL" && who.length > 1;
+    steps.push({ title: group[0].stepLabel || STAGE[group[0].stepType] || "Approval", detail: who.length < 2 ? who[0]?.replace(/^./, c => c.toUpperCase()) : `${who.slice(0, -1).join(", ")} ${all ? "and" : "or"} ${who[who.length - 1]}` });
+  }
+  if (decision.autoApproved) steps.push({ title: "Approved straight away", detail: "It's within your workspace's limit" });
+  for (const s of r.newSuppliers) steps.push({ title: `Onboard ${s.name}`, detail: onboardingPromise(s.name, onboardingStart(org, !!s.email)) });
+  for (const s of r.pending) steps.push({ title: `Finish onboarding ${s.name}`, detail: s.portalInvitedAt ? "They've already been invited. The order goes to them once they're approved." : onboardingPromise(s.name, onboardingStart(org, !!s.contactEmail)) });
+  const chosen = r.lines.every(l => l.supplierId || l.newSupplier);
+  if (decision.requireSourcing) steps.push({ title: "Suppliers quote", detail: "Procurement picks the best offer" });
+  else if (r.unpriced) steps.push({ title: "Procurement confirms the price", detail: "Then they send the order" });
+  else if (!chosen) steps.push({ title: "Procurement picks a supplier", detail: "Then they send the order" });
+  steps.push({ title: "Order goes to the supplier", detail: decision.requireSourcing || r.unpriced || !chosen ? undefined : "Sent by itself, and you're told" });
+  return {
+    total: r.total, currency: r.data.currency, steps, warnings: [...r.similar.map(x => `${x.name} looks like ${x.onFile.join(" or ")}, who ${x.onFile.length > 1 ? "are" : "is"} already on file. Choose them instead if that's who you mean.`), ...decision.flags.map(f => f.message)],
+    notes: decision.notes.filter(n => /budget/i.test(n)),
+    duplicate: r.duplicate && { id: r.duplicate.id, number: r.duplicate.requisitionNumber },
+  };
+}

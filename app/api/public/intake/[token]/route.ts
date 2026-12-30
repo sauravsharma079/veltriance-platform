@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { NOT_DEACTIVATED } from "@/lib/user-status";
 import { verifyLink } from "@/lib/signed-links";
 import { hasModule } from "@/lib/licensing";
+import { newSupplierOn } from "@/lib/intake/answers";
 import { submitDraft } from "@/lib/requisition-submit";
 
 async function load(token: string) {
@@ -15,7 +16,7 @@ async function load(token: string) {
 export async function GET(_req: NextRequest, ctx: { params: Promise<{ token: string }> }) {
   const r = await load((await ctx.params).token);
   if (!r) return NextResponse.json({ error: "This link isn't valid any more" }, { status: 404 });
-  return NextResponse.json({ organization: r.organization.name, number: r.requisitionNumber, title: r.title, category: r.category, currency: r.currency, total: Number(r.totalAmount), status: r.status, lines: r.lineItems.map(l => ({ description: l.description, unit: l.unit, quantity: Number(l.quantity), unitPrice: Number(l.unitPrice) })) });
+  return NextResponse.json({ organization: r.organization.name, number: r.requisitionNumber, title: r.title, category: r.category, currency: r.currency, total: Number(r.totalAmount), status: r.status, newSupplier: newSupplierOn(r.customFieldAnswers)?.name ?? null, lines: r.lineItems.map(l => ({ description: l.description, unit: l.unit, quantity: Number(l.quantity), unitPrice: Number(l.unitPrice) })) });
 }
 
 export async function POST(req: NextRequest, ctx: { params: Promise<{ token: string }> }) {

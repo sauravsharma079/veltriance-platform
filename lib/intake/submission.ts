@@ -1,0 +1,170 @@
+import { z } from "zod";
+import { type Organization, type Prisma, RequisitionPriority, RequisitionStatus, type User } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
+import { wake } from "@/lib/agents/events";
+import { notifyCurrentApprovers } from "@/lib/approval-notify";
+import { approvalRows, STATUS_FOR_STEP } from "@/lib/approval-matrix";
+import { logAudit } from "@/lib/audit";
+import { isPast, parseRequiredDate } from "@/lib/date-phrase";
+import { startSupplierOnboarding } from "@/lib/intake/onboarding";
+import { isPrivateKey, unanswered, type Answers } from "@/lib/intake/answers";
+import { questionsFor } from "@/lib/intake/questions";
+import { findSupplier, newSupplierProblem, refusal } from "@/lib/intake/supplier";
+import { nameKey } from "@/lib/intake/supplier-match";
+import { withNumber } from "@/lib/numbering";
+import { planRequisition, type RequestPlan } from "@/lib/orchestrator";
+import { routeApproved } from "@/lib/requisition-approval";
+import { registerNewVendor } from "@/lib/vendors";
+import { outsideWorkspace } from "@/lib/workspace-refs";
+
+// How a finished request is checked and submitted, whoever filled it in. The form and the assistant both come through
+// here, and the preview they show first runs the very same checks, so it can't promise something that then doesn't happen.
+
+const text = (max: number) => z.string().trim().max(max).nullish().transform(v => v || undefined);
+const id = z.string().max(64).nullish().transform(v => v || undefined);
+const coding = z.record(z.string().max(40), z.string().max(200)).nullish().transform(v => v ?? undefined);
+const lineSchema = z.object({
+  description: z.string().trim().min(1, "Describe each item").max(500),
+  itemType: z.enum(["GOODS", "SERVICES"]).default("GOODS"),
+  // AMOUNT is one fixed price for the whole line: the quantity is always 1 and the unit price is the amount.
+  pricingType: z.enum(["QUANTITY", "AMOUNT"]).default("QUANTITY"),
+  unit: text(50),
+  quantity: z.coerce.number().positive("Quantities must be more than zero").max(9_999_999).default(1),
+  unitPrice: z.coerce.number().nonnegative("Prices can't be below zero").max(9_999_999_999).default(0),
+  taxRate: z.coerce.number().min(0).max(1).default(0),
+  supplierId: id, newSupplier: z.object({ name: z.string().trim().min(2, "Give the new supplier's name").max(200), email: z.union([z.literal(""), z.email("The new supplier's email address isn't valid")]).nullish().transform(v => v?.toLowerCase() || null) }).nullish(),
+  partNumber: text(100), category: text(200), commodity: text(200), glAccount: text(200), costCenter: text(200), contractReference: text(200), notes: text(2000),
+  glCoaId: id, glCoding: coding,
+}).transform(l => (l.pricingType === "AMOUNT" ? { ...l, quantity: 1 } : l));
+
+export const requestSchema = z.object({
+  title: z.string().trim().min(1, "Give the request a title").max(200),
+  description: text(4000), category: z.string().trim().min(1, "Choose a category").max(200), commodity: text(200),
+  priority: z.nativeEnum(RequisitionPriority).default("MEDIUM"),
+  businessUnit: text(200), department: text(200), project: text(200), budget: z.coerce.number().nonnegative().optional(),
+  costCenter: text(200), deliveryLocation: text(500), requiredDate: text(60),
+  currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, "Currency is a three-letter code, like INR"),
+  businessJustification: text(4000), policyException: z.boolean().default(false), policyExceptionNote: text(1000),
+  intakeSource: z.enum(["FORM", "CHATBOT"]).default("FORM"),
+  chartOfAccountId: id, glCoding: coding,
+  customFieldAnswers: z.record(z.string().max(100), z.union([z.string().max(4000), z.number(), z.boolean()])).nullish().transform(v => v ?? undefined),
+  lineItems: z.array(lineSchema).min(1, "Add at least one item").max(200),
+  /** The draft this replaces, when someone finishes one in the form. */
+  draftId: id,
+});
+export type RequestInput = z.infer<typeof requestSchema>;
+type Profile = Pick<User, "id" | "name" | "role" | "managerId" | "department" | "businessUnit" | "costCenter">;
+type Line = RequestInput["lineItems"][number] & { lineTotal: number; taxAmount: number };
+export type NewSupplier = { name: string; email: string | null };
+export type Prepared = {
+  data: RequestInput; lines: Line[]; total: number; tax: number; unpriced: boolean; requiredDate: Date | null; answers: Answers | undefined;
+  newSuppliers: NewSupplier[]; pending: { id: string; name: string; contactEmail: string | null; portalInvitedAt: Date | null }[];
+  /** New names that look a lot like someone already on file. */
+  similar: { name: string; onFile: string[] }[];
+  duplicate: { id: string; requisitionNumber: string } | null; plan: RequestPlan;
+};
+export type Refused = { error: string; status: number; code?: string };
+
+const cents = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+
+/** Checks a request and works out its route. Changes nothing. */
+export async function prepareRequest(org: Organization, profile: Profile, data: RequestInput): Promise<{ ok: true; request: Prepared } | ({ ok: false } & Refused)> {
+  const no = (error: string, status = 422, code?: string) => ({ ok: false as const, error, status, ...(code && { code }) });
+  const outside = await outsideWorkspace(org.id, { suppliers: data.lineItems.map(l => l.supplierId), charts: [data.chartOfAccountId, ...data.lineItems.map(l => l.glCoaId)] });
+  if (outside) return no(outside);
+
+  const requiredDate = parseRequiredDate(data.requiredDate);
+  if (data.requiredDate && !requiredDate) return no(`"${data.requiredDate}" isn't a date we recognise. Try something like 15 March`);
+  if (requiredDate && isPast(requiredDate)) return no("The date it's needed by has already passed. Choose a later one");
+
+  // A supplier typed by name: use the one on file if that's who they mean, otherwise keep them as new.
+  const added = new Map<string, NewSupplier>(), found = new Map<string, string>(), similar: Prepared["similar"] = [];
+  for (const l of data.lineItems) {
+    if (l.supplierId || !l.newSupplier) continue;
+    const key = nameKey(l.newSupplier.name), known = added.get(key);
+    if (known) { known.email ??= l.newSupplier.email; continue; }
+    if (found.has(key)) continue;
+    const f = await findSupplier(org.id, l.newSupplier.name, l.newSupplier.email);
+    if (f.kind === "refused") return no(refusal(f.supplier));
+    // On file without an address: what was typed here completes their record when this is submitted.
+    const completes = f.kind === "match" && f.supplier.status === "PENDING_APPROVAL" && !f.supplier.contactEmail && !!l.newSupplier.email;
+    if (f.kind === "choose") similar.push({ name: l.newSupplier.name, onFile: f.suppliers.map(s => s.name) });
+    if (f.kind === "match" && !completes) { found.set(key, f.supplier.id); continue; }
+    const wrong = await newSupplierProblem(org.id, l.newSupplier.email);
+    if (wrong) return no(wrong);
+    added.set(key, { name: l.newSupplier.name, email: l.newSupplier.email });
+  }
+  const lines: Line[] = data.lineItems.map(l => {
+    const lineTotal = cents(l.quantity * l.unitPrice);
+    return { ...l, supplierId: l.supplierId ?? (l.newSupplier ? found.get(nameKey(l.newSupplier.name)) : undefined), lineTotal, taxAmount: cents(lineTotal * l.taxRate) };
+  });
+  const supplierIds = [...new Set(lines.flatMap(l => (l.supplierId ? [l.supplierId] : [])))];
+  const suppliers = supplierIds.length ? await prisma.supplier.findMany({ where: { id: { in: supplierIds }, organizationId: org.id }, select: { id: true, name: true, status: true, contactEmail: true, portalInvitedAt: true } }) : [];
+  const barred = suppliers.find(s => s.status === "BLOCKED" || s.status === "INACTIVE");
+  if (barred) return no(refusal(barred));
+
+  const questions = await questionsFor(org.id, data.category);
+  const answers = data.customFieldAnswers && Object.fromEntries(Object.entries(data.customFieldAnswers).filter(([k]) => !isPrivateKey(k)));
+  const open = unanswered(questions, answers);
+  if (open.length) return no(`Please answer: ${open.map(q => q.name).join(", ")}`, 422, "QUESTIONS");
+
+  const tax = cents(lines.reduce((s, l) => s + l.taxAmount, 0)), total = cents(lines.reduce((s, l) => s + l.lineTotal, 0) + tax);
+  if (total > 999_999_999_999) return no("That total is too large. Check the quantities and prices");
+  const unpriced = lines.some(l => l.lineTotal <= 0);
+  const [duplicate, plan] = await Promise.all([
+    prisma.requisition.findFirst({ where: { organizationId: org.id, requestorId: profile.id, title: { equals: data.title, mode: "insensitive" }, createdAt: { gte: new Date(Date.now() - 7 * 86_400_000) }, status: { notIn: ["DRAFT", "REJECTED", "CANCELLED"] } }, orderBy: { createdAt: "desc" }, select: { id: true, requisitionNumber: true } }),
+    planRequisition({
+      organizationId: org.id, requestorId: profile.id, amount: total, currency: data.currency, category: data.category, unpriced,
+      department: data.department ?? profile.department ?? null, costCenter: data.costCenter ?? profile.costCenter ?? null,
+      // Someone not on file yet counts as a supplier nobody has approved, so no rule can wave them through.
+      supplierIds: [...supplierIds, ...[...added.keys()].map(k => `new:${k}`)],
+    }),
+  ]);
+  if (plan.decision.blocked) return no(plan.decision.blocked, 422, "BUDGET_BLOCKED");
+  return { ok: true, request: { data, lines, total, tax, unpriced, requiredDate, answers, newSuppliers: [...added.values()], pending: suppliers.filter(s => s.status === "PENDING_APPROVAL"), duplicate, similar, plan } };
+}
+
+/** Submits it: new suppliers go on file, approvers are told, and anything approved by rule carries straight on. */
+export async function submitRequest(org: Organization, profile: Profile, r: Prepared, origin?: string) {
+  const { data: d, plan } = r, steps = plan.decision.steps;
+  if (d.draftId && !(await prisma.requisition.findFirst({ where: { id: d.draftId, organizationId: org.id, requestorId: profile.id, status: "DRAFT" }, select: { id: true } }))) return { ok: false as const, status: 409, error: "This draft has already been submitted" };
+
+  const ids = new Map<string, string>();
+  for (const s of r.newSuppliers) {
+    const v = await registerNewVendor({ organizationId: org.id, actor: profile, name: s.name, email: s.email, category: d.category, source: `asked for by ${profile.name} in a purchase request` });
+    ids.set(nameKey(s.name), v.supplier.id);
+  }
+
+  const requisition = await withNumber("REQUEST", org.id, requisitionNumber => prisma.requisition.create({
+    data: {
+      organizationId: org.id, requisitionNumber, title: d.title, description: d.description, category: d.category, commodity: d.commodity, priority: d.priority,
+      status: steps.length > 0 ? STATUS_FOR_STEP[steps[0].stepType] : RequisitionStatus.APPROVED, intakeSource: d.intakeSource, requestorId: profile.id,
+      businessUnit: d.businessUnit ?? profile.businessUnit, department: d.department ?? profile.department, project: d.project, budget: d.budget, costCenter: d.costCenter ?? profile.costCenter,
+      deliveryLocation: d.deliveryLocation, requiredDate: r.requiredDate, currency: d.currency, totalAmount: r.total, taxAmount: r.tax, businessJustification: d.businessJustification,
+      policyException: d.policyException || plan.policyException, policyExceptionNote: [d.policyExceptionNote, plan.policyExceptionNote].filter(Boolean).join(" ") || undefined,
+      requireSourcing: plan.decision.requireSourcing, chartOfAccountId: d.chartOfAccountId, glCoding: d.glCoding, customFieldAnswers: r.answers as Prisma.InputJsonValue | undefined, submittedAt: new Date(),
+      lineItems: { create: r.lines.map(({ newSupplier, ...l }) => ({ ...l, category: l.category ?? d.category, costCenter: l.costCenter ?? d.costCenter, glCoaId: l.glCoaId ?? d.chartOfAccountId, glCoding: l.glCoding ?? d.glCoding, supplierId: l.supplierId ?? (newSupplier ? ids.get(nameKey(newSupplier.name)) : undefined) })) },
+      approvalSteps: { create: approvalRows(steps, profile.managerId) },
+    },
+    include: { lineItems: true, approvalSteps: true },
+  }));
+  await logAudit({ organizationId: org.id, userId: profile.id, userName: profile.name, action: "SUBMITTED", entity: "REQUISITION", entityId: requisition.id, entityLabel: requisition.requisitionNumber, details: { source: d.intakeSource, totalAmount: r.total, status: requisition.status, ...(r.newSuppliers.length && { newSuppliers: r.newSuppliers.map(s => s.name) }) } });
+  if (d.draftId) await prisma.requisition.updateMany({ where: { id: d.draftId, organizationId: org.id, requestorId: profile.id, status: "DRAFT" }, data: { status: "CANCELLED", description: `Finished as ${requisition.requisitionNumber}.` } });
+
+  await afterSubmit({ requisitionId: requisition.id, number: requisition.requisitionNumber, organizationId: org.id, actor: profile, plan, origin });
+  return { ok: true as const, requisition };
+}
+
+/** Everything that starts by itself once a request is in, whether it was written just now or had been waiting as a draft. */
+export async function afterSubmit(o: { requisitionId: string; number: string; organizationId: string; actor: { id: string; name: string; role: string }; plan: RequestPlan; origin?: string }) {
+  const { requisitionId, organizationId, plan } = o;
+  await startSupplierOnboarding({ requisitionId, organizationId, origin: o.origin }).catch(e => console.error("[submit] supplier onboarding not started:", e));
+  if (plan.decision.steps.length > 0) {
+    wake(organizationId, "request-reviewer", { requisitionId });
+    await notifyCurrentApprovers({ requisitionId, origin: o.origin }).catch(e => console.error("[submit] approver notification failed:", e));
+    return;
+  }
+  // Approved outright: record that a rule decided it, not a person, and carry on.
+  await logAudit({ organizationId, userName: "Policy engine", action: "APPROVED", entity: "REQUISITION", entityId: requisitionId, entityLabel: o.number, details: { auto: true, reason: plan.decision.notes[0] } });
+  await routeApproved({ requisitionId, organizationId, actor: o.actor }).catch(e => console.error("[submit] routing failed:", e));
+}

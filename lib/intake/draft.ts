@@ -1,0 +1,238 @@
+import type { Answers, Question } from "@/lib/intake/answers";
+import { isPast, parseRequiredDate } from "@/lib/date-phrase";
+import { day } from "@/lib/format";
+
+// A request while it's being talked through: what's known, what to ask next, and how an answer changes it.
+// No database and no AI, so the same rules hold whether a message was understood by a model or by a pattern.
+
+export type DraftLine = { description: string; quantity: number | null; unit: string | null; unitPrice: number | null; service: boolean; fixed: boolean; sku?: string | null; supplierId?: string | null; supplierName?: string | null };
+export type SupplierChoice = { kind: "file"; id: string; name: string; pending: boolean } | { kind: "new"; name: string; email: string | null } | { kind: "find" };
+export type Draft = {
+  title: string | null; category: string | null; currency: string; priority: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+  lines: DraftLine[]; supplier: SupplierChoice | null;
+  /** A name that could be more than one supplier on file. */
+  unclear: { name: string; options: { id: string; name: string }[] } | null;
+  requiredDate: string | null; deliveryLocation: string | null; costCenter: string | null; reason: string | null;
+  answers: Answers; skipped: string[];
+};
+export const emptyDraft = (currency: string, costCenter: string | null = null): Draft => ({ title: null, category: null, currency, priority: "MEDIUM", lines: [], supplier: null, unclear: null, requiredDate: null, deliveryLocation: null, costCenter, reason: null, answers: {}, skipped: [] });
+
+export type Option = { label: string; value: string; detail?: string };
+export type Ask = { field: string; text: string; options: Option[]; placeholder?: string; /** The words on the button for not answering. */ skip?: string };
+export type Facts = {
+  categories: string[]; addresses: string[]; costCenters: string[]; questions: Question[];
+  catalog: Record<number, Option[]>; suppliers: Option[];
+};
+
+const of = (d: Draft, i: number) => (d.lines.length > 1 ? ` of "${d.lines[i].description}"` : "");
+const forLine = (d: Draft, i: number) => (d.lines.length > 1 ? ` for "${d.lines[i].description}"` : "");
+const asOptions = (list: string[]): Option[] => list.map(x => ({ label: x, value: x }));
+
+/** The one thing to ask next, or null when there's enough to submit. Only asks what can't be worked out. */
+export function nextAsk(d: Draft, f: Facts): Ask | null {
+  const skipped = (k: string) => d.skipped.includes(k);
+  if (d.lines.length === 0) return { field: "what", text: "What do you need?", options: [], placeholder: "10 laptops for the design team, about 60,000 each" };
+  for (let i = 0; i < d.lines.length; i++) if (d.lines[i].quantity == null && !d.lines[i].fixed) return { field: `quantity:${i}`, text: d.lines[i].service ? `How much${of(d, i)} do you need? Say a number of hours or days, or that it's one fixed price.` : `How many${of(d, i)} do you need?`, options: d.lines[i].service ? [{ label: "One fixed price", value: "fixed" }] : [], placeholder: "A number" };
+  if (!d.category) return { field: "category", text: "Which category does this belong to?", options: asOptions(f.categories), placeholder: "Category" };
+  for (let i = 0; i < d.lines.length; i++) {
+    const l = d.lines[i];
+    if (l.unitPrice != null) continue;
+    if (f.catalog[i]?.length && !skipped(`catalog:${i}`)) return { field: `catalog:${i}`, text: `Your catalogue has ${f.catalog[i].length > 1 ? "these" : "this"}${forLine(d, i)}. Is ${f.catalog[i].length > 1 ? "one of them" : "it"} right?`, options: f.catalog[i], skip: "Something else" };
+    if (!skipped(`price:${i}`)) return { field: `price:${i}`, text: l.fixed ? `What's the total price${forLine(d, i)}? A rough figure is fine.` : `About how much is one${forLine(d, i)}? A rough figure is fine.`, options: [], placeholder: `Amount in ${d.currency}`, skip: "I don't know" };
+  }
+  if (d.unclear) return { field: "supplier", text: `Which "${d.unclear.name}" do you mean?`, options: [...d.unclear.options.map(o => ({ label: o.name, value: o.id })), { label: `Neither. ${d.unclear.name} is new`, value: "new" }] };
+  if (!d.supplier && d.lines.some(l => !l.supplierId)) return { field: "supplier", text: "Who should it come from? Name anyone, even if we haven't bought from them before.", options: f.suppliers, placeholder: "Supplier's name", skip: "Find one for me" };
+  if (d.supplier?.kind === "new" && !d.supplier.email && !skipped("supplierEmail")) return { field: "supplierEmail", text: `${d.supplier.name} is new, so they need to be set up as a supplier first. What's their email address?`, options: [], placeholder: "sales@example.com", skip: "I don't have it" };
+  if (!d.deliveryLocation && !skipped("delivery") && d.lines.some(l => !l.service)) return { field: "delivery", text: "Where should it be delivered?", options: asOptions(f.addresses), placeholder: "Address", skip: "Not sure yet" };
+  if (!d.requiredDate && !skipped("date")) return { field: "date", text: "When do you need it by?", options: [{ label: "Next week", value: "next week" }, { label: "In 2 weeks", value: "in 2 weeks" }, { label: "Next month", value: "next month" }], placeholder: "15 March, next Friday…", skip: "No fixed date" };
+  if (!d.costCenter && f.costCenters.length && !skipped("costCenter")) return { field: "costCenter", text: "Which cost centre pays for it?", options: asOptions(f.costCenters), skip: "I don't know" };
+  for (const q of f.questions) if (q.required && (d.answers[q.fieldKey] === undefined || d.answers[q.fieldKey] === "")) return { field: `q:${q.fieldKey}`, text: q.helpText ? `${q.name}? ${q.helpText}` : /[?.]$/.test(q.name) ? q.name : `${q.name}?`, options: q.fieldType === "DROPDOWN" ? asOptions(q.options) : q.fieldType === "CHECKBOX" ? [{ label: "Yes", value: "yes" }, { label: "No", value: "no" }] : [] };
+  if (!d.reason && !skipped("reason")) return { field: "reason", text: "What's it for? Approvers decide faster when they know.", options: [], placeholder: "One line is enough", skip: "Skip" };
+  return null;
+}
+
+const UNIT: Record<string, number> = { k: 1e3, thousand: 1e3, l: 1e5, lac: 1e5, lacs: 1e5, lakh: 1e5, lakhs: 1e5, m: 1e6, mn: 1e6, million: 1e6, cr: 1e7, crore: 1e7, crores: 1e7 };
+const SIGN: Record<string, string> = { "₹": "INR", rs: "INR", inr: "INR", rupees: "INR", $: "USD", usd: "USD", dollars: "USD", "€": "EUR", eur: "EUR", euros: "EUR", "£": "GBP", gbp: "GBP", pounds: "GBP", aed: "AED", sgd: "SGD", aud: "AUD", cad: "CAD" };
+const AMOUNT = "(₹|\\$|€|£|rs\\.?|inr|usd|eur|gbp|aed|sgd|aud|cad)?\\s*(\\d[\\d,]*(?:\\.\\d+)?)\\s*(thousand|lakhs?|lacs?|million|crores?|mn|cr|k|l|m)?\\b\\s*(rupees|dollars|euros|pounds|inr|usd|eur|gbp|aed|sgd|aud|cad)?";
+
+/** "₹1.5 lakh" is 150000 rupees. Reads the first amount in the text. */
+export function parseAmount(text: string): { value: number; currency: string | null } | null {
+  const m = text.toLowerCase().match(new RegExp(AMOUNT));
+  if (!m) return null;
+  const value = Number(m[2].replace(/,/g, "")) * (m[3] ? UNIT[m[3]] : 1);
+  return Number.isFinite(value) ? { value: Math.round(value * 100) / 100, currency: SIGN[(m[1] ?? "").replace(".", "")] ?? SIGN[m[4] ?? ""] ?? null } : null;
+}
+
+const EMAIL = /[^\s@<>(),;:]+@[^\s@<>(),;:]+\.[a-z]{2,}/i;
+export const emailIn = (text: string) => text.match(EMAIL)?.[0].replace(/[.]+$/, "").toLowerCase() ?? null;
+/** Someone changing their mind rather than answering the question. */
+const CHANGES_SOMETHING = /^(please )?(change|make|add|also|remove|delete|drop|actually|instead|wait|no[, ]|sorry|update|set|switch|use )/i;
+const UNSURE = /^(skip|not sure|no idea|i? ?(don'?t|do not) (know|have)( it| one)?|unknown|none|n\/?a|later|tbd|no|any|anyone|whoever)( yet)?[.!]?$/i;
+
+/** One change to the draft, plus anything to say about it. */
+export type Change = { draft: Draft; notes: string[] };
+const line = (d: Draft, i: number, x: Partial<DraftLine>): Draft => ({ ...d, lines: d.lines.map((l, k) => (k === i ? { ...l, ...x } : l)) });
+
+export function skipAsk(d: Draft, field: string): Draft {
+  if (field === "supplier") return { ...d, supplier: { kind: "find" }, unclear: null };
+  return { ...d, skipped: [...new Set([...d.skipped, field])] };
+}
+
+/** Opens a settled point again, so it's asked about next. */
+export function reopen(d: Draft, field: string): Draft {
+  const next = { ...d, skipped: d.skipped.filter(s => s !== field && !(field === "supplier" && s === "supplierEmail") && s !== field.replace("price:", "catalog:")) }, i = Number(field.split(":")[1]);
+  switch (field.split(":")[0]) {
+    case "quantity": return next.lines[i] ? line(next, i, { quantity: null, fixed: false }) : next;
+    case "price": return next.lines[i] ? line(next, i, { unitPrice: null, sku: null, supplierId: null, supplierName: null }) : next;
+    case "remove": { const lines = next.lines.filter((_, k) => k !== i); return { ...next, lines, title: !lines.length ? null : next.title === titleFor(next.lines) ? titleFor(lines) : next.title, skipped: next.skipped.filter(s => !/^(price|catalog):/.test(s)) }; }
+    case "category": return { ...next, category: null };
+    case "supplier": return { ...next, supplier: null, unclear: null, lines: next.lines.map(l => ({ ...l, supplierId: null, supplierName: null })) };
+    case "delivery": return { ...next, deliveryLocation: null };
+    case "date": return { ...next, requiredDate: null };
+    case "costCenter": return { ...next, costCenter: null };
+    case "reason": return { ...next, reason: null };
+    case "q": { const answers = { ...next.answers }; delete answers[field.slice(2)]; return { ...next, answers }; }
+    default: return next;
+  }
+}
+
+/** Reads a plain answer to the question that was asked. Null when it's something else and has to be understood properly. */
+export function applyAnswer(d: Draft, field: string, raw: string, f: Facts): Change | null {
+  const text = raw.trim(), few = text.split(/\s+/).length, [kind, key] = [field.split(":")[0], field.slice(field.indexOf(":") + 1)], i = Number(key);
+  const ok = (draft: Draft, ...notes: string[]): Change => ({ draft, notes });
+  const pick = (list: string[]) => list.find(x => x.toLowerCase() === text.toLowerCase());
+  if (UNSURE.test(text) && !["what", "quantity", "category", "q"].includes(kind)) return ok(skipAsk(d, field));
+  if (CHANGES_SOMETHING.test(text)) return null;
+  switch (kind) {
+    case "quantity": {
+      if (/^(one |a )?fixed( price| fee| amount)?$|^one[- ]off$/i.test(text)) return ok(line(d, i, { fixed: true, quantity: 1, unit: null }));
+      const m = text.match(/^(?:about |around |just |only |i need |we need )?(\d[\d,]*(?:\.\d+)?)\s*([a-z]+)?[.!]?$/i), n = m && Number(m[1].replace(/,/g, ""));
+      return n && n > 0 ? ok(line(d, i, { quantity: n, ...(d.lines[i].service && m![2] && { unit: m![2] }) })) : null;
+    }
+    case "price": {
+      const a = few <= 6 && !/\bfrom\b/i.test(text) ? parseAmount(text) : null;
+      if (!a || a.value <= 0) return null;
+      const total = !d.lines[i].fixed && /\b(total|altogether|in all|for all)\b/i.test(text), qty = d.lines[i].quantity ?? 1;
+      return ok({ ...line(d, i, { unitPrice: total ? Math.round((a.value / qty) * 100) / 100 : a.value }), ...(a.currency && { currency: a.currency }) });
+    }
+    case "category": { const c = pick(f.categories) ?? (f.categories.length ? undefined : few <= 5 ? text : undefined); return c ? ok({ ...d, category: c }) : null; }
+    case "delivery": { const a = pick(f.addresses) ?? (f.addresses.length === 0 || few >= 4 ? text : undefined); return a ? ok({ ...d, deliveryLocation: a.slice(0, 500) }) : null; }
+    case "costCenter": { const c = pick(f.costCenters); return c ? ok({ ...d, costCenter: c }) : null; }
+    case "date": return few <= 6 ? withDate(d, text) : null;
+    case "supplierEmail": { const e = emailIn(text); return e && d.supplier?.kind === "new" ? ok({ ...d, supplier: { ...d.supplier, email: e } }) : null; }
+    case "reason": return ok({ ...d, reason: text.slice(0, 1000) });
+    case "q": {
+      const q = f.questions.find(x => x.fieldKey === key);
+      if (!q) return null;
+      const v = q.fieldType === "NUMBER" ? (Number.isFinite(Number(text.replace(/,/g, ""))) ? Number(text.replace(/,/g, "")) : undefined) : q.fieldType === "CHECKBOX" ? (/^y(es)?$/i.test(text) ? true : /^no?$/i.test(text) ? false : undefined) : q.fieldType === "DROPDOWN" ? pick(q.options) : q.fieldType === "DATE" ? parseRequiredDate(text)?.toISOString().slice(0, 10) : text.slice(0, 2000);
+      return v === undefined ? ok(d, q.options.length ? "Please choose one of the answers below." : q.fieldType === "NUMBER" ? "That needs to be a number." : q.fieldType === "DATE" ? "I couldn't read that as a date. Try 15 March." : "Please answer yes or no.") : ok({ ...d, answers: { ...d.answers, [key]: v } });
+    }
+    default: return null;
+  }
+}
+
+function withDate(d: Draft, words: string): Change | null {
+  const date = parseRequiredDate(words);
+  if (!date) return null;
+  if (isPast(date)) return { draft: d, notes: [`${day(date)} has already passed.`] };
+  const urgent = /\b(asap|urgent|today|tomorrow|immediately)\b/i.test(words) && d.priority === "MEDIUM";
+  return { draft: { ...d, requiredDate: date.toISOString().slice(0, 10), ...(urgent && { priority: "HIGH" as const }) }, notes: [] };
+}
+
+// ─── A whole message at once ─────────────────────────────────────────────────
+
+/** What a message says, read by the model or by patterns. Null means it wasn't mentioned. */
+export type Heard = {
+  title?: string | null; category?: string | null; currency?: string | null; supplierName?: string | null; supplierEmail?: string | null; requiredDate?: string | null;
+  deliveryLocation?: string | null; costCenter?: string | null; priority?: Draft["priority"] | null; reason?: string | null;
+  lines?: { description: string; quantity?: number | null; unit?: string | null; unitPrice?: number | null; service?: boolean | null; fixed?: boolean | null }[];
+  answers?: Record<string, unknown>;
+};
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+const titleFor = (lines: DraftLine[]) => { const t = lines.slice(0, 3).map(l => l.description).join(", "); return (lines.length > 3 ? `${t} and more` : t).slice(0, 120).replace(/^./, c => c.toUpperCase()); };
+const NUMBERS = /\d|\b(an?|one|two|three|four|five|six|seven|eight|nine|ten|twelve|dozen|twenty|fifty|hundred|thousand|lakh|crore)\b/i;
+
+/** Adds what was heard to the draft. The supplier's name is left to the caller, who can look it up. */
+export function mergeHeard(d: Draft, h: Heard, message: string, f: Facts): Change {
+  let next = { ...d };
+  const notes: string[] = [], numbers = NUMBERS.test(message);
+  if (h.lines?.length) {
+    const before = d.lines;
+    const lines = h.lines.map((l, i): DraftLine => {
+      const old = before.find(b => same(b.description, l.description)) ?? (before.length === h.lines!.length ? before[i] : undefined);
+      // A figure that appears from nowhere was made up, so it's asked about instead.
+      const quantity = numbers || l.quantity === old?.quantity ? l.quantity ?? old?.quantity ?? null : old?.quantity ?? null;
+      const unitPrice = numbers || l.unitPrice === old?.unitPrice ? (l.unitPrice && l.unitPrice > 0 ? l.unitPrice : null) ?? old?.unitPrice ?? null : old?.unitPrice ?? null;
+      const fixed = l.fixed ?? old?.fixed ?? false;
+      const kept = old && old.unitPrice === unitPrice && same(old.description, l.description);
+      return { description: l.description.trim().slice(0, 300), quantity: fixed ? 1 : quantity && quantity > 0 ? quantity : null, unit: fixed ? null : l.unit ?? old?.unit ?? null, unitPrice, service: l.service ?? old?.service ?? false, fixed, ...(kept && { sku: old.sku, supplierId: old.supplierId, supplierName: old.supplierName }) };
+    });
+    if (lines.length !== before.length) next.skipped = next.skipped.filter(s => !/^(price|catalog):/.test(s));
+    next.lines = lines.slice(0, 50);
+  }
+  if (h.currency && /^[A-Z]{3}$/i.test(h.currency)) next.currency = h.currency.toUpperCase();
+  const category = h.category && (f.categories.length ? f.categories.find(c => same(c, h.category!)) : h.category.trim().slice(0, 100));
+  if (category) next.category = category;
+  const place = h.deliveryLocation?.trim();
+  if (place) next.deliveryLocation = f.addresses.find(a => same(a, place)) ?? (f.addresses.filter(a => a.toLowerCase().includes(place.toLowerCase())).length === 1 ? f.addresses.find(a => a.toLowerCase().includes(place.toLowerCase()))! : place.slice(0, 500));
+  const centre = h.costCenter && f.costCenters.find(c => same(c, h.costCenter!) || c.toLowerCase().includes(h.costCenter!.toLowerCase()));
+  if (centre) next.costCenter = centre;
+  if (h.priority && h.priority !== "MEDIUM") next.priority = h.priority;
+  if (h.reason?.trim()) next.reason = h.reason.trim().slice(0, 1000);
+  for (const [k, v] of Object.entries(h.answers ?? {})) {
+    if (v == null || v === "") continue;
+    const got = f.questions.some(q => q.fieldKey === k) && applyAnswer(next, `q:${k}`, v === true ? "yes" : v === false ? "no" : String(v), f);
+    if (got && got.notes.length === 0) next = got.draft;
+  }
+  if (h.requiredDate) {
+    const got = withDate(next, h.requiredDate);
+    if (got) { next = got.draft; notes.push(...got.notes); } else notes.push(`I couldn't tell which date "${h.requiredDate}" is.`);
+  }
+  // A title that only listed the items follows them; one that says what it's for is kept.
+  const listed = !d.title || d.title === titleFor(d.lines);
+  next.title = (h.title?.trim() || (listed && next.lines.length ? titleFor(next.lines) : d.title))?.slice(0, 200) ?? null;
+  return { draft: next, notes };
+}
+
+/** Reads a message by its patterns, for when no AI is available. Finds less, but never makes anything up. */
+export function hearByPattern(message: string, f: Pick<Facts, "categories">): Heard {
+  const text = message.replace(/\s+/g, " ").trim(), low = text.toLowerCase();
+  let rest = text;
+  const take = (re: RegExp) => { const m = rest.match(re); if (m) rest = rest.replace(m[0], " "); return m; };
+  const email = emailIn(text); if (email) rest = rest.replace(EMAIL, " ");
+  const supplier = take(/\b(?:from|buy from|supplier(?: is)?|vendor(?: is)?)\s+([A-Z0-9][\w&.'’-]*(?:\s+(?:&|and|[A-Z0-9][\w&.'’-]*))*)/);
+  const when = take(/\b(?:by|before|needed by|due|on)\s+((?:the )?(?:end of|next|this)?\s*(?:\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?|\d{4}-\d{2}-\d{2}|\d{1,2}(?:st|nd|rd|th)? [a-z]{3,9}(?: \d{4})?|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*(?: \d{1,2}(?:st|nd|rd|th)?)?(?: \d{4})?|week|month|quarter|year|mon(?:day)?|tues(?:day)?|wed(?:nesday)?|thu(?:rs(?:day)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?|tomorrow|today))\b/i)
+    ?? take(/\b(next week|next month|this month|this week|tomorrow|today|asap|urgently|in \w+ (?:days?|weeks?|months?))\b/i);
+  const cost = take(new RegExp(`(?:\\b(?:at|for|around|about|approx(?:imately)?|costing|budget(?: of)?|@|roughly)\\s*)?${AMOUNT}\\s*(each|per (?:unit|piece|item|head|month|hour|day|licen[cs]e)|apiece|a piece|total|in total|altogether)`, "i"))
+    ?? take(new RegExp(`\\b(?:at|around|about|approx(?:imately)?|costing|budget(?: of)?|@|roughly)\\s*${AMOUNT}`, "i")) ?? take(new RegExp(AMOUNT.replace(")?", ")"), "i"));
+  const why = rest.match(/\b(?:for|because|to)\s+((?:the|our|my|a|an|new|we)\s.+)$/i); if (why) rest = rest.replace(why[0], " ");
+  const place = take(/\b(?:deliver(?:ed|y)?|ship(?:ped)?|sent?) (?:it |them )?(?:to|at) ([^,.;]+?)(?=\s+(?:for|because|at|by|before)\b|[,.;]|$)/i);
+  const plain = rest.replace(/^(\W*(hi|hello|hey|please|can you|could you|i'd|i|we|need|want|would|like|to|buy|order|get|purchase|some|a|an)\b)+/gi, "").trim();
+  // A number counts how many only when it comes first: "MacBook Pro 14" isn't fourteen of anything.
+  const m = plain.match(/^(\d[\d,]*(?:\.\d+)?)\s*(?:x\s+|nos\.?\s+|pcs\.?\s+|units?\s+(?:of\s+)?)?(\D.*)$/i);
+  const thing = (m ? m[2] : plain).split(/[,;]|\.\s/)[0].replace(/[\s,.;:-]+$/, "").replace(/\s+/g, " ").trim();
+  const quantity = m ? Number(m[1].replace(/,/g, "")) : null, amount = cost ? parseAmount(cost[0].replace(/^\D*?(?=[₹$€£\d]|rs|inr|usd)/i, "")) : null;
+  const total = !!cost && /total|altogether/i.test(cost[0]);
+  return {
+    category: f.categories.find(c => low.includes(c.toLowerCase())) ?? null, currency: amount?.currency ?? null, supplierName: supplier?.[1].replace(/[.,]+$/, "") ?? null, supplierEmail: email,
+    requiredDate: when?.[1] ?? null, deliveryLocation: place?.[1].trim() ?? null, reason: why?.[1]?.trim() ?? null, priority: /\b(urgent|urgently|asap|emergency|critical)\b/i.test(low) ? "HIGH" : null,
+    lines: thing.length >= 2 ? [{ description: /^[a-z]+\b/.test(thing) && !/^[a-z]+[A-Z]/.test(thing) ? thing[0].toUpperCase() + thing.slice(1) : thing, quantity, unitPrice: amount ? (total && quantity ? Math.round((amount.value / quantity) * 100) / 100 : amount.value) : null, service: /\b(service|consult|training|maintenance|cleaning|repair|installation|support|audit)\w*/i.test(thing) }] : [],
+  };
+}
+
+// ─── Handing it over ─────────────────────────────────────────────────────────
+
+/** The draft in the shape the submit and preview endpoints take. */
+export function asRequest(d: Draft) {
+  const s = d.supplier;
+  return {
+    title: d.title ?? (d.lines.length ? titleFor(d.lines) : ""), category: d.category ?? "", currency: d.currency, priority: d.priority, intakeSource: "CHATBOT" as const,
+    requiredDate: d.requiredDate, deliveryLocation: d.deliveryLocation, costCenter: d.costCenter, businessJustification: d.reason,
+    ...(Object.keys(d.answers).length && { customFieldAnswers: d.answers }),
+    lineItems: d.lines.map(l => ({
+      description: l.description, itemType: l.service ? "SERVICES" : "GOODS", pricingType: l.fixed ? "AMOUNT" : "QUANTITY", unit: l.unit, quantity: l.quantity ?? 1, unitPrice: l.unitPrice ?? 0, partNumber: l.sku,
+      supplierId: l.supplierId ?? (s?.kind === "file" ? s.id : null), ...(!l.supplierId && s?.kind === "new" && { newSupplier: { name: s.name, email: s.email } }),
+    })),
+  };
+}
+export const draftTotal = (d: Draft) => d.lines.reduce((s, l) => s + (l.quantity ?? 0) * (l.unitPrice ?? 0), 0);

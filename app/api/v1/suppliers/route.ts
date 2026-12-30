@@ -33,6 +33,6 @@ export async function POST(req: NextRequest) {
   const b = await req.json().catch(() => null);
   if (!b || typeof b !== "object") return apiErr("Invalid JSON", 400);
   const r = await createSupplier({ organizationId: v.ctx.organizationId, actor: { name: v.ctx.clientName }, body: fromApi(b) });
-  if (r.ok) wake(v.ctx.organizationId, "onboarding-agent");
+  if (r.ok) wake(v.ctx.organizationId, "supplier-invitations", { supplierId: r.supplier.id });
   return r.ok === false ? apiErr(r.error, r.status) : NextResponse.json({ data: r.supplier }, { status: 201 });
 }

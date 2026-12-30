@@ -39,7 +39,7 @@ test("email helpers", () => {
   assert.equal(isAutoReply("10 laptops", "priya@x.com"), false);
 });
 
-const ex = (o: Partial<Extraction> = {}): Extraction => ({ title: "Laptops", category: "IT Hardware", priority: "MEDIUM", lines: [{ description: "Laptop", quantity: 10, unitPrice: 60000 }], ...o });
+const ex = (o: Partial<Extraction> = {}): Extraction => ({ understood: true, answers: {}, title: "Laptops", category: "IT Hardware", priority: "MEDIUM", lines: [{ description: "Laptop", quantity: 10, unitPrice: 60000 }], ...o });
 test("completeness: complete, unknown category, missing price/quantity/lines", () => {
   assert.deepEqual(missingFrom(ex(), ["IT Hardware"]), { category: "IT Hardware", problems: [] });
   assert.equal(missingFrom(ex({ category: "it hardware" }), ["IT Hardware"]).category, "IT Hardware");

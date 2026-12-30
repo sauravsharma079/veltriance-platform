@@ -3,7 +3,7 @@ import type { JourneyItem } from "@/lib/requisition-journey";
 
 type Order = {
   status: string; createdAt: Date; issuedAt: Date | null; acknowledgedAt: Date | null; expectedDelivery: Date | null; changeOrderNumber: number;
-  createdBy: { name: string }; supplier: { name: string } | null;
+  createdBy: { name: string }; supplier: { name: string; status?: string } | null;
   receipts: { id: string; receiptNumber: string; receivedAt: Date; receivedBy: { name: string }; rejected: number }[];
   invoices: { status: string }[];
 };
@@ -15,7 +15,7 @@ export function orderHeadline(o: Order, now = new Date()): string {
   const who = o.supplier?.name ?? "the supplier", late = daysLate(o, now);
   const overdue = late ? `. Delivery is ${late} day${late === 1 ? "" : "s"} late` : "";
   switch (o.status) {
-    case "DRAFT": return o.supplier ? `Ready to send to ${who}` : "Choose a supplier, then send it";
+    case "DRAFT": return o.supplier?.status === "PENDING_APPROVAL" ? `Waiting for ${who} to be approved as a supplier` : o.supplier ? `Ready to send to ${who}` : "Choose a supplier, then send it";
     case "SENT": return `Sent to ${who}, waiting for them to confirm${overdue}`;
     case "ACKNOWLEDGED": return `${who} confirmed it${overdue || (o.expectedDelivery ? `. Due ${day(o.expectedDelivery)}` : "")}`;
     case "PARTIALLY_RECEIVED": return `Some of it has arrived from ${who}${overdue}`;
@@ -31,7 +31,7 @@ export function orderJourney(o: Order, invoicing: boolean, now = new Date()): Jo
   const out: JourneyItem[] = [{ key: "raised", state: "done", title: "Raised", detail: `${o.createdBy.name}, ${ago(o.createdAt, now)}` }];
   if (sent) out.push({ key: "sent", state: "done", title: o.changeOrderNumber > 0 ? `Sent, change ${o.changeOrderNumber}` : "Sent to supplier", detail: o.issuedAt ? ago(o.issuedAt, now) : undefined });
   if (o.status === "CANCELLED") return [...out, { key: "cancelled", state: "stopped", title: "Cancelled" }];
-  if (!sent) out.push({ key: "sent", state: "now", title: "Send to supplier", detail: o.supplier ? undefined : "No supplier chosen yet" });
+  if (!sent) out.push({ key: "sent", state: "now", title: "Send to supplier", detail: !o.supplier ? "No supplier chosen yet" : o.supplier.status === "PENDING_APPROVAL" ? `${o.supplier.name} is still being onboarded` : undefined });
 
   const confirmed = !!o.acknowledgedAt && o.status !== "SENT";
   // A supplier who simply delivers has confirmed by doing so; don't leave a gap that looks like a problem.

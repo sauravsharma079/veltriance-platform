@@ -1,11 +1,13 @@
-import { ApprovalStepType, RequisitionStatus, type Requisition } from "@prisma/client";
+import { Prisma, RequisitionStatus, type Requisition } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { wake } from "@/lib/agents/events";
 import { logAudit } from "@/lib/audit";
-import { notifyCurrentApprovers } from "@/lib/approval-notify";
-import { routeApproved } from "@/lib/requisition-approval";
-import { STATUS_FOR_STEP } from "@/lib/approval-matrix";
+import { approvalRows, STATUS_FOR_STEP } from "@/lib/approval-matrix";
+import { NEW_SUPPLIER, newSupplierOn, unanswered, type Answers } from "@/lib/intake/answers";
+import { questionsFor } from "@/lib/intake/questions";
+import { newSupplierProblem, refusal } from "@/lib/intake/supplier";
+import { afterSubmit } from "@/lib/intake/submission";
 import { planRequisition } from "@/lib/orchestrator";
+import { registerNewVendor } from "@/lib/vendors";
 
 export type SubmitResult = { status: number; json: unknown };
 
@@ -20,44 +22,49 @@ export async function submitDraft(opts: {
   actor: { id: string; name: string; role: string; managerId: string | null };
 }): Promise<SubmitResult> {
   const { requisition, actor, organizationId } = opts;
-  const id = requisition.id;
-  if (requisition.status !== "DRAFT") return { status: 422, json: { error: "Only draft requisitions can be submitted" } };
+  const id = requisition.id, no = (error: string, status = 422, code?: string) => ({ status, json: { error, ...(code && { code }) } });
+  if (requisition.status !== "DRAFT") return no("Only draft requisitions can be submitted");
 
-  const lines = await prisma.requisitionLineItem.findMany({ where: { requisitionId: id }, select: { supplierId: true } });
+  const [lines, requester, questions] = await Promise.all([
+    prisma.requisitionLineItem.findMany({ where: { requisitionId: id }, select: { lineTotal: true, supplier: { select: { id: true, name: true, status: true } } } }),
+    // It may be Procurement pressing the button, but it's the requester's manager who approves.
+    prisma.user.findUniqueOrThrow({ where: { id: requisition.requestorId }, select: { managerId: true } }),
+    questionsFor(organizationId, requisition.category),
+  ]);
+  if (lines.length === 0) return no("There's nothing on this request yet");
+  const barred = lines.find(l => l.supplier?.status === "BLOCKED" || l.supplier?.status === "INACTIVE")?.supplier;
+  if (barred) return no(refusal(barred));
+  const open = unanswered(questions, requisition.customFieldAnswers as Answers | null);
+  if (open.length) return no(`This category needs an answer to: ${open.map(q => q.name).join(", ")}. Open the request, choose Change it first, and answer there.`, 422, "QUESTIONS");
+  const added = newSupplierOn(requisition.customFieldAnswers), wrong = await newSupplierProblem(organizationId, added?.email);
+  if (wrong) return no(wrong);
+
   const plan = await planRequisition({
     organizationId, requestorId: requisition.requestorId, amount: Number(requisition.totalAmount), currency: requisition.currency,
-    category: requisition.category, department: requisition.department, costCenter: requisition.costCenter, requisitionId: id,
-    supplierIds: [...new Set(lines.map(l => l.supplierId).filter((x): x is string => !!x))],
+    category: requisition.category, department: requisition.department, costCenter: requisition.costCenter, requisitionId: id, unpriced: lines.some(l => Number(l.lineTotal) <= 0),
+    supplierIds: [...new Set([...lines.flatMap(l => (l.supplier ? [l.supplier.id] : [])), ...(added ? [`new:${added.name}`] : [])])],
   });
-  if (plan.decision.blocked) return { status: 422, json: { error: plan.decision.blocked, code: "BUDGET_BLOCKED" } };
+  if (plan.decision.blocked) return no(plan.decision.blocked, 422, "BUDGET_BLOCKED");
   const approvalSteps = plan.decision.steps;
   const newStatus = approvalSteps.length > 0 ? STATUS_FOR_STEP[approvalSteps[0].stepType] : RequisitionStatus.APPROVED;
 
   const claimed = await prisma.requisition.updateMany({ where: { id, status: "DRAFT" }, data: { status: newStatus, submittedAt: new Date() } });
-  if (claimed.count === 0) return { status: 409, json: { error: "This request was just submitted" } };
+  if (claimed.count === 0) return no("This request was just submitted", 409);
+  if (added) {
+    const v = await registerNewVendor({ organizationId, actor: { id: requisition.requestorId, name: actor.name }, name: added.name, email: added.email, category: requisition.category, source: `asked for in ${requisition.requisitionNumber}` });
+    await prisma.requisitionLineItem.updateMany({ where: { requisitionId: id, supplierId: null }, data: { supplierId: v.supplier.id } });
+  }
+  const { [NEW_SUPPLIER]: _, ...answers } = (requisition.customFieldAnswers ?? {}) as Record<string, Prisma.InputJsonValue>;
   const updated = await prisma.requisition.update({
     where: { id },
     data: {
-      requireSourcing: plan.decision.requireSourcing,
+      requireSourcing: plan.decision.requireSourcing, ...(added && { customFieldAnswers: answers }),
       ...(plan.policyException && { policyException: true, policyExceptionNote: [requisition.policyExceptionNote, plan.policyExceptionNote].filter(Boolean).join(" ") }),
-      approvalSteps: {
-        create: approvalSteps.map((step, i) => ({
-          stepType: step.stepType, stepLabel: step.stepLabel, sequence: i + 1,
-          approverId: step.stepType === ApprovalStepType.MANAGER ? (step.assignedUserId ?? actor.managerId) : step.assignedUserId,
-        })),
-      },
+      approvalSteps: { create: approvalRows(approvalSteps, requester.managerId) },
     },
     include: { lineItems: true, approvalSteps: true },
   });
-
-  await logAudit({ organizationId, userId: actor.id, userName: actor.name, action: "SUBMITTED", entity: "REQUISITION", entityId: id, entityLabel: requisition.requisitionNumber, details: { status: updated.status, ...(opts.via && { via: opts.via }) } });
-
-  if (approvalSteps.length > 0) wake(organizationId, "request-reviewer", { requisitionId: id });
-  // Tell the approvers straight away — or, if a rule approved it outright, raise the PO now.
-  if (approvalSteps.length > 0) await notifyCurrentApprovers({ requisitionId: id, origin: opts.origin }).catch(e => console.error("[submit] approver notification failed:", e));
-  else {
-    await logAudit({ organizationId, userName: "Policy engine", action: "APPROVED", entity: "REQUISITION", entityId: id, entityLabel: requisition.requisitionNumber, details: { auto: true, reason: plan.decision.notes[0] } });
-    await routeApproved({ requisitionId: id, organizationId, actor }).catch(e => console.error("[submit] routing failed:", e));
-  }
+  await logAudit({ organizationId, userId: actor.id, userName: actor.name, action: "SUBMITTED", entity: "REQUISITION", entityId: id, entityLabel: requisition.requisitionNumber, details: { status: updated.status, ...(opts.via && { via: opts.via }), ...(added && { newSuppliers: [added.name] }) } });
+  await afterSubmit({ requisitionId: id, number: requisition.requisitionNumber, organizationId, actor, plan, origin: opts.origin });
   return { status: 200, json: { requisition: updated, policy: { autoApproved: plan.decision.autoApproved, requireSourcing: plan.decision.requireSourcing, flags: plan.decision.flags, notes: plan.decision.notes } } };
 }

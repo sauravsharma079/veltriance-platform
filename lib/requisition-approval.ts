@@ -4,7 +4,8 @@ import { logAudit } from "@/lib/audit";
 import { canActOnStep, STATUS_FOR_STEP } from "@/lib/approval-matrix";
 import { withNumber } from "@/lib/numbering";
 import { sendPurchaseOrder } from "@/lib/po-send";
-import { tellRequester } from "@/lib/requester-notify";
+import { tellRequester, type Held } from "@/lib/requester-notify";
+import { hasModule } from "@/lib/licensing";
 import { startSourcing } from "@/lib/orchestrator";
 import { activeDelegators } from "@/lib/approval-delegation";
 import { notifyCurrentApprovers } from "@/lib/approval-notify";
@@ -95,12 +96,13 @@ export async function decideStep(opts: {
  * each distinct supplier gets its own PO, so a buyer's line items are never silently sent to the
  * wrong vendor merged in with someone else's. Lines with no supplier land on one DRAFT PO with no
  * supplier set, for procurement to assign. If a PO can't be sent (no supplier email, supplier not yet
- * onboarded) it is left as a DRAFT for procurement to finish.
+ * onboarded, no price yet) it is left as a DRAFT. One held only for onboarding goes out by itself once they're
+ * approved (lib/intake/release.ts); the rest wait for Procurement.
  */
 export async function createPurchaseOrder(requisitionId: string, organizationId: string, actor: Actor) {
   const fullReq = await prisma.requisition.findUnique({
     where: { id: requisitionId },
-    include: { lineItems: { include: { supplier: { select: { contactEmail: true, paymentTerms: true, poTransmissionMethod: true, cxmlEndpoint: true } } } } },
+    include: { lineItems: { include: { supplier: { select: { name: true, status: true, contactEmail: true, paymentTerms: true, poTransmissionMethod: true, cxmlEndpoint: true } } } } },
   });
   if (!fullReq) return [];
 
@@ -110,7 +112,7 @@ export async function createPurchaseOrder(requisitionId: string, organizationId:
     groups.set(key, [...(groups.get(key) ?? []), li]);
   }
   const multi = groups.size > 1;
-  const pos: Awaited<ReturnType<typeof prisma.purchaseOrder.create>>[] = [];
+  const pos: (Awaited<ReturnType<typeof prisma.purchaseOrder.create>> & { heldFor?: Held })[] = [];
 
   for (const [supplierId, lines] of groups) {
     const primary = lines[0];
@@ -136,12 +138,17 @@ export async function createPurchaseOrder(requisitionId: string, organizationId:
       },
     }));
     await logAudit({ organizationId, userId: actor.id, userName: actor.name, action: "CREATED", entity: "PURCHASE_ORDER", entityId: po.id, entityLabel: po.poNumber, details: { fromRequisition: fullReq.requisitionNumber, ...(multi && { splitOf: fullReq.requisitionNumber }) } });
-    if (supplierId) {
+    let heldFor: Held | undefined;
+    if (!supplierId) heldFor = { why: "supplier" };
+    // An order for nothing would reach the supplier as a promise to pay nothing. A person fills in the price first.
+    else if (lines.some(l => Number(l.lineTotal) <= 0)) heldFor = { why: "price", supplier: primary.supplier?.name };
+    else if (primary.supplier?.status === "PENDING_APPROVAL") heldFor = { why: "onboarding", supplier: primary.supplier.name };
+    else {
       const sent = await sendPurchaseOrder({ poId: po.id, organizationId, actorName: "Ocriwa (auto-sent on approval)" });
-      if ("error" in sent) console.error("[approve] PO auto-send failed, left as DRAFT:", sent.error);
+      if ("error" in sent) { heldFor = { why: "sending", supplier: primary.supplier?.name }; console.error("[approve] PO auto-send failed, left as DRAFT:", sent.error); }
       else po.status = "SENT"; // keep what we return in step with what sendPurchaseOrder just wrote
     }
-    pos.push(po);
+    pos.push(Object.assign(po, { heldFor }));
   }
   return pos;
 }
@@ -152,10 +159,10 @@ export async function createPurchaseOrder(requisitionId: string, organizationId:
  * PO is raised and sent. Safe to call twice — an existing PO or sourcing event is returned, not duplicated.
  */
 export async function routeApproved(opts: { requisitionId: string; organizationId: string; actor: Actor }) {
-  const req = await prisma.requisition.findUnique({ where: { id: opts.requisitionId }, include: { requestor: { select: { name: true, email: true } }, purchaseOrders: { select: { id: true, poNumber: true } } } });
+  const req = await prisma.requisition.findUnique({ where: { id: opts.requisitionId }, include: { organization: { select: { licensedModules: true, licenseExpiresAt: true } }, requestor: { select: { name: true, email: true } }, purchaseOrders: { select: { id: true, poNumber: true } } } });
   if (!req || req.organizationId !== opts.organizationId) return null;
   if (req.purchaseOrders.length > 0) return { purchaseOrders: req.purchaseOrders, sourcingEventId: req.sourcingEventId };
-  if (req.requireSourcing) {
+  if (req.requireSourcing && (req.sourcingEventId || hasModule(req.organization, "SOURCING"))) {
     if (req.sourcingEventId) return { purchaseOrders: [], sourcingEventId: req.sourcingEventId };
     const ev = await startSourcing({ requisitionId: req.id, organizationId: opts.organizationId });
     await tellRequester(req, "sourcing");
@@ -163,6 +170,6 @@ export async function routeApproved(opts: { requisitionId: string; organizationI
   }
   const pos = await createPurchaseOrder(req.id, opts.organizationId, opts.actor);
   if (pos.length > 0) await prisma.requisition.update({ where: { id: req.id }, data: { status: "PO_CREATED" } }).catch(() => {});
-  await tellRequester(req, "approved", { poNumber: pos.map(p => p.poNumber).join(", ") || undefined });
+  await tellRequester(req, "approved", { poNumber: pos.map(p => p.poNumber).join(", ") || undefined, held: pos.flatMap(p => (p.heldFor ? [p.heldFor] : [])) });
   return { purchaseOrders: pos, sourcingEventId: null };
 }

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { logAudit } from "@/lib/audit";
 import { supplierSideProblem } from "@/lib/contract-invites";
 import { sendEmail } from "@/lib/email";
+import { releaseHeldOrders } from "@/lib/intake/release";
 import { rematchInvoicesForSupplier } from "@/lib/invoicing";
 import { hasModule } from "@/lib/licensing";
 import { checklistFor } from "@/lib/onboarding";
@@ -103,6 +104,8 @@ export async function moveSupplier(opts: { organizationId: string; actor: Actor;
   await logAudit({ organizationId, userId: actor.id, userName: actor.name, action: to === "ACTIVE" ? "APPROVED" : to === "PENDING_APPROVAL" ? "UPDATED" : s.status === "PENDING_APPROVAL" ? "REJECTED" : "CANCELLED", entity: "SUPPLIER", entityId: s.id, entityLabel: s.name, details: { from: s.status, to, ...(reason && { reason }) } });
   // Their unpaid invoices are held or released to match.
   await rematchInvoicesForSupplier(s.id).catch(e => console.error("[supplier] invoices not re-checked:", e));
+  // Whatever was only waiting for them to be approved goes ahead now.
+  if (to === "ACTIVE" && s.status === "PENDING_APPROVAL") await releaseHeldOrders({ organizationId, supplierId: s.id, actor }).catch(e => console.error("[supplier] held orders not released:", e));
   const asker = s.requestedBy;
   if (asker && asker.id !== actor.id && s.status === "PENDING_APPROVAL" && TOLD[to]) await sendEmail({ to: asker.email, subject: `${s.name} was ${TOLD[to]}`, text: `Hello ${asker.name},\n\n${to === "ACTIVE" ? `${s.name}, the supplier you asked for, has been approved and can be ordered from.` : `${s.name}, the supplier you asked for, was ${TOLD[to]}.\n\nReason: ${reason}`}\n\n${s.organization.name}` }).catch(() => {});
   return { ok: true, supplier: { id: s.id, name: s.name, status: to } };

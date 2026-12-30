@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse, after } from "next/server";
-import { verifySvix, parseSender, stripQuoted, isAutoReply } from "@/lib/inbound-verify";
+import { verifySvix, parseSender, stripQuoted, carried, isAutoReply } from "@/lib/inbound-verify";
 import { handleIntakeMessage } from "@/lib/intake-agent";
 import { sendEmail } from "@/lib/email";
 import { rateLimit } from "@/lib/rate-limit";
@@ -34,7 +34,7 @@ export async function POST(req: NextRequest) {
         const r = await fetch(`https://api.resend.com/emails/receiving/${email_id}`, { headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}` } });
         if (r.ok) { const j = await r.json() as { text?: string; html?: string }; text = j.text || (j.html ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " "); }
       }
-      const reply = await handleIntakeMessage({ channel: "email", senderEmail: sender, subject: subject.replace(/^(re|fwd?):\s*/gi, ""), text: stripQuoted(text), origin });
+      const reply = await handleIntakeMessage({ channel: "email", senderEmail: sender, subject: subject.replace(/^(re|fwd?):\s*/gi, ""), text: stripQuoted(text), earlier: carried(text), origin });
       if (reply) await sendEmail({ to: sender, subject: `Your purchase request${reply.requisitionNumber ? ` ${reply.requisitionNumber}` : ""}`, text: reply.text });
     } catch (e) { console.error("[intake email]", errorDetail(e)); }
   });

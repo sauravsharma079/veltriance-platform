@@ -38,8 +38,15 @@ export function parseSender(from: unknown): string | null {
 
 /** Drops quoted replies and signatures so the model reads only what the person just wrote. */
 export function stripQuoted(text: string): string {
-  const cut = text.split(/\r?\n/).findIndex(l => /^(>|On .+ wrote:|-{2,}\s*(Original Message|Forwarded)|_{5,}|--\s*$|Sent from my )/i.test(l.trim()));
+  const cut = text.split(/\r?\n/).findIndex(l => /^(>|On .+ wrote:|From:\s.*@|\[You wrote\]|-{2,}\s*(Original Message|Forwarded)|_{5,}|--\s*$|Sent from my )/i.test(l.trim()));
   return (cut === -1 ? text : text.split(/\r?\n/).slice(0, cut).join("\n")).trim();
 }
 
 export const isAutoReply = (subject: string, sender: string) => /^(auto(matic)? ?reply|auto:|out of office|undeliverable|delivery status)/i.test(subject.trim()) || /(no-?reply|mailer-daemon|postmaster)@/i.test(sender);
+
+/** When we ask for a missing detail we repeat what they told us, between these marks. Their mail program quotes it back in the reply, so the two can be put together again. */
+export const carry = (text: string) => `[You wrote]\n${text}\n[End]`;
+export function carried(raw: string): string | null {
+  const m = raw.replace(/^[ \t]*(>[ \t]?)+/gm, "").match(/\[You wrote\]([\s\S]*?)\[End\]/);
+  return m?.[1].trim().slice(0, 6000) || null;
+}

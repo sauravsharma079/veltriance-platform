@@ -8,6 +8,7 @@ import { RequisitionStatusPill } from "@/components/StatusPill";
 import { activeDelegators } from "@/lib/approval-delegation";
 import { checkBudgets } from "@/lib/budget";
 import { ago, day, money, moneyShort } from "@/lib/format";
+import { isPrivateKey, newSupplierOn } from "@/lib/intake/answers";
 import { hasModule } from "@/lib/licensing";
 import { prisma } from "@/lib/prisma";
 import { requestBrief } from "@/lib/request-brief";
@@ -26,9 +27,9 @@ export default async function RequisitionPage({ params }: { params: Promise<{ id
       where: { id, organizationId: organization.id },
       include: {
         requestor: { select: { name: true, department: true } },
-        lineItems: { include: { supplier: { select: { id: true, name: true, status: true, riskLevel: true } } }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
+        lineItems: { include: { supplier: { select: { id: true, name: true, status: true, riskLevel: true, portalInvitedAt: true, portalSubmittedAt: true } } }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
         approvalSteps: { include: { approver: { select: { name: true } } }, orderBy: { sequence: "asc" } },
-        purchaseOrders: { select: { id: true, poNumber: true, status: true, expectedDelivery: true, supplier: { select: { name: true } } }, orderBy: { createdAt: "asc" } },
+        purchaseOrders: { select: { id: true, poNumber: true, status: true, expectedDelivery: true, supplier: { select: { name: true, status: true } } }, orderBy: { createdAt: "asc" } },
       },
     }),
     activeDelegators(profile.id),
@@ -54,7 +55,7 @@ export default async function RequisitionPage({ params }: { params: Promise<{ id
   const facts: { text: string; warn: boolean }[] = [
     ...(req.policyException ? [{ warn: true, text: req.policyExceptionNote || "Raised as an exception to policy." }] : []),
     ...(budgets?.checks ?? []).map(b => ({ warn: b.verdict.status !== "OK", text: b.verdict.status === "OVER" ? `Puts the ${b.name} budget over by ${moneyShort(b.verdict.overBy, req.currency)}.` : `Uses the ${b.name} budget up to ${Math.round(b.verdict.pct)}% of ${moneyShort(b.verdict.amount, req.currency)}.` })),
-    ...suppliers.filter(s => s.riskLevel === "HIGH" || s.riskLevel === "CRITICAL" || s.status !== "ACTIVE").map(s => ({ warn: true, text: s.status !== "ACTIVE" ? `${s.name} isn't an approved supplier yet, so an order can't be sent to them.` : `${s.name} is rated ${s.riskLevel!.toLowerCase()} risk.` })),
+    ...suppliers.filter(s => s.riskLevel === "HIGH" || s.riskLevel === "CRITICAL" || s.status !== "ACTIVE").map(s => ({ warn: true, text: s.status !== "ACTIVE" ? `${s.name} isn't an approved supplier yet. The order waits until they are.` : `${s.name} is rated ${s.riskLevel!.toLowerCase()} risk.` })),
     ...(req.requireSourcing ? [{ warn: false, text: "Suppliers will be asked to quote before anything is ordered." }] : []),
     ...brief,
   ];
@@ -63,11 +64,12 @@ export default async function RequisitionPage({ params }: { params: Promise<{ id
     ["Category", req.category], ["Needed by", req.requiredDate && day(req.requiredDate)], ["Deliver to", req.deliveryLocation],
     ["Department", req.department], ["Business unit", req.businessUnit], ["Cost centre", req.costCenter], ["Project", req.project],
     ["Priority", req.priority === "HIGH" || req.priority === "CRITICAL" ? req.priority[0] + req.priority.slice(1).toLowerCase() : null],
-    ...Object.entries((req.customFieldAnswers as Record<string, unknown> | null) ?? {}).map(([k, v]) => [sentence(k), v === true ? "Yes" : v === false ? "No" : v == null ? null : String(v)] as const),
+    ...Object.entries((req.customFieldAnswers as Record<string, unknown> | null) ?? {}).filter(([k]) => !isPrivateKey(k)).map(([k, v]) => [sentence(k), v === true ? "Yes" : v === false ? "No" : v == null ? null : String(v)] as const),
   ] as [string, string | null][]).filter(([, v]) => v);
+  const newSupplier = req.status === "DRAFT" ? newSupplierOn(req.customFieldAnswers) : null;
   const why = [req.businessJustification, req.description].filter((x, i, a) => x && a.indexOf(x) === i);
   const subtotal = req.lineItems.reduce((s, l) => s + Number(l.lineTotal), 0), tax = Number(req.taxAmount);
-  const items = journey(req, { orders: buyer, sourcing: buyer && hasModule(organization, "SOURCING") });
+  const items = journey({ ...req, suppliers }, { orders: buyer, sourcing: buyer && hasModule(organization, "SOURCING") });
 
   return (
     <div className="max-w-6xl px-4 py-8 md:px-8">
@@ -95,7 +97,9 @@ export default async function RequisitionPage({ params }: { params: Promise<{ id
           {req.status === "DRAFT" && (own || buyer) && (
             <Panel title={req.intakeSource === "PUNCHOUT" ? "Check this cart, then submit it" : "Ready to submit?"}>
               <p className="mt-1 text-sm text-gray-600">Check the items below. Nobody is asked to approve anything until you submit.</p>
+              {newSupplier && <p className="mt-2 text-sm text-gray-600">{newSupplier.name} is a new supplier. Their onboarding starts when you submit.</p>}
               <SubmitDraft requisitionId={req.id} />
+              {own && <Link href={`/dashboard/intake/form?draft=${req.id}`} className="mt-3 inline-block text-sm font-medium text-brand underline-offset-2 hover:underline">Change it first</Link>}
             </Panel>
           )}
           {own && (req.status === "REJECTED" || (req.purchaseOrders.length > 0 && req.purchaseOrders.every(p => p.status === "CANCELLED"))) && (
@@ -117,7 +121,7 @@ export default async function RequisitionPage({ params }: { params: Promise<{ id
                   <li key={l.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-6 py-3.5">
                     <div className="min-w-0">
                       <p className="break-words text-sm font-medium text-gray-900">{l.description}</p>
-                      <p className="mt-0.5 text-sm text-gray-500">{l.supplier?.name ?? "No supplier chosen"}{l.contractReference ? `, contract ${l.contractReference}` : ""}</p>
+                      <p className="mt-0.5 text-sm text-gray-500">{l.supplier?.name ?? newSupplier?.name ?? "No supplier chosen"}{l.contractReference ? `, contract ${l.contractReference}` : ""}</p>
                       {(gl || coa) && <p className="mt-0.5 break-words text-xs text-gray-500">{coa ? `${coa} ` : ""}{gl && <span className="font-mono">{gl}</span>}</p>}
                     </div>
                     <div className="text-right">

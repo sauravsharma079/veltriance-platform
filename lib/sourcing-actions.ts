@@ -4,6 +4,8 @@ import { logAudit } from "@/lib/audit";
 import { TRANSITIONS, closeOverdueEvents } from "@/lib/sourcing";
 import { sendBidInvite, type BidInvite } from "@/lib/sourcing-invites";
 import { withNumber } from "@/lib/numbering";
+import { mayRelease } from "@/lib/intake/release";
+import { sendPurchaseOrder } from "@/lib/po-send";
 import { registerNewVendor, vendorReadiness } from "@/lib/vendors";
 import { tellRequester } from "@/lib/requester-notify";
 
@@ -198,8 +200,15 @@ export async function createPoFromAward(opts: Actor & { id: string }): Promise<R
     }));
     await logAudit({ organizationId: org.id, userId: profile.id, userName: profile.name, action: "CREATED", entity: "PURCHASE_ORDER", entityId: po.id, entityLabel: po.poNumber, details: { fromSourcing: event.eventNumber } });
     if (linkReq) {
-      const req = await prisma.requisition.findUnique({ where: { id: linkReq }, select: { id: true, requisitionNumber: true, title: true, requestor: { select: { name: true, email: true } } } });
+      const req = await prisma.requisition.findUnique({ where: { id: linkReq }, select: { id: true, requisitionNumber: true, title: true, totalAmount: true, requestor: { select: { name: true, email: true } } } });
       await prisma.requisition.update({ where: { id: linkReq }, data: { status: "PO_CREATED" } }).catch(() => {});
+      // Choosing the winner was the decision. Within what was approved, the order goes straight out; above it, someone looks first.
+      const lineItems = await prisma.purchaseOrderLineItem.findMany({ where: { purchaseOrderId: po.id }, select: { lineTotal: true } });
+      if (req && mayRelease({ totalAmount: po.totalAmount, requisition: req, lineItems })) {
+        const sent = await sendPurchaseOrder({ poId: po.id, organizationId: org.id, actorName: profile.name, actorId: profile.id });
+        if ("error" in sent) console.error("[award] order not sent, left as DRAFT:", sent.error);
+        else po.status = "SENT";
+      }
       if (req) await tellRequester(req, "ordered", { poNumber: po.poNumber });
     }
     return { status: 201, json: { purchaseOrder: po } };

@@ -112,3 +112,15 @@ export function canActOnStep(
   if (!requiredRole) return false;
   return user.role === requiredRole;
 }
+
+/**
+ * The approvals to save for a request. A step with named approvers becomes one row for each of them sharing a sequence
+ * number; approverMode says whether any one of them is enough. A manager step goes to the requester's own manager.
+ */
+export function approvalRows(steps: ApprovalStepDef[], managerId: string | null) {
+  return steps.flatMap((s, i) => {
+    const row = { stepType: s.stepType, stepLabel: s.stepLabel, sequence: i + 1, approverMode: s.approverMode };
+    if (s.approverUserIds.length > 0) return s.approverUserIds.map(approverId => ({ ...row, approverId }));
+    return [{ ...row, approverId: s.stepType === ApprovalStepType.MANAGER ? s.assignedUserId ?? managerId : s.assignedUserId }];
+  });
+}

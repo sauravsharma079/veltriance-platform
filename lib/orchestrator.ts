@@ -4,6 +4,7 @@ import { sendEmail } from "@/lib/email";
 import { resolveApprovalSteps } from "@/lib/approval-matrix";
 import { checkBudgets, type BudgetCheckResult } from "@/lib/budget";
 import { evaluatePolicies, type PolicyDecision, type PolicyFacts } from "@/lib/policy";
+import { hasModule } from "@/lib/licensing";
 import { newSigningToken, publicBaseUrl } from "@/lib/contracts";
 import { withNumber } from "@/lib/numbering";
 import { transitionEvent } from "@/lib/sourcing-actions";
@@ -24,9 +25,10 @@ export type RequestPlan = { decision: PolicyDecision; budget: BudgetCheckResult;
  */
 export async function planRequisition(r: {
   organizationId: string; requestorId: string; amount: number; currency: string;
-  category: string | null; department: string | null; costCenter: string | null; supplierIds: string[]; requisitionId?: string;
+  category: string | null; department: string | null; costCenter: string | null; supplierIds: string[]; requisitionId?: string; unpriced?: boolean;
 }): Promise<RequestPlan> {
-  const [baseSteps, rules, budget, suppliers, contracts, recent] = await Promise.all([
+  const [org, baseSteps, rules, budget, suppliers, contracts, recent] = await Promise.all([
+    prisma.organization.findUniqueOrThrow({ where: { id: r.organizationId }, select: { licensedModules: true, licenseExpiresAt: true } }),
     resolveApprovalSteps(r.organizationId, r.amount, r.category, r.department),
     prisma.policyRule.findMany({ where: { organizationId: r.organizationId, active: true }, orderBy: { createdAt: "asc" } }),
     checkBudgets({ organizationId: r.organizationId, amount: r.amount, currency: r.currency, department: r.department, costCenter: r.costCenter, category: r.category, excludeRequisitionId: r.requisitionId }),
@@ -42,7 +44,12 @@ export async function planRequisition(r: {
     contractedSupplierIds: contracts.map(c => c.supplierId!).filter(Boolean),
     recent: recent.map(x => ({ amount: Number(x.totalAmount), category: x.category, supplierIds: x.lineItems.map(l => l.supplierId).filter((y): y is string => !!y), ageDays: daysAgo(x.createdAt) })),
   };
-  const decision = evaluatePolicies(rules, { amount: r.amount, currency: r.currency, category: r.category, department: r.department, requestorId: r.requestorId, supplierIds: r.supplierIds }, facts, baseSteps, budget);
+  const decision = evaluatePolicies(rules, { amount: r.amount, currency: r.currency, category: r.category, department: r.department, requestorId: r.requestorId, supplierIds: r.supplierIds, unpriced: r.unpriced }, facts, baseSteps, budget);
+  // Quotes need the Sourcing module. Without it nobody could open the event, and the request would wait there for ever.
+  if (!hasModule(org, "SOURCING")) {
+    if (decision.requireSourcing) decision.notes = decision.notes.filter(n => !n.startsWith("Goes to competitive quotes"));
+    decision.requireSourcing = false;
+  } else if (r.unpriced && !decision.blocked) decision.requireSourcing = true;
   const flagged = decision.flags.length > 0;
   return { decision, budget, policyException: flagged, policyExceptionNote: flagged ? decision.flags.map(f => f.message).join(" ") : null };
 }
@@ -68,7 +75,9 @@ export async function startSourcing(opts: { requisitionId: string; organizationI
   // Shortlist: suppliers already on the request first, then others in the same category; never a risky one.
   const named = req.lineItems.map(l => l.supplierId).filter((x): x is string => !!x);
   const pool = await prisma.supplier.findMany({
-    where: { organizationId: opts.organizationId, status: "ACTIVE", contactEmail: { not: null }, AND: [
+    where: { organizationId: opts.organizationId, contactEmail: { not: null }, AND: [
+        // Someone the requester named may quote while they're being onboarded. They can't be ordered from until that's done.
+        { OR: [{ status: "ACTIVE" }, { status: "PENDING_APPROVAL", id: { in: named } }] },
         // Not yet risk-rated is fine; a plain NOT(in) would silently drop those rows in SQL (NULL semantics).
         { OR: [{ riskLevel: null }, { riskLevel: { notIn: ["HIGH", "CRITICAL"] } }] },
         { OR: [{ id: { in: named } }, ...(req.category ? [{ category: { contains: req.category, mode: "insensitive" as const } }] : [])] },
@@ -84,7 +93,7 @@ export async function startSourcing(opts: { requisitionId: string; organizationI
         description: [req.description, req.businessJustification, `Raised automatically from ${req.requisitionNumber}.`].filter(Boolean).join("\n\n"),
         category: req.category, currency: req.currency, deadline: new Date(Date.now() + 7 * 86_400_000), requiredDate: req.requiredDate, deliveryLocation: req.deliveryLocation,
         requisitionId: req.id, ownerId: owner.id,
-        items: { create: req.lineItems.map((l, i) => ({ sequence: i + 1, description: l.description, quantity: l.quantity, unit: l.unit, targetPrice: l.unitPrice })) },
+        items: { create: req.lineItems.map((l, i) => ({ sequence: i + 1, description: l.description, quantity: l.quantity, unit: l.unit, targetPrice: Number(l.unitPrice) > 0 ? l.unitPrice : null })) },
         invites: { create: shortlist.map(s => ({ supplierId: s.id, name: s.name, contactName: s.contactName, email: s.contactEmail!, tokenHash: newSigningToken().tokenHash })) },
       },
     });

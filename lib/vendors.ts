@@ -1,6 +1,7 @@
 import { withNumber } from "@/lib/numbering";
 import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
+import { nameKey } from "@/lib/intake/supplier-match";
 
 /**
  * A vendor you don't already have gets registered as a Supplier in "Pending approval / Registration"
@@ -15,17 +16,18 @@ export async function registerNewVendor(opts: {
   organizationId: string;
   actor: { id: string; name: string };
   name: string;
-  email: string;
+  email?: string | null; // often not known yet when someone asks to buy from a new company
   contactName?: string | null;
   category?: string | null;
   source: string; // where they came from, e.g. "Sourcing RFX-2026-00001"
 }): Promise<{ supplier: { id: string; name: string; status: string; onboardingStage: string | null }; created: boolean }> {
-  const email = opts.email.trim().toLowerCase();
-  const name = opts.name.trim();
-  const existing = await prisma.supplier.findFirst({
-    where: { organizationId: opts.organizationId, OR: [{ contactEmail: { equals: email, mode: "insensitive" } }, { name: { equals: name, mode: "insensitive" } }] },
-    select: { id: true, name: true, status: true, onboardingStage: true },
-  });
+  const email = opts.email?.trim().toLowerCase() || null;
+  const name = opts.name.trim().replace(/\s+/g, " ");
+  const onFile = await prisma.supplier.findMany({ where: { organizationId: opts.organizationId }, select: { id: true, name: true, status: true, onboardingStage: true, contactEmail: true }, take: 5000 });
+  // The address is the surer sign; a name matches however its "Ltd" or "Pvt" is written.
+  const match = (email && onFile.find(s => s.contactEmail?.toLowerCase() === email)) || onFile.find(s => nameKey(s.name) === nameKey(name));
+  const existing = match && { id: match.id, name: match.name, status: match.status as string, onboardingStage: match.onboardingStage as string | null };
+  if (match && email && !match.contactEmail && match.status === "PENDING_APPROVAL") await prisma.supplier.updateMany({ where: { id: match.id, contactEmail: null }, data: { contactEmail: email } });
   if (existing) return { supplier: existing, created: false };
 
   const supplier = await withNumber("SUPPLIER", opts.organizationId, code => prisma.supplier.create({

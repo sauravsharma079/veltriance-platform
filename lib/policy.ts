@@ -37,7 +37,7 @@ export const RULE_TYPES = {
 export type RuleType = keyof typeof RULE_TYPES;
 
 export type PolicyRuleRow = { id: string; type: string; name: string; params: unknown };
-export type RequestFacts = { amount: number; currency: string; category: string | null; department: string | null; requestorId: string; supplierIds: string[] };
+export type RequestFacts = { amount: number; currency: string; category: string | null; department: string | null; requestorId: string; supplierIds: string[]; /** Something on it has no price yet, so its total can't be trusted. */ unpriced?: boolean };
 export type PolicyFacts = {
   suppliers: Record<string, { status: string; preferred: boolean }>;
   contractedSupplierIds: string[];
@@ -84,6 +84,13 @@ export function evaluatePolicies(rules: PolicyRuleRow[], req: RequestFacts, fact
       if (addStep(d.steps, ApprovalStepType.PROCUREMENT, "Policy: possible split purchase")) touched = true;
       touched = true;
     }
+  }
+
+  // Nobody can wave through an amount nobody knows.
+  if (req.unpriced) {
+    touched = true;
+    addStep(d.steps, ApprovalStepType.PROCUREMENT, "Confirm the price");
+    d.notes.push("There's no price on everything yet, so Procurement confirms it before anything is ordered.");
   }
 
   // 3. Budget.

@@ -26,7 +26,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   const po = await prisma.purchaseOrder.findFirst({
     where: { id, organizationId: organization.id, ...orderScopeFor(profile) },
     include: {
-      supplier: { select: { id: true, name: true, contactName: true, contactEmail: true } }, createdBy: { select: { name: true } }, chartOfAccount: { select: { name: true, code: true } },
+      supplier: { select: { id: true, name: true, status: true, contactName: true, contactEmail: true } }, createdBy: { select: { name: true } }, chartOfAccount: { select: { name: true, code: true } },
       requisition: { select: { id: true, requisitionNumber: true, title: true, requestor: { select: { name: true } } } },
       lineItems: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
       receipts: { orderBy: { receivedAt: "desc" }, include: { receivedBy: { select: { name: true } }, lines: true } },

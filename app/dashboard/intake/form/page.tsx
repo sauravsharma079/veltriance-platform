@@ -1,5 +1,6 @@
 "use client";
 
+import { day, money } from "@/lib/format";
 import { Suspense, useState, useEffect, useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -8,11 +9,16 @@ import { GlCodingPanel } from "@/components/GlCodingPanel";
 import { DynamicFieldsPanel, CustomFieldDef, FieldAnswers } from "@/components/DynamicFieldsPanel";
 import { mergeUnits } from "@/lib/units";
 import { request } from "@/lib/request";
+import { HANDOVER, NextSteps, Warn } from "@/components/IntakeAssistant";
+import { isPast } from "@/lib/date-phrase";
+import type { Draft } from "@/lib/intake/draft";
+import { newSupplierOn } from "@/lib/intake/answers";
+import type { Preview } from "@/lib/intake/preview";
 
 type Supplier = { id: string; name: string; contactEmail: string | null; preferred: boolean };
 type LookupValue = { code: string; label: string };
 
-const CURRENCIES = ["USD", "EUR", "GBP", "INR", "AUD", "CAD", "SGD", "AED"];
+const CURRENCIES = ["INR", "USD", "EUR", "GBP", "AUD", "CAD", "SGD", "AED"];
 const PRIORITIES = [
   { value: "LOW", label: "Low", color: "bg-gray-100 text-gray-600" },
   { value: "MEDIUM", label: "Medium", color: "bg-blue-50 text-blue-700" },
@@ -24,7 +30,7 @@ type LineItem = {
   description: string; partNumber: string; category: string; commodity: string;
   itemType: "GOODS" | "SERVICES"; pricingType: "QUANTITY" | "AMOUNT"; unit: string;
   quantity: string; unitPrice: string; amount: string; taxRate: string;
-  supplierId: string; supplierSearch: string;
+  supplierId: string; supplierSearch: string; supplierEmail: string; // a name without an id is someone new
   glAccount: string; costCenter: string; contractReference: string; notes: string;
   glCoaId: string; glCoding: Record<string, string>;
 };
@@ -32,8 +38,8 @@ type LineItem = {
 const EMPTY_LINE: LineItem = {
   description: "", partNumber: "", category: "", commodity: "",
   itemType: "GOODS", pricingType: "QUANTITY", unit: "",
-  quantity: "1", unitPrice: "0", amount: "0", taxRate: "0",
-  supplierId: "", supplierSearch: "",
+  quantity: "1", unitPrice: "", amount: "", taxRate: "0",
+  supplierId: "", supplierSearch: "", supplierEmail: "",
   glAccount: "", costCenter: "", contractReference: "", notes: "",
   glCoaId: "", glCoding: {},
 };
@@ -46,10 +52,10 @@ export default function IntakeFormPage() {
 
 function IntakeForm() {
   const router = useRouter();
-  const cloneId = useSearchParams().get("clone");
+  const params = useSearchParams(), draftId = params.get("draft"), cloneId = params.get("clone") ?? draftId, handedOver = params.get("from") === "assistant";
   const [step, setStep] = useState(0);
+  useEffect(() => { window.scrollTo(0, 0); }, [step]);
   const [loading, setLoading] = useState(false);
-  const [warning, setWarning] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [clonedFrom, setClonedFrom] = useState<string | null>(null);
 
@@ -58,7 +64,7 @@ function IntakeForm() {
     title: "", description: "", category: "", commodity: "", priority: "MEDIUM",
     businessUnit: "", department: "", project: "", budget: "",
     costCenter: "", deliveryLocation: "", requiredDate: "",
-    currency: "USD", businessJustification: "", policyException: false, policyExceptionNote: "",
+    currency: "INR", businessJustification: "", policyException: false, policyExceptionNote: "",
   });
 
   // Category-specific dynamic fields
@@ -77,7 +83,13 @@ function IntakeForm() {
   const [units, setUnits] = useState<LookupValue[]>([]);
   const [supplierDropdown, setSupplierDropdown] = useState<{ idx: number; open: boolean }>({ idx: -1, open: false });
 
+  // What the server says will happen, and whether it would accept this at all.
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [stop, setStop] = useState<string | null>(null);
+
   useEffect(() => {
+    // A copied or handed-over request brings its own values, so only an empty form takes these.
+    if (!cloneId && !handedOver) request("/api/intake/start").then(r => (r.ok ? r.json() : null)).then(d => d && setHeader(h => ({ ...h, currency: d.currency ?? h.currency, department: h.department || d.department || "", businessUnit: h.businessUnit || d.businessUnit || "", costCenter: h.costCenter || d.costCenter || "" })));
     request("/api/suppliers?status=ACTIVE")
       .then(r => r.json())
       .then(d => setSuppliers(d.suppliers ?? []));
@@ -90,7 +102,23 @@ function IntakeForm() {
         setDeliveryAddresses(all.filter(l => l.type === "DELIVERY_ADDRESS"));
         setUnits(mergeUnits(all.filter(l => l.type === "UNIT_OF_MEASURE")));
       });
-  }, []);
+  }, [cloneId, handedOver]);
+
+  // Carrying on from the assistant.
+  useEffect(() => {
+    if (!handedOver) return;
+    let d: Draft | null = null;
+    try { d = JSON.parse(sessionStorage.getItem(HANDOVER) ?? "null"); } catch { /* start empty */ }
+    if (!d) return;
+    const draft = d, s = d.supplier;
+    setHeader(h => ({ ...h, title: draft.title ?? "", category: draft.category ?? "", priority: draft.priority, currency: draft.currency, costCenter: draft.costCenter ?? "", deliveryLocation: draft.deliveryLocation ?? "", requiredDate: draft.requiredDate ?? "", businessJustification: draft.reason ?? "" }));
+    setCustomFieldAnswers(draft.answers);
+    if (draft.lines.length) setLines(draft.lines.map(l => ({
+      ...EMPTY_LINE, description: l.description, partNumber: l.sku ?? "", itemType: l.service ? "SERVICES" : "GOODS", pricingType: l.fixed ? "AMOUNT" : "QUANTITY", unit: l.unit ?? "", quantity: String(l.quantity ?? ""),
+      unitPrice: l.fixed || l.unitPrice == null ? "" : String(l.unitPrice), amount: l.fixed && l.unitPrice != null ? String(l.unitPrice) : "",
+      supplierId: l.supplierId ?? (s?.kind === "file" ? s.id : ""), supplierSearch: l.supplierName ?? (s && s.kind !== "find" ? s.name : ""), supplierEmail: !l.supplierId && s?.kind === "new" ? s.email ?? "" : "",
+    })));
+  }, [handedOver]);
 
   // Raising a rejected (or any past) request again: pre-fill from it rather than retyping everything.
   // It's a fresh submission — a new requisition number, independently re-checked against today's
@@ -105,10 +133,11 @@ function IntakeForm() {
         title: r.title ?? "", description: r.description ?? "", category: r.category ?? "", commodity: r.commodity ?? "",
         priority: r.priority ?? "MEDIUM", businessUnit: r.businessUnit ?? "", department: r.department ?? "", project: r.project ?? "",
         budget: r.budget != null ? String(r.budget) : "", costCenter: r.costCenter ?? "", deliveryLocation: r.deliveryLocation ?? "",
-        requiredDate: r.requiredDate ? String(r.requiredDate).slice(0, 10) : "", currency: r.currency ?? "USD",
+        requiredDate: r.requiredDate && !isPast(new Date(r.requiredDate)) ? String(r.requiredDate).slice(0, 10) : "", currency: r.currency ?? "INR",
         businessJustification: r.businessJustification ?? "",
       }));
-      setCustomFieldAnswers(r.customFieldAnswers ?? {});
+      const fresh = newSupplierOn(r.customFieldAnswers);
+      setCustomFieldAnswers(Object.fromEntries(Object.entries((r.customFieldAnswers ?? {}) as FieldAnswers).filter(([k]) => !k.startsWith("_"))));
       type SourceLine = { description: string; partNumber: string | null; category: string | null; commodity: string | null; itemType: "GOODS" | "SERVICES"; pricingType: "QUANTITY" | "AMOUNT"; unit: string | null; quantity: string; unitPrice: string; taxRate: string | null; supplierId: string | null; supplier: { name: string } | null; glAccount: string | null; costCenter: string | null; contractReference: string | null; notes: string | null; glCoaId: string | null; glCoding: Record<string, string> | null };
       const srcLines: SourceLine[] = r.lineItems ?? [];
       if (srcLines.length > 0) setLines(srcLines.map(li => ({
@@ -118,7 +147,7 @@ function IntakeForm() {
         quantity: li.pricingType === "AMOUNT" ? "1" : String(li.quantity), unitPrice: li.pricingType === "AMOUNT" ? "0" : String(li.unitPrice),
         amount: li.pricingType === "AMOUNT" ? String(li.unitPrice) : "0",
         taxRate: String(Math.round(Number(li.taxRate ?? 0) * 10000) / 100),
-        supplierId: li.supplierId ?? "", supplierSearch: li.supplier?.name ?? "",
+        supplierId: li.supplierId ?? "", supplierSearch: li.supplier?.name ?? fresh?.name ?? "", supplierEmail: li.supplierId ? "" : fresh?.email ?? "",
         glAccount: li.glAccount ?? "", costCenter: li.costCenter ?? "", contractReference: li.contractReference ?? "", notes: li.notes ?? "",
         glCoaId: li.glCoaId ?? "", glCoding: li.glCoding ?? {},
       })));
@@ -167,44 +196,36 @@ function IntakeForm() {
     return true;
   }
 
+  const payload = () => ({
+    ...header,
+    budget: header.budget ? Number(header.budget) : undefined,
+    intakeSource: "FORM", ...(draftId && { draftId }),
+    customFieldAnswers: Object.keys(customFieldAnswers).length > 0 ? customFieldAnswers : undefined,
+    lineItems: lines.map(li => ({
+      description: li.description, partNumber: li.partNumber, category: li.category || header.category, commodity: li.commodity,
+      itemType: li.itemType, pricingType: li.pricingType, unit: li.unit,
+      quantity: li.pricingType === "AMOUNT" ? 1 : Number(li.quantity),
+      unitPrice: Number(li.pricingType === "AMOUNT" ? li.amount : li.unitPrice) || 0,
+      taxRate: (Number(li.taxRate) || 0) / 100,
+      // Leaving the supplier empty is fine. A name that isn't on file is a new supplier, never quietly dropped.
+      supplierId: li.supplierId, ...(!li.supplierId && li.supplierSearch.trim() && { newSupplier: { name: li.supplierSearch.trim(), email: li.supplierEmail.trim() } }),
+      glAccount: li.glAccount, costCenter: li.costCenter, contractReference: li.contractReference, notes: li.notes, glCoaId: li.glCoaId,
+      glCoding: Object.keys(li.glCoding).length > 0 ? li.glCoding : undefined,
+    })),
+  });
+  const post = (url: string) => request(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload()) });
+
+  async function review() {
+    setStep(2); setPreview(null); setStop(null); setError(null);
+    const res = await post("/api/intake/preview"), data = await res.json().catch(() => null);
+    if (res.ok && data?.preview) setPreview(data.preview); else setStop(data?.error ?? "We couldn't check this just now. Go back and try again");
+  }
+
   async function handleSubmit() {
-    // A supplier is a hint, not a requirement: leaving it blank lets the request go out for
-    // competitive quotes (or wait for Procurement to assign one) instead of forcing the requester
-    // to already know who they're buying from.
-    setLoading(true); setError(null); setWarning(null);
-    const res = await request("/api/intake/submit", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        ...header,
-        budget: header.budget ? Number(header.budget) : undefined,
-        intakeSource: "FORM",
-        customFieldAnswers: Object.keys(customFieldAnswers).length > 0 ? customFieldAnswers : undefined,
-        lineItems: lines.map((li) => ({
-          description: li.description,
-          partNumber: li.partNumber || undefined,
-          category: li.category || header.category,
-          commodity: li.commodity || undefined,
-          itemType: li.itemType,
-          pricingType: li.pricingType,
-          unit: li.unit || undefined,
-          quantity: li.pricingType === "AMOUNT" ? 1 : Number(li.quantity),
-          unitPrice: li.pricingType === "AMOUNT" ? Number(li.amount) : Number(li.unitPrice),
-          taxRate: Number(li.taxRate) / 100,
-          supplierId: li.supplierId || undefined,
-          glAccount: li.glAccount || undefined,
-          costCenter: li.costCenter || undefined,
-          contractReference: li.contractReference || undefined,
-          notes: li.notes || undefined,
-          glCoaId: li.glCoaId || undefined,
-          glCoding: Object.keys(li.glCoding).length > 0 ? li.glCoding : undefined,
-        })),
-      }),
-    });
-    const data = await res.json();
-    setLoading(false);
-    if (!res.ok) { setError(data.error ?? "Submission failed"); return; }
-    if (data.warning) { setWarning(data.warning); }
+    setLoading(true); setError(null);
+    const res = await post("/api/intake/submit"), data = await res.json().catch(() => null);
+    if (!res.ok || !data?.requisition) { setLoading(false); setError(data?.error ?? "Your request couldn't be submitted. Please try again"); return; }
+    try { sessionStorage.removeItem(HANDOVER); } catch { /* nothing was kept */ }
     router.push(`/dashboard/requisitions/${data.requisition.id}`);
   }
 
@@ -242,7 +263,7 @@ function IntakeForm() {
 
       {clonedFrom && (
         <div className="flex items-center gap-2 text-blue-700 bg-blue-50 border border-blue-200 rounded-xl px-4 py-3 text-sm mb-6">
-          <AlertTriangle className="size-4 shrink-0" /> Pre-filled from {clonedFrom} — review and change anything before submitting. This creates a new request; {clonedFrom} is untouched.
+          <AlertTriangle className="size-4 shrink-0" /> Filled in from {clonedFrom}{draftId ? ". Submitting replaces that draft." : `. This makes a new request, and ${clonedFrom} stays as it was.`}
         </div>
       )}
 
@@ -288,7 +309,7 @@ function IntakeForm() {
               </Field>
               <Field label="Currency">
                 <select value={header.currency} onChange={e => setH("currency", e.target.value)} className="input">
-                  {CURRENCIES.map(c => <option key={c}>{c}</option>)}
+                  {[...new Set([header.currency, ...CURRENCIES])].map(c => <option key={c}>{c}</option>)}
                 </select>
               </Field>
             </div>
@@ -333,24 +354,22 @@ function IntakeForm() {
                 {deliveryAddresses.length > 0 ? (
                   <select value={header.deliveryLocation} onChange={e => setH("deliveryLocation", e.target.value)} className="input">
                     <option value="">— Select delivery address —</option>
+                    {header.deliveryLocation && !deliveryAddresses.some(d => d.label === header.deliveryLocation) && <option>{header.deliveryLocation}</option>}
                     {deliveryAddresses.map(d => <option key={d.code} value={d.label}>{d.label}</option>)}
                   </select>
                 ) : (
-                  <p className="text-xs text-gray-400 italic py-2">
-                    No delivery addresses configured. Ask your admin to add them under Admin → Lookups (type: DELIVERY_ADDRESS).
-                  </p>
+                  <input value={header.deliveryLocation} onChange={e => setH("deliveryLocation", e.target.value)} className="input" placeholder="Address" />
                 )}
               </Field>
               <Field label="Cost center">
                 {costCenters.length > 0 ? (
                   <select value={header.costCenter} onChange={e => setH("costCenter", e.target.value)} className="input">
                     <option value="">— Select cost center —</option>
+                    {header.costCenter && !costCenters.some(c => c.label === header.costCenter) && <option>{header.costCenter}</option>}
                     {costCenters.map(c => <option key={c.code} value={c.label}>{c.label}</option>)}
                   </select>
                 ) : (
-                  <p className="text-xs text-gray-400 italic py-2">
-                    No cost centers configured. Ask your admin to add them under Admin → Lookups (type: COST_CENTER).
-                  </p>
+                  <input value={header.costCenter} onChange={e => setH("costCenter", e.target.value)} className="input" />
                 )}
               </Field>
               <Field label="Required by date">
@@ -484,7 +503,7 @@ function IntakeForm() {
                     <input required type="number" min="0.01" step="0.01" value={li.quantity}
                       onChange={e => setLine(idx, "quantity", e.target.value)} className="input" />
                   </Field>
-                  <Field label="Unit price">
+                  <Field label="Unit price (leave empty if you don't know)">
                     <input type="number" min="0" step="0.01" value={li.unitPrice}
                       onChange={e => setLine(idx, "unitPrice", e.target.value)} className="input" />
                   </Field>
@@ -525,13 +544,11 @@ function IntakeForm() {
                         onFocus={() => setSupplierDropdown({ idx, open: true })}
                         onBlur={() => setTimeout(() => setSupplierDropdown(s => ({ ...s, open: false })), 150)}
                         className="w-full border-2 border-brand/30 focus:border-brand rounded-lg pl-9 pr-3.5 py-2.5 text-sm outline-none transition-colors placeholder:text-gray-400 bg-white"
-                        placeholder="Type to search active suppliers…" />
+                        placeholder="Type a name. It can be someone new" />
                       {supplierDropdown.idx === idx && supplierDropdown.open && (
                         <div className="absolute top-full mt-1 w-full bg-white border border-gray-200 rounded-xl shadow-lg z-10 overflow-hidden">
-                          {suppliers.length === 0 ? (
-                            <p className="text-xs text-gray-400 px-3 py-3">No active suppliers. Add one under Suppliers first.</p>
-                          ) : filteredSuppliers(li.supplierSearch).length === 0 ? (
-                            <p className="text-xs text-gray-400 px-3 py-3">No suppliers match &ldquo;{li.supplierSearch}&rdquo;</p>
+                          {filteredSuppliers(li.supplierSearch).length === 0 ? (
+                            <p className="px-3 py-3 text-sm text-gray-600">{li.supplierSearch.trim() ? <>&ldquo;{li.supplierSearch.trim()}&rdquo; isn&apos;t on file yet. Carry on, and we&apos;ll set them up as a new supplier.</> : "Type the supplier's name. It can be someone you haven't bought from before."}</p>
                           ) : (
                             filteredSuppliers(li.supplierSearch).map(s => (
                               <button key={s.id} type="button"
@@ -553,6 +570,12 @@ function IntakeForm() {
                   )}
                 </div>
               </div>
+
+              {!li.supplierId && li.supplierSearch.trim() && (
+                <Field label={`New supplier: ${li.supplierSearch.trim()}. Their email address, if you have it`}>
+                  <input type="email" value={li.supplierEmail} onChange={e => setLine(idx, "supplierEmail", e.target.value)} className="input" placeholder="sales@example.com" />
+                </Field>
+              )}
 
               <div className="grid sm:grid-cols-2 gap-3">
                 <Field label="Contract ref">
@@ -576,7 +599,7 @@ function IntakeForm() {
               <div className="flex justify-end pt-1 text-sm">
                 <span className="text-gray-400 mr-2">Line total:</span>
                 <span className="font-semibold text-gray-800">
-                  {header.currency} {lineTotals[idx]?.total.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  {money(lineTotals[idx]?.total ?? 0, header.currency)}
                 </span>
               </div>
             </div>
@@ -587,21 +610,21 @@ function IntakeForm() {
             {overBudget && (
               <div className="flex items-center gap-2 text-red-600 text-sm mb-3">
                 <AlertTriangle className="size-4" />
-                This request exceeds the approved budget of {header.currency} {Number(header.budget).toLocaleString()}
+                This request exceeds the approved budget of {money(Number(header.budget), header.currency)}
               </div>
             )}
             <div className="space-y-1 text-sm">
               <div className="flex justify-between text-gray-500">
                 <span>Subtotal</span>
-                <span>{header.currency} {grandSubtotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                <span>{money(grandSubtotal, header.currency)}</span>
               </div>
               <div className="flex justify-between text-gray-500">
                 <span>Tax</span>
-                <span>{header.currency} {grandTax.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                <span>{money(grandTax, header.currency)}</span>
               </div>
               <div className="flex justify-between font-bold text-gray-900 pt-1 border-t border-gray-100 text-base">
                 <span>Total</span>
-                <span>{header.currency} {grandTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                <span>{money(grandTotal, header.currency)}</span>
               </div>
             </div>
           </div>
@@ -620,13 +643,14 @@ function IntakeForm() {
                 <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${priority.color}`}>{priority.label}</span>
               </ReviewRow>
               <ReviewRow label="Currency" value={header.currency} />
+              {lines.some(l => l.supplierSearch) && <ReviewRow label="Supplier" value={[...new Set(lines.map(l => l.supplierSearch.trim()).filter(Boolean))].join(", ")} />}
               {header.businessUnit && <ReviewRow label="Business unit" value={header.businessUnit} />}
               {header.department && <ReviewRow label="Department" value={header.department} />}
               {header.costCenter && <ReviewRow label="Cost center" value={header.costCenter} />}
               {header.project && <ReviewRow label="Project" value={header.project} />}
-              {header.requiredDate && <ReviewRow label="Required by" value={new Date(header.requiredDate).toLocaleDateString()} />}
+              {header.requiredDate && <ReviewRow label="Required by" value={day(new Date(header.requiredDate))} />}
               {header.deliveryLocation && <ReviewRow label="Delivery" value={header.deliveryLocation} />}
-              {header.budget && <ReviewRow label="Approved budget" value={`${header.currency} ${Number(header.budget).toLocaleString()}`} />}
+              {header.budget && <ReviewRow label="Approved budget" value={money(Number(header.budget), header.currency)} />}
             </div>
             {header.businessJustification && (
               <div className="mt-3 pt-3 border-t border-gray-100">
@@ -669,10 +693,10 @@ function IntakeForm() {
                       {li.pricingType === "AMOUNT" ? "Fixed amount" : `${li.quantity}${li.unit ? ` ${li.unit}` : ""}`}
                     </td>
                     <td className="px-5 py-2.5 text-gray-500">
-                      {li.pricingType === "AMOUNT" ? "—" : `${header.currency} ${Number(li.unitPrice).toLocaleString()}`}
+                      {li.pricingType === "AMOUNT" ? "—" : Number(li.unitPrice) > 0 ? money(Number(li.unitPrice), header.currency) : "Not known yet"}
                     </td>
                     <td className="px-5 py-2.5 text-gray-800 text-right font-medium">
-                      {header.currency} {lineTotals[i]?.total.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                      {money(lineTotals[i]?.total ?? 0, header.currency)}
                     </td>
                   </tr>
                 ))}
@@ -681,7 +705,7 @@ function IntakeForm() {
                 <tr className="border-t border-gray-200">
                   <td colSpan={4} className="px-5 py-3 text-right font-bold text-gray-900">Grand Total</td>
                   <td className="px-5 py-3 text-right font-bold text-gray-900">
-                    {header.currency} {grandTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                    {money(grandTotal, header.currency)}
                   </td>
                 </tr>
               </tfoot>
@@ -691,20 +715,22 @@ function IntakeForm() {
           {overBudget && (
             <div className="flex items-center gap-2 text-red-700 bg-red-50 border border-red-200 rounded-xl px-4 py-3 text-sm">
               <AlertTriangle className="size-4 shrink-0" />
-              This request ({header.currency} {grandTotal.toLocaleString()}) exceeds the approved budget of {header.currency} {Number(header.budget).toLocaleString()}.
+              This request ({money(grandTotal, header.currency)}) exceeds the approved budget of {money(Number(header.budget), header.currency)}.
             </div>
           )}
-          {lines.some(li => !li.supplierId) && (
-            <div className="flex items-center gap-2 text-blue-700 bg-blue-50 border border-blue-200 rounded-xl px-4 py-3 text-sm">
-              <AlertTriangle className="size-4 shrink-0" />
-              No supplier chosen on {lines.filter(li => !li.supplierId).length > 1 ? "some lines" : "one line"} — after approval this will either go out for competitive quotes or wait for Procurement to assign a supplier.
-            </div>
-          )}
-          {warning && (
-            <div className="flex items-center gap-2 text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-sm">
-              <AlertTriangle className="size-4 shrink-0" /> {warning}
-            </div>
-          )}
+          <div className="rounded-xl border border-gray-200 bg-white p-5">
+            {stop ? <Warn as="p">{stop}</Warn> : !preview ? <p className="text-sm text-gray-500">Checking who approves this…</p> : (
+              <>
+                {(preview.duplicate || preview.warnings.length > 0) && (
+                  <ul className="mb-4 space-y-2">
+                    {preview.duplicate && <Warn>You already asked for this in the last week, in <Link href={`/dashboard/requisitions/${preview.duplicate.id}`} target="_blank" className="font-medium text-brand underline underline-offset-2">{preview.duplicate.number}</Link>.</Warn>}
+                    {preview.warnings.map(w => <Warn key={w}>{w}</Warn>)}
+                  </ul>
+                )}
+                <NextSteps preview={preview} />
+              </>
+            )}
+          </div>
           {error && <p className="text-sm text-red-600">{error}</p>}
         </div>
       )}
@@ -719,12 +745,12 @@ function IntakeForm() {
         ) : <div />}
 
         {step < STEPS.length - 1 ? (
-          <button onClick={() => setStep(s => s + 1)} disabled={!canProceed()}
+          <button onClick={() => (step === 1 ? review() : setStep(s => s + 1))} disabled={!canProceed()}
             className="flex items-center gap-1.5 bg-brand text-white text-sm font-medium px-5 py-2.5 rounded-xl hover:bg-brand-hover transition-colors disabled:opacity-40">
             Continue <ArrowRight className="size-3.5" />
           </button>
         ) : (
-          <button onClick={handleSubmit} disabled={loading}
+          <button onClick={handleSubmit} disabled={loading || !preview}
             className="flex items-center gap-1.5 bg-brand text-white text-sm font-medium px-5 py-2.5 rounded-xl hover:bg-brand-hover transition-colors disabled:opacity-50">
             {loading ? "Submitting…" : "Submit for approval"}
           </button>

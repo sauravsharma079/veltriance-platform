@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
 import { getMemberOrganization } from "@/lib/tenant";
+import { wake } from "@/lib/agents/events";
 import { orgAccess } from "@/lib/org-access";
 import { PRIVATE_FIELDS, createSupplier } from "@/lib/supplier-change";
 import { failed } from "@/lib/api-error";
@@ -39,5 +40,8 @@ export async function POST(req: NextRequest) {
   const a = await orgAccess({ roles: ["REQUESTOR", "APPROVER", "PROCUREMENT", "ADMIN"] });
   if ("error" in a) return a.error;
   const r = await createSupplier({ organizationId: a.org.id, actor: a.profile, body: await req.json().catch(() => null) });
-  return r.ok === false ? NextResponse.json({ error: r.error }, { status: r.status }) : NextResponse.json({ supplier: r.supplier }, { status: 201 });
+  if (r.ok === false) return NextResponse.json({ error: r.error }, { status: r.status });
+  // Procurement decides for themselves when to invite someone they add. Anyone else has just asked for it to start.
+  if (a.profile.role !== "PROCUREMENT" && a.profile.role !== "ADMIN") wake(a.org.id, "supplier-invitations", { supplierId: r.supplier.id });
+  return NextResponse.json({ supplier: r.supplier }, { status: 201 });
 }
