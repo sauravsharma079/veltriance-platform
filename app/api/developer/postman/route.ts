@@ -4,10 +4,10 @@ import { createClient } from "@/lib/supabase/server";
 const MODULE_SCOPES: Record<string, string> = {
   requisitions: "requisitions:read requisitions:write",
   suppliers: "suppliers:read suppliers:write",
-  admin: "lookup_values:read lookup_values:write users:read users:write admin:read",
+  admin: "lookup_values:read lookup_values:write coa:write users:write",
   catalogs: "catalogs:read catalogs:write",
 };
-const ALL_SCOPES = "requisitions:read requisitions:write purchase_orders:read purchase_orders:write suppliers:read suppliers:write lookup_values:read lookup_values:write users:read users:write admin:read catalogs:read catalogs:write";
+const ALL_SCOPES = "requisitions:read requisitions:write purchase_orders:read purchase_orders:write suppliers:read suppliers:write lookup_values:read lookup_values:write coa:write users:write catalogs:read catalogs:write";
 
 function bearer(baseUrl: string, path: string, method = "GET", body?: any) {
   return {
@@ -147,7 +147,7 @@ export async function GET(req: NextRequest) {
     item,
   };
 
-  const filename = module ? `ocriwa_${module}_collection.json` : "ocriwa_api_collection.json";
+  const filename = moduleKey ? `ocriwa_${moduleKey}_collection.json` : "ocriwa_api_collection.json";
   return new NextResponse(JSON.stringify(collection, null, 2), {
     headers: {
       "Content-Type": "application/json",

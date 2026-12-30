@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Link2 } from "lucide-react";
 import { request } from "@/lib/request";
 import { CouldntLoad } from "@/components/LoadProblem";
+import { listLabel } from "@/lib/settings-words";
 
 type CoaSegmentValue = { id: string; code: string; description: string };
 type CoaSegmentDef = {
@@ -52,7 +53,7 @@ export function GlCodingPanel({ chartOfAccountId, glCoding, onCoaChange, onCodin
   if (broken) return <CouldntLoad what="The chart of accounts" />;
   if (coas.length === 0) return (
     <p className="text-xs text-gray-400 italic">
-      No charts of accounts configured. Ask your admin to set one up under Admin → Chart of accounts.
+      There are no account codes yet. An Admin adds them under Settings, Workspace, Account codes.
     </p>
   );
 
@@ -66,7 +67,7 @@ export function GlCodingPanel({ chartOfAccountId, glCoding, onCoaChange, onCodin
           onChange={e => { onCoaChange(e.target.value, coas.find(c => c.id === e.target.value)?.currency); onCodingChange({}); }}
           className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-brand"
         >
-          <option value="">— Select COA —</option>
+          <option value="">Choose one</option>
           {coas.map(c => (
             <option key={c.id} value={c.id}>
               {c.name} ({c.code}){c.companyCode ? ` · ${c.companyCode}` : ""}
@@ -83,8 +84,8 @@ export function GlCodingPanel({ chartOfAccountId, glCoding, onCoaChange, onCodin
             const options: { code: string; label: string }[] = seg.linkedLookupType
               ? lookupValues
                   .filter(l => l.type === seg.linkedLookupType)
-                  .map(l => ({ code: l.code, label: `${l.code} — ${l.label}` }))
-              : seg.values.map(v => ({ code: v.code, label: `${v.code} — ${v.description}` }));
+                  .map(l => ({ code: l.code, label: `${l.code} ${l.label}` }))
+              : seg.values.map(v => ({ code: v.code, label: `${v.code} ${v.description}` }));
 
             return (
               <div key={seg.id}>
@@ -92,7 +93,7 @@ export function GlCodingPanel({ chartOfAccountId, glCoding, onCoaChange, onCodin
                   {seg.name}
                   {seg.linkedLookupType && (
                     <span className="inline-flex items-center gap-0.5 text-[11px] text-moss bg-teal-50 px-1.5 rounded-full">
-                      <Link2 className="size-2.5" /> {seg.linkedLookupType}
+                      <Link2 className="size-2.5" /> {listLabel(seg.linkedLookupType)}
                     </span>
                   )}
                   {seg.isRequired && <span className="text-red-500">*</span>}
@@ -102,12 +103,12 @@ export function GlCodingPanel({ chartOfAccountId, glCoding, onCoaChange, onCodin
                   onChange={e => onCodingChange({ ...glCoding, [String(seg.position)]: e.target.value })}
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-brand"
                 >
-                  <option value="">— Select —</option>
+                  <option value="">Choose one</option>
                   {options.map(o => (
                     <option key={o.code} value={o.code}>{o.label}</option>
                   ))}
                   {options.length === 0 && (
-                    <option disabled value="">No values — add them in Admin → {seg.linkedLookupType ? "Lookups" : "COA"}</option>
+                    <option disabled value="">No codes here yet</option>
                   )}
                 </select>
               </div>

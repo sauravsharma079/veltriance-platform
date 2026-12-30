@@ -1,6 +1,6 @@
 import type { Organization, User } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { approvalRows } from "@/lib/approval-matrix";
+import { approvalRows, currentManager } from "@/lib/approval-matrix";
 import { onboardingPromise, onboardingStart } from "@/lib/intake/onboarding";
 import type { Prepared } from "@/lib/intake/submission";
 import { OPEN_TO, STAGE } from "@/lib/requisition-journey";
@@ -16,7 +16,7 @@ export type Preview = {
 
 /** What will really happen to this request, from the same decision that submitting it uses. */
 export async function previewOf(org: Organization, profile: Pick<User, "managerId">, r: Prepared): Promise<Preview> {
-  const { decision } = r.plan, rows = approvalRows(decision.steps, profile.managerId);
+  const { decision } = r.plan, rows = approvalRows(decision.steps, await currentManager(profile.managerId));
   const people = await prisma.user.findMany({ where: { organizationId: org.id, id: { in: rows.flatMap(x => (x.approverId ? [x.approverId] : [])) } }, select: { id: true, name: true } });
   const name = new Map(people.map(p => [p.id, p.name] as const));
   const steps: Preview["steps"] = [];

@@ -1,122 +1,54 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { createClient } from "@/lib/supabase/server";
-import { prisma } from "@/lib/prisma";
-import { getCurrentOrganization } from "@/lib/tenant";
+import { failed } from "@/lib/api-error";
+import { logAudit } from "@/lib/audit";
 import { problem } from "@/lib/errors";
+import { orgAccess } from "@/lib/org-access";
+import { prisma } from "@/lib/prisma";
 
-async function requireAdmin() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return null;
-  const [profile, organization] = await Promise.all([
-    prisma.user.findUnique({ where: { authId: user.id } }),
-    getCurrentOrganization(),
-  ]);
-  if (!profile || !organization || profile.organizationId !== organization.id || profile.role !== "ADMIN") return null;
-  return { profile, organization };
-}
-
-// GET — all COAs with their segments and values
-export async function GET() {
-  const ctx = await requireAdmin();
-  if (!ctx) return NextResponse.json({ error: "You don't have permission to do this" }, { status: 403 });
-
-  const coas = await prisma.chartOfAccount.findMany({
-    where: { organizationId: ctx.organization.id },
-    orderBy: { name: "asc" },
-    include: {
-      segments: {
-        orderBy: { position: "asc" },
-        include: { values: { where: { isActive: true }, orderBy: { code: "asc" } } },
-      },
-    },
-  });
-
-  return NextResponse.json({ coas });
-}
-
-const coaSchema = z.object({
-  name: z.string().min(1),
-  code: z.string().min(1),
-  companyCode: z.string().nullable().optional(),
-  currency: z.string().default("INR"),
-  description: z.string().nullable().optional(),
-  billingContact: z.string().nullable().optional(),
-  billingEmail: z.string().nullable().optional(),
-  billingPhone: z.string().nullable().optional(),
-  billingAddressLine1: z.string().nullable().optional(),
-  billingAddressLine2: z.string().nullable().optional(),
-  billingCity: z.string().nullable().optional(),
-  billingState: z.string().nullable().optional(),
-  billingPostal: z.string().nullable().optional(),
-  billingCountry: z.string().nullable().optional(),
-  taxRegNumber: z.string().nullable().optional(),
-  taxType: z.string().nullable().optional(),
+const text = z.string().trim().max(160).nullable().optional().transform(v => v || null);
+const chart = z.object({
+  type: z.literal("coa"), name: z.string("Give it a name").trim().min(1, "Give it a name").max(120), code: z.string("Give it a code").trim().toUpperCase().min(1, "Give it a code").max(40),
+  currency: z.string("Choose a currency").trim().toUpperCase().regex(/^[A-Z]{3}$/, "Currency is a three-letter code, like INR"), companyCode: text, taxType: text, taxRegNumber: text, billingCity: text, billingCountry: text,
 });
+const part = z.object({ type: z.literal("segment"), coaId: z.string(), name: z.string("Give this part a name").trim().min(1, "Give this part a name").max(80), isRequired: z.boolean().default(false), linkedLookupType: text });
+const value = z.object({ type: z.literal("value"), segmentId: z.string(), code: z.string("Give it a code").trim().min(1, "Give it a code").max(60), description: z.string("Say what the code is for").trim().min(1, "Say what the code is for").max(160) });
+const schema = z.discriminatedUnion("type", [chart, part, value], "Check the form and try again");
 
-const segmentSchema = z.object({
-  coaId: z.string(),
-  position: z.coerce.number().min(1).max(5),
-  name: z.string().min(1),
-  description: z.string().optional(),
-  isRequired: z.boolean().default(false),
-  linkedLookupType: z.string().optional().nullable(),
-});
-
-const valueSchema = z.object({
-  segmentId: z.string(),
-  code: z.string().min(1),
-  description: z.string().min(1),
-});
-
+/** Adds a chart of accounts, a part of its codes, or one code. */
 export async function POST(req: NextRequest) {
-  const ctx = await requireAdmin();
-  if (!ctx) return NextResponse.json({ error: "You don't have permission to do this" }, { status: 403 });
-
-  const body = await req.json();
-
-  if (body.type === "coa") {
-    const parsed = coaSchema.safeParse(body);
+  try {
+    const a = await orgAccess({ roles: ["ADMIN"] });
+    if ("error" in a) return a.error;
+    const parsed = schema.safeParse(await req.json().catch(() => null));
     if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
-    try {
-      const coa = await prisma.chartOfAccount.create({
-        data: { ...parsed.data, organizationId: ctx.organization.id },
-      });
+    const d = parsed.data, organizationId = a.org.id;
+    const log = (action: "CREATED" | "UPDATED", id: string, name: string, details?: Record<string, unknown>) => logAudit({ organizationId, userId: a.profile.id, userName: a.profile.name, action, entity: "COA", entityId: id, entityLabel: name, details });
+    if (d.type === "coa") {
+      const { type: _, ...data } = d;
+      if (await prisma.chartOfAccount.findFirst({ where: { organizationId, code: d.code }, select: { id: true } })) return NextResponse.json({ error: `The code ${d.code} is already used` }, { status: 409 });
+      const coa = await prisma.chartOfAccount.create({ data: { ...data, organizationId } });
+      await log("CREATED", coa.id, coa.name);
       return NextResponse.json({ coa }, { status: 201 });
-    } catch {
-      return NextResponse.json({ error: "A COA with this code already exists." }, { status: 409 });
     }
-  }
-
-  if (body.type === "segment") {
-    const parsed = segmentSchema.safeParse(body);
-    if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
-    // Verify COA belongs to this org
-    const coa = await prisma.chartOfAccount.findUnique({ where: { id: parsed.data.coaId } });
-    if (!coa || coa.organizationId !== ctx.organization.id) return NextResponse.json({ error: "COA not found" }, { status: 404 });
-    const segment = await prisma.coaSegment.upsert({
-      where: { chartOfAccountId_position: { chartOfAccountId: parsed.data.coaId, position: parsed.data.position } },
-      update: { name: parsed.data.name, description: parsed.data.description, isRequired: parsed.data.isRequired, linkedLookupType: parsed.data.linkedLookupType ?? null },
-      create: { chartOfAccountId: parsed.data.coaId, position: parsed.data.position, name: parsed.data.name, description: parsed.data.description, isRequired: parsed.data.isRequired, linkedLookupType: parsed.data.linkedLookupType ?? null },
-    });
-    return NextResponse.json({ segment }, { status: 201 });
-  }
-
-  if (body.type === "value") {
-    const parsed = valueSchema.safeParse(body);
-    if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
-    const segment = await prisma.coaSegment.findFirst({ where: { id: parsed.data.segmentId, chartOfAccount: { organizationId: ctx.organization.id } }, select: { id: true } });
-    if (!segment) return NextResponse.json({ error: "Segment not found" }, { status: 404 });
-    try {
-      const value = await prisma.coaSegmentValue.create({
-        data: { segmentId: parsed.data.segmentId, code: parsed.data.code, description: parsed.data.description },
-      });
-      return NextResponse.json({ value }, { status: 201 });
-    } catch {
-      return NextResponse.json({ error: "A value with this code already exists in this segment." }, { status: 409 });
+    if (d.type === "segment") {
+      const coa = await prisma.chartOfAccount.findFirst({ where: { id: d.coaId, organizationId }, include: { segments: { select: { position: true, name: true } } } });
+      if (!coa) return NextResponse.json({ error: "That chart of accounts no longer exists" }, { status: 404 });
+      if (coa.segments.some(s => s.name.toLowerCase() === d.name.toLowerCase())) return NextResponse.json({ error: `This chart already has a part called "${d.name}"` }, { status: 409 });
+      // Codes already on requests are filed by position, so a position is never handed out twice.
+      const position = Math.max(0, ...coa.segments.map(s => s.position)) + 1;
+      if (position > 5) return NextResponse.json({ error: "An account code can have at most five parts" }, { status: 422 });
+      const segment = await prisma.coaSegment.create({ data: { chartOfAccountId: coa.id, position, name: d.name, isRequired: d.isRequired, linkedLookupType: d.linkedLookupType } });
+      await log("UPDATED", coa.id, coa.name, { partAdded: segment.name });
+      return NextResponse.json({ segment }, { status: 201 });
     }
-  }
-
-  return NextResponse.json({ error: "Unknown type" }, { status: 400 });
+    const segment = await prisma.coaSegment.findFirst({ where: { id: d.segmentId, chartOfAccount: { organizationId } }, include: { chartOfAccount: { select: { id: true, name: true } } } });
+    if (!segment) return NextResponse.json({ error: "That part no longer exists" }, { status: 404 });
+    if (segment.linkedLookupType) return NextResponse.json({ error: "This part takes its codes from a list. Add the code there" }, { status: 422 });
+    const same = await prisma.coaSegmentValue.findUnique({ where: { segmentId_code: { segmentId: segment.id, code: d.code } } });
+    if (same?.isActive) return NextResponse.json({ error: `The code ${d.code} is already here` }, { status: 409 });
+    const saved = same ? await prisma.coaSegmentValue.update({ where: { id: same.id }, data: { isActive: true, description: d.description } }) : await prisma.coaSegmentValue.create({ data: { segmentId: segment.id, code: d.code, description: d.description } });
+    await log("UPDATED", segment.chartOfAccount.id, segment.chartOfAccount.name, { codeAdded: d.code });
+    return NextResponse.json({ value: saved }, { status: 201 });
+  } catch (e) { return failed("admin/coa POST", e); }
 }

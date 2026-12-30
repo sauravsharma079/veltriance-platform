@@ -1,7 +1,7 @@
 import { Prisma, RequisitionStatus, type Requisition } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
-import { approvalRows, STATUS_FOR_STEP } from "@/lib/approval-matrix";
+import { approvalRows, currentManager, STATUS_FOR_STEP } from "@/lib/approval-matrix";
 import { NEW_SUPPLIER, newSupplierOn, unanswered, type Answers } from "@/lib/intake/answers";
 import { questionsFor } from "@/lib/intake/questions";
 import { newSupplierProblem, refusal } from "@/lib/intake/supplier";
@@ -48,6 +48,7 @@ export async function submitDraft(opts: {
   const approvalSteps = plan.decision.steps;
   const newStatus = approvalSteps.length > 0 ? STATUS_FOR_STEP[approvalSteps[0].stepType] : RequisitionStatus.APPROVED;
 
+  const managerId = await currentManager(requester.managerId);
   const claimed = await prisma.requisition.updateMany({ where: { id, status: "DRAFT" }, data: { status: newStatus, submittedAt: new Date() } });
   if (claimed.count === 0) return no("This request was just submitted", 409);
   if (added) {
@@ -60,7 +61,7 @@ export async function submitDraft(opts: {
     data: {
       requireSourcing: plan.decision.requireSourcing, ...(added && { customFieldAnswers: answers }),
       ...(plan.policyException && { policyException: true, policyExceptionNote: [requisition.policyExceptionNote, plan.policyExceptionNote].filter(Boolean).join(" ") }),
-      approvalSteps: { create: approvalRows(approvalSteps, requester.managerId) },
+      approvalSteps: { create: approvalRows(approvalSteps, managerId) },
     },
     include: { lineItems: true, approvalSteps: true },
   });

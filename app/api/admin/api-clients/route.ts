@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/api-auth";
+import { SCOPES } from "@/lib/settings-words";
 import { logAudit } from "@/lib/audit";
 import crypto from "crypto";
 import { failed } from "@/lib/api-error";
@@ -21,7 +22,8 @@ export async function POST(req: NextRequest) {
     if (!admin) return NextResponse.json({ error: "You don't have permission to do this" }, { status: 403 });
     const body = await req.json();
     const { name, description, scopes } = body;
-    if (!name?.trim()) return NextResponse.json({ error: "Name required" }, { status: 400 });
+    if (typeof name !== "string" || !name.trim()) return NextResponse.json({ error: "Say what will connect" }, { status: 422 });
+    if (!Array.isArray(scopes) || scopes.length === 0 || scopes.some(s => !(s in SCOPES))) return NextResponse.json({ error: "Choose at least one thing it may do" }, { status: 422 });
 
     const rawClientId = "vlt_client_" + crypto.randomBytes(12).toString("hex");
     const rawSecret   = "vlt_secret_"  + crypto.randomBytes(20).toString("hex");
@@ -29,7 +31,7 @@ export async function POST(req: NextRequest) {
 
     const client = await prisma.apiClient.create({
       omit: HIDE, include: { _count: { select: { tokens: true } } },
-      data: { organizationId: admin.organizationId, name: name.trim(), description: description || null, clientId: rawClientId, clientSecretHash: secretHash, scopes: Array.isArray(scopes) ? scopes : [], active: true },
+      data: { organizationId: admin.organizationId, name: name.trim(), description: description || null, clientId: rawClientId, clientSecretHash: secretHash, scopes: [...new Set<string>(scopes)], active: true },
     });
 
     await logAudit({
@@ -46,21 +48,4 @@ export async function POST(req: NextRequest) {
   } catch (e) {
     return failed("admin/api-clients POST", e, "The client couldn't be created. Please try again");
   }
-}
-
-export async function DELETE(req: NextRequest) {
-  try {
-    const admin = await requireAdmin();
-    if (!admin) return NextResponse.json({ error: "You don't have permission to do this" }, { status: 403 });
-    const { id } = await req.json();
-    const existing = await prisma.apiClient.findFirst({ where: { id, organizationId: admin.organizationId } });
-    await prisma.apiClient.delete({ where: { id, organizationId: admin.organizationId } });
-    if (existing) {
-      await logAudit({
-        organizationId: admin.organizationId, userId: admin.profile.id, userName: admin.profile.name,
-        action: "DELETED", entity: "API_CLIENT", entityId: id, entityLabel: existing.name,
-      });
-    }
-    return NextResponse.json({ ok: true });
-  } catch (e) { return failed("admin/api-clients DELETE", e); }
 }

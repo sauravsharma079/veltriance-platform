@@ -1,5 +1,7 @@
 import { ApprovalStepType, RequisitionStatus } from "@prisma/client";
+import { RULE_MODULES } from "@/lib/approval-rule-schema";
 import { prisma } from "@/lib/prisma";
+import { NOT_DEACTIVATED } from "@/lib/user-status";
 
 /** Single source of truth for "which requisition status does landing on this step type put us in?" */
 export const STATUS_FOR_STEP: Record<ApprovalStepType, RequisitionStatus> = {
@@ -39,12 +41,14 @@ export async function resolveApprovalSteps(
   department?: string | null
 ): Promise<ApprovalStepDef[]> {
   const rules = await prisma.approvalRule.findMany({
-    where: { organizationId, active: true },
+    where: { organizationId, active: true, module: { in: RULE_MODULES } },
     include: { steps: { orderBy: { sequence: "asc" } } },
-    orderBy: { priority: "asc" },
+    orderBy: [{ priority: "asc" }, { createdAt: "asc" }],
   });
 
   for (const rule of rules) {
+    // Nobody is ever approved by a rule that forgot to say who approves.
+    if (rule.steps.length === 0) continue;
     const amountOk =
       (rule.minAmount === null || amount >= Number(rule.minAmount)) &&
       (rule.maxAmount === null || amount <= Number(rule.maxAmount));
@@ -52,12 +56,16 @@ export async function resolveApprovalSteps(
     const deptOk = rule.department === null || rule.department === department;
 
     if (amountOk && categoryOk && deptOk) {
+      // Someone named in the rule may have left since. The rest of the step still applies; if nobody named is left, it goes
+      // to whoever handles that kind of step.
+      const named = rule.steps.flatMap(s => [...s.approverUserIds, ...(s.assignedUserId ? [s.assignedUserId] : [])]);
+      const here = new Set(named.length ? (await prisma.user.findMany({ where: { organizationId, id: { in: named }, ...NOT_DEACTIVATED }, select: { id: true } })).map(u => u.id) : []);
       return rule.steps.map((s, i) => ({
         stepType: s.stepType,
         stepLabel: s.stepLabel,
         sequence: i + 1,
-        assignedUserId: s.assignedUserId,
-        approverUserIds: s.approverUserIds,
+        assignedUserId: s.assignedUserId && here.has(s.assignedUserId) ? s.assignedUserId : null,
+        approverUserIds: s.approverUserIds.filter(id => here.has(id)),
         approverMode: (s.approverMode === "ALL" ? "ALL" : "ANY") as "ANY" | "ALL",
       }));
     }
@@ -111,6 +119,11 @@ export function canActOnStep(
   const requiredRole = ROLE_FOR_STEP[step.stepType];
   if (!requiredRole) return false;
   return user.role === requiredRole;
+}
+
+/** The manager a request should go to: nobody, if they have since been switched off. */
+export async function currentManager(managerId: string | null): Promise<string | null> {
+  return managerId ? (await prisma.user.findFirst({ where: { id: managerId, ...NOT_DEACTIVATED }, select: { id: true } }))?.id ?? null : null;
 }
 
 /**

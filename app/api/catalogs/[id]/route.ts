@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
+import { logAudit } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 import { getCurrentOrganization } from "@/lib/tenant";
 import { resolveReadActor } from "@/lib/api-auth";
@@ -18,6 +19,9 @@ async function requireAdmin() {
   if (!profile || !organization || profile.organizationId !== organization.id || profile.role !== "ADMIN") return null;
   return { profile, organization };
 }
+
+const log = (ctx: NonNullable<Awaited<ReturnType<typeof requireAdmin>>>, action: "UPDATED" | "DELETED", c: { id: string; name: string }, details?: Record<string, unknown>) =>
+  logAudit({ organizationId: ctx.organization.id, userId: ctx.profile.id, userName: ctx.profile.name, action, entity: "CATALOG", entityId: c.id, entityLabel: c.name, details });
 
 const CATALOG_SELECT = {
   id: true, organizationId: true, name: true, type: true, status: true, description: true,
@@ -71,9 +75,14 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     const parsed = updateSchema.safeParse(body);
     if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
 
+    if (parsed.data.punchoutUrl && parsed.data.punchoutUrl !== existing.punchoutUrl && existing.cxmlSharedSecret && !parsed.data.cxmlSharedSecret) return NextResponse.json({ error: "The address is changing, so enter the shared secret again" }, { status: 422 });
     const catalog = await prisma.catalog.update({ where: { id }, data: parsed.data, select: CATALOG_SELECT });
+    await log(adminCtx, "UPDATED", catalog, Object.fromEntries((["name", "status", "punchoutUrl"] as const).filter(k => catalog[k] !== existing[k]).map(k => [k, { from: existing[k], to: catalog[k] }])));
     return NextResponse.json({ catalog });
-  } catch (e) { return failed("catalogs/[id] PATCH", e); }
+  } catch (e) {
+    if ((e as { code?: string })?.code === "P2002") return NextResponse.json({ error: "A catalog with this name already exists" }, { status: 409 });
+    return failed("catalogs/[id] PATCH", e);
+  }
 }
 
 export async function DELETE(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
@@ -86,6 +95,7 @@ export async function DELETE(_req: NextRequest, ctx: { params: Promise<{ id: str
     if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
     await prisma.catalog.delete({ where: { id } });
+    await log(adminCtx, "DELETED", existing);
     return NextResponse.json({ ok: true });
   } catch (e) { return failed("catalogs/[id] DELETE", e); }
 }

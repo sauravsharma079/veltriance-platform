@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Clock, Plus, Pencil, Trash2, Send, CheckCircle2, XCircle, Upload } from "lucide-react";
+import { describe } from "@/lib/activity-words";
 import { request } from "@/lib/request";
 import { CouldntLoad } from "@/components/LoadProblem";
 
@@ -29,37 +30,6 @@ const ACTION_COLOR: Record<string, string> = {
   UPLOADED: "text-amber-600 bg-amber-50", SUBMITTED: "text-blue-600 bg-blue-50",
   CANCELLED: "text-gray-500 bg-gray-100",
 };
-
-function describe(row: LogRow): string {
-  const req = row.request || {};
-  const action = req.action || row.event?.split(".")?.[1] || "";
-  const entity = req.entity || row.event?.split(".")?.[0] || "";
-  const who = req.userName ?? "Someone";
-  const what = req.entityLabel ? ` "${req.entityLabel}"` : "";
-  const to = entity === "SUPPLIER" ? (req.details?.to as string | undefined) : undefined;
-  if (to) return `${who} ${({ ACTIVE: "approved", BLOCKED: "blocked", INACTIVE: action === "REJECTED" ? "turned down" : "stopped using", PENDING_APPROVAL: "sent back to review" } as Record<string, string>)[to] ?? "updated"}${what}`;
-  if (action === "UPLOADED" && entity === "SUPPLIER" && req.details?.portal) return `${who} sent a document`;
-  if (action === "UPLOADED" && entity === "INVOICE") return `${who} ${req.details?.replaced ? "replaced" : "attached"} the original`;
-  switch (action) {
-    case "AI_READ": return `${who} had AI read an invoice for${what}`;
-    case "CREATED": return `${who} created${what}`;
-    case "UPDATED": {
-      const fields = (req.details?.fields as string[] | undefined) ?? (req.details?.changeOrder ? ["change order"] : undefined);
-      return `${who} updated${what}${fields?.length ? ` (${fields.join(", ")})` : ""}`;
-    }
-    case "DELETED": return `${who} deleted${what}`;
-    case "SENT": {
-      const method = req.details?.method as string | undefined;
-      return `${who} sent${what}${method ? ` via ${method}` : ""}${req.details?.isChangeOrder ? ` (change order #${req.details?.changeOrderNumber})` : ""}`;
-    }
-    case "APPROVED": return `${who} approved${what}${req.details?.step ? ` at ${req.details.step} step` : ""}${req.details?.bankDetailsEnteredBy ? `, including the bank details ${req.details.bankDetailsEnteredBy} entered` : ""}${req.details?.contactEmailChangedBy ? `${req.details?.bankDetailsEnteredBy ? " and" : ", including"} the contact email ${req.details.contactEmailChangedBy} changed` : ""}`;
-    case "REJECTED": return `${who} rejected${what}`;
-    case "UPLOADED": return `${who} bulk-uploaded ${req.details?.total ?? ""} row(s) to ${entity.toLowerCase()}`;
-    case "SUBMITTED": return `${who} submitted${what}`;
-    case "CANCELLED": return `${who} cancelled${what}`;
-    default: return `${who} ${action.toLowerCase()}${what}`;
-  }
-}
 
 function timeAgo(iso: string): string {
   const diffMs = Date.now() - new Date(iso).getTime();

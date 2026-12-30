@@ -27,14 +27,7 @@ export async function createClient() {
   );
 }
 
-export const IMPERSONATION_COOKIE = "vt_impersonate";
-
-/**
- * Returns the current authenticated user + their app-level profile row, or null.
- * If an admin has set the impersonation cookie, returns the impersonated user's
- * profile instead — but only after verifying the real session is still an admin
- * in the same org, so the cookie can't be forged by a non-admin.
- */
+/** The signed-in person's own profile and workspace, or null. */
 export async function getCurrentUser() {
   const supabase = await createClient();
   const {
@@ -45,32 +38,14 @@ export async function getCurrentUser() {
   const { prisma } = await import("@/lib/prisma");
   const { getCurrentOrganization } = await import("@/lib/tenant");
 
-  const [realProfile, organization] = await Promise.all([
+  const [profile, organization] = await Promise.all([
     prisma.user.findUnique({ where: { authId: user.id } }),
     getCurrentOrganization(),
   ]);
 
-  if (!realProfile || !organization || realProfile.organizationId !== organization.id) {
+  if (!profile || !organization || profile.organizationId !== organization.id) {
     return null;
   }
 
-  // Check for impersonation cookie (admin "act as user" feature)
-  const cookieStore = await cookies();
-  const impCookie = cookieStore.get(IMPERSONATION_COOKIE)?.value;
-  if (impCookie && realProfile.role === "ADMIN") {
-    const [targetId, adminId] = impCookie.split("|");
-    if (adminId === realProfile.id && targetId) {
-      const targetProfile = await prisma.user.findUnique({ where: { id: targetId } });
-      if (targetProfile && targetProfile.organizationId === organization.id) {
-        return {
-          authUser: user,
-          profile: targetProfile,
-          organization,
-          impersonating: { realAdmin: realProfile },
-        };
-      }
-    }
-  }
-
-  return { authUser: user, profile: realProfile, organization, impersonating: null };
+  return { authUser: user, profile, organization };
 }

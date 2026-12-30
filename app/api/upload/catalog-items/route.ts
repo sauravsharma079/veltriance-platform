@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { workspaceCurrency } from "@/lib/intake/assist";
+import { nameKey } from "@/lib/intake/supplier-match";
 import { resolveUploadActor } from "@/lib/api-auth";
 import { logAudit } from "@/lib/audit";
 import { errorMessage } from "@/lib/errors";
@@ -21,6 +23,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Items can only be uploaded to hosted catalogs" }, { status: 422 });
 
     const results = { created: 0, updated: 0, errors: [] as string[] };
+    const [suppliers, usual] = await Promise.all([prisma.supplier.findMany({ where: { organizationId }, select: { id: true, name: true, code: true } }), workspaceCurrency(organizationId)]);
     for (const row of rows) {
       try {
         const sku  = (row.sku  || row.SKU  || row.code || "").trim();
@@ -40,20 +43,24 @@ export async function POST(req: NextRequest) {
         if (!leadDaysRaw) { results.errors.push(`Row "${name}": missing leadDays`); continue; }
         if (!supplierName) { results.errors.push(`Row "${name}": missing supplier`); continue; }
 
-        const supplier = await prisma.supplier.findFirst({
-          where: { organizationId, name: { contains: supplierName, mode: "insensitive" } },
-        });
-        if (!supplier) { results.errors.push(`Row "${name}": no supplier found matching "${supplierName}"`); continue; }
+        // Only an exact name or code: "Dell" must not quietly become "Dell Financial Services".
+        const matches = suppliers.filter(s => s.code?.toLowerCase() === supplierName.toLowerCase() || nameKey(s.name) === nameKey(supplierName));
+        if (matches.length !== 1) { results.errors.push(`"${name}": ${matches.length ? `more than one supplier is called "${supplierName}". Use the supplier's code` : `no supplier is called "${supplierName}"`}`); continue; }
+        const supplier = matches[0], priceRaw = (row.unitPrice || row.unit_price || row.price || "").replace(/,/g, "").trim(), unitPrice = Number(priceRaw), leadDays = Number(leadDaysRaw);
+        if (!priceRaw || !Number.isFinite(unitPrice) || unitPrice < 0) { results.errors.push(`"${name}": the price has to be a number`); continue; }
+        if (!Number.isInteger(leadDays) || leadDays < 0) { results.errors.push(`"${name}": lead days has to be a whole number`); continue; }
+        const currency = (row.currency || usual).trim().toUpperCase();
+        if (!/^[A-Z]{3}$/.test(currency)) { results.errors.push(`"${name}": the currency has to be a three-letter code, like INR`); continue; }
 
         const data = {
           name,
-          unitPrice: parseFloat(row.unitPrice || row.unit_price || row.price || "0") || 0,
-          currency: row.currency || "INR",
+          unitPrice,
+          currency,
           category,
           itemType,
           supplierId: supplier.id,
           unit,
-          leadDays: parseInt(leadDaysRaw),
+          leadDays,
           description: row.description || row.desc || null,
         };
         const existing = await prisma.catalogItem.findUnique({ where: { catalogId_sku: { catalogId, sku: finalSku } } });

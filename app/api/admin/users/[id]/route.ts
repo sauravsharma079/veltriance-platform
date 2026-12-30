@@ -1,110 +1,70 @@
-import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
-import { requireAdmin } from "@/lib/api-auth";
+import { after, NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { failed } from "@/lib/api-error";
 import { logAudit } from "@/lib/audit";
-import { outsideWorkspace } from "@/lib/workspace-refs";
+import { problem } from "@/lib/errors";
+import { handOverApprovals, tellNewApprovers } from "@/lib/leaver";
+import { seatGuard } from "@/lib/licensing";
+import { orgAccess } from "@/lib/org-access";
+import { personSchema } from "@/lib/person-schema";
+import { prisma } from "@/lib/prisma";
 import { authIdFor } from "@/lib/user-status";
+import { outsideWorkspace } from "@/lib/workspace-refs";
 
-// AdminAgent's edit flow (and now the manual Users UI) has been sending
-// addWorkspaceRoleId/removeWorkspaceRoleId, addContentGroupId/removeContentGroupId,
-// and addCoaId/removeCoaId to this route since it was built — none of that was ever
-// handled here, so it silently no-op'd (Prisma ignores unrecognized keys in `data`,
-// so the update still "succeeded" with nothing actually changing).
-export async function PATCH(req: NextRequest, context: { params: Promise<{ id: string }> }) {
-  const { id } = await context.params;
-  const admin = await requireAdmin();
-  if (!admin) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-  const existing = await prisma.user.findFirst({ where: { id, organizationId: admin.organizationId } });
-  if (!existing) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-  const body = await req.json();
+type P = { params: Promise<{ id: string }> };
+const schema = personSchema.partial().extend({ active: z.boolean().optional() });
+const LOGGED = ["name", "role", "managerId", "department", "costCenter", "employeeId"] as const;
 
-  if (body.addWorkspaceRoleId) {
-    const role = await prisma.workspaceRole.findFirst({ where: { id: body.addWorkspaceRoleId, organizationId: admin.organizationId } });
-    if (!role) return NextResponse.json({ error: "Role not found" }, { status: 404 });
-    await prisma.workspaceRoleMember.upsert({
-      where: { userId_roleId: { userId: id, roleId: body.addWorkspaceRoleId } },
-      create: { userId: id, roleId: body.addWorkspaceRoleId },
-      update: {},
-    });
-    return NextResponse.json({ success: true });
-  }
-  if (body.removeWorkspaceRoleId) {
-    await prisma.workspaceRoleMember.deleteMany({ where: { userId: id, roleId: body.removeWorkspaceRoleId } });
-    return NextResponse.json({ success: true });
-  }
-  if (body.addContentGroupId) {
-    const group = await prisma.contentGroup.findFirst({ where: { id: body.addContentGroupId, organizationId: admin.organizationId } });
-    if (!group) return NextResponse.json({ error: "Content group not found" }, { status: 404 });
-    await prisma.contentGroupMember.upsert({
-      where: { contentGroupId_userId: { contentGroupId: body.addContentGroupId, userId: id } },
-      create: { contentGroupId: body.addContentGroupId, userId: id },
-      update: {},
-    });
-    return NextResponse.json({ success: true });
-  }
-  if (body.removeContentGroupId) {
-    await prisma.contentGroupMember.deleteMany({ where: { contentGroupId: body.removeContentGroupId, userId: id } });
-    return NextResponse.json({ success: true });
-  }
-  if (body.addCoaId) {
-    const coa = await prisma.chartOfAccount.findFirst({ where: { id: body.addCoaId, organizationId: admin.organizationId } });
-    if (!coa) return NextResponse.json({ error: "Chart of accounts not found" }, { status: 404 });
-    await prisma.userChartOfAccount.upsert({
-      where: { userId_chartOfAccountId: { userId: id, chartOfAccountId: body.addCoaId } },
-      create: { userId: id, chartOfAccountId: body.addCoaId },
-      update: {},
-    });
-    return NextResponse.json({ success: true });
-  }
-  if (body.removeCoaId) {
-    await prisma.userChartOfAccount.deleteMany({ where: { userId: id, chartOfAccountId: body.removeCoaId } });
-    return NextResponse.json({ success: true });
-  }
+/** Changes someone's details, or gives and takes away their access. What isn't sent stays as it was. */
+export async function PATCH(req: NextRequest, { params }: P) {
+  try {
+    const a = await orgAccess({ roles: ["ADMIN"] });
+    if ("error" in a) return a.error;
+    const { id } = await params, organizationId = a.org.id;
+    const existing = await prisma.user.findFirst({ where: { id, organizationId } });
+    if (!existing) return NextResponse.json({ error: "That person is no longer here" }, { status: 404 });
+    const parsed = schema.safeParse(await req.json().catch(() => null));
+    if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
+    const { active, ...d } = parsed.data, wasOff = existing.inviteStatus === "INACTIVE";
+    if (id === a.profile.id && (active === false || (d.role && d.role !== "ADMIN"))) return NextResponse.json({ error: "You can't switch yourself off or stop being an Admin. Ask another Admin to do it" }, { status: 422 });
+    if (d.managerId) {
+      const outside = d.managerId === id ? "Someone can't be their own manager" : await outsideWorkspace(organizationId, { users: [d.managerId] });
+      if (outside) return NextResponse.json({ error: outside }, { status: 422 });
+    }
+    if (active === true && wasOff) { const full = await seatGuard(organizationId); if (full) return full; }
 
-  if (body.role !== undefined && !["REQUESTOR", "APPROVER", "PROCUREMENT", "ADMIN"].includes(body.role)) return NextResponse.json({ error: "Unknown role" }, { status: 422 });
-  if (id === admin.profile.id && (body.inviteStatus === "INACTIVE" || (body.role !== undefined && body.role !== "ADMIN")))
-    return NextResponse.json({ error: "You can't deactivate yourself or remove your own Admin role. Ask another Admin to do it." }, { status: 422 });
-  if (body.managerId) {
-    const outside = body.managerId === id ? "Someone can't be their own manager" : await outsideWorkspace(admin.organizationId, { users: [body.managerId] });
-    if (outside) return NextResponse.json({ error: outside }, { status: 422 });
-  }
+    // Someone who never accepted their invitation goes back to being invited: only accepting it gives them a sign-in.
+    const status = active === undefined || active === !wasOff ? undefined : active ? (authIdFor("ACTIVE", existing.authId)?.startsWith("pending_") ?? true ? "PENDING" : "ACTIVE") : "INACTIVE";
+    const user = await prisma.user.update({ where: { id }, omit: { inviteToken: true, authId: true }, data: { ...d, ...(status && { inviteStatus: status, authId: authIdFor(status, existing.authId) }) } });
+    const waiting = status === "INACTIVE" ? await handOverApprovals({ organizationId, leaver: existing, admin: a.profile }) : [];
+    if (waiting.length) after(() => tellNewApprovers(waiting, req.nextUrl.origin));
 
-  const user = await prisma.user.update({
-    where: { id }, omit: { inviteToken: true, authId: true },
-    data: {
-      ...(body.inviteStatus !== undefined && { authId: authIdFor(body.inviteStatus, existing.authId) }),
-      name: body.name,
-      role: body.role,
-      jobTitle: body.jobTitle,
-      department: body.department,
-      inviteStatus: body.inviteStatus,
-      employeeId: body.employeeId,
-      managerId: body.managerId === undefined ? undefined : body.managerId || null, // leaving it out keeps it
-      businessUnit: body.businessUnit,
-      costCenter: body.costCenter,
-      addressLine1: body.addressLine1,
-      addressLine2: body.addressLine2,
-      city: body.city,
-      state: body.state,
-      postalCode: body.postalCode,
-      country: body.country,
-    },
-  });
-  // Who changed someone's access, and from what, is the first thing asked after an incident.
-  const changed = Object.fromEntries((["role", "inviteStatus", "managerId"] as const).filter(k => user[k] !== existing[k]).map(k => [k, { from: existing[k], to: user[k] }]));
-  await logAudit({ organizationId: admin.organizationId, userId: admin.profile.id, userName: admin.profile.name, action: "UPDATED", entity: "USER", entityId: id, entityLabel: user.name, details: changed });
-  return NextResponse.json({ user });
+    // Who changed someone's access, and from what, is the first thing asked after an incident.
+    const changed: Record<string, unknown> = Object.fromEntries(LOGGED.filter(k => user[k] !== existing[k]).map(k => [k, { from: existing[k], to: user[k] }]));
+    if (status) changed.access = { from: wasOff ? "off" : "on", to: status === "INACTIVE" ? "off" : "on" };
+    await logAudit({ organizationId, userId: a.profile.id, userName: a.profile.name, action: "UPDATED", entity: "USER", entityId: id, entityLabel: user.name, details: { ...changed, ...(waiting.length && { approvalsPassedOn: waiting.length }) } });
+    return NextResponse.json({ user, passedOn: waiting.length });
+  } catch (e) {
+    if ((e as { code?: string })?.code === "P2002") return NextResponse.json({ error: "Someone else already has that employee ID" }, { status: 409 });
+    return failed("admin/users/[id] PATCH", e);
+  }
 }
 
-export async function DELETE(_req: NextRequest, context: { params: Promise<{ id: string }> }) {
-  const { id } = await context.params;
-  const admin = await requireAdmin();
-  if (!admin) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-  const existing = await prisma.user.findFirst({ where: { id, organizationId: admin.organizationId } });
-  if (!existing) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-  if (id === admin.profile.id) return NextResponse.json({ error: "You can't delete your own account." }, { status: 400 });
-  try { await prisma.user.delete({ where: { id } }); }
-  catch { return NextResponse.json({ error: `${existing.name} has requests or other records, so they can't be deleted. Set their status to Inactive instead: they lose access straight away.` }, { status: 409 }); }
-  await logAudit({ organizationId: admin.organizationId, userId: admin.profile.id, userName: admin.profile.name, action: "DELETED", entity: "USER", entityId: id, entityLabel: existing.name });
-  return NextResponse.json({ success: true });
+/** Only for someone added by mistake. Anyone with a history is switched off instead, so the history keeps their name. */
+export async function DELETE(_req: NextRequest, { params }: P) {
+  try {
+    const a = await orgAccess({ roles: ["ADMIN"] });
+    if ("error" in a) return a.error;
+    const { id } = await params;
+    const existing = await prisma.user.findFirst({ where: { id, organizationId: a.org.id }, select: { name: true, _count: { select: { approvalSteps: true } } } });
+    if (!existing) return NextResponse.json({ error: "That person is no longer here" }, { status: 404 });
+    if (id === a.profile.id) return NextResponse.json({ error: "You can't delete your own account" }, { status: 422 });
+    const kept = NextResponse.json({ error: `${existing.name} has requests, approvals or other records, so they can't be deleted. Switch off their access instead. It stops straight away` }, { status: 409 });
+    if (existing._count.approvalSteps > 0) return kept;
+    try { await prisma.user.delete({ where: { id } }); }
+    // PostgreSQL 18 reports this as 23001, which Prisma doesn't have a code of its own for yet.
+    catch (e) { if ((e as { code?: string })?.code === "P2003" || /"23001"/.test(String((e as Error)?.message))) return kept; throw e; }
+    await logAudit({ organizationId: a.org.id, userId: a.profile.id, userName: a.profile.name, action: "DELETED", entity: "USER", entityId: id, entityLabel: existing.name });
+    return NextResponse.json({ ok: true });
+  } catch (e) { return failed("admin/users/[id] DELETE", e); }
 }

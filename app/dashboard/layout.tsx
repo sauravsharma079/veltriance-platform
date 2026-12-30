@@ -2,7 +2,6 @@ import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/supabase/server";
 import { TopNav } from "@/components/TopNav";
 import { createClient } from "@/lib/supabase/server";
-import { ImpersonationBanner } from "@/components/ImpersonationBanner";
 import { GlobalSearch } from "@/components/GlobalSearch";
 import { PageAgent } from "@/components/PageAgent";
 import { activeModules, isLicenseExpired } from "@/lib/licensing";
@@ -18,7 +17,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
     redirect("/login");
   }
 
-  if (!result.profile.onboardingComplete && !result.impersonating) {
+  if (!result.profile.onboardingComplete) {
     redirect("/onboarding");
   }
 
@@ -31,13 +30,6 @@ export default async function DashboardLayout({ children }: { children: React.Re
   return (
     <div className="flex min-h-screen flex-col bg-canvas print:bg-white">
       <GlobalSearch />
-      {result.impersonating && (
-        <ImpersonationBanner
-          userName={result.profile.name}
-          userRole={result.profile.role}
-          adminName={result.impersonating.realAdmin.name}
-        />
-      )}
       <TopNav
         role={result.profile.role}
         name={result.profile.name}

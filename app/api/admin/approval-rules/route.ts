@@ -1,75 +1,42 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
-import { prisma } from "@/lib/prisma";
-import { getCurrentOrganization } from "@/lib/tenant";
-import { requireAdmin } from "@/lib/api-auth";
-import { outsideWorkspace } from "@/lib/workspace-refs";
-import { logAudit } from "@/lib/audit";
+import { z } from "zod";
 import { failed } from "@/lib/api-error";
+import { ruleSchema, stepRows } from "@/lib/approval-rule-schema";
+import { logAudit } from "@/lib/audit";
+import { problem } from "@/lib/errors";
+import { orgAccess } from "@/lib/org-access";
+import { prisma } from "@/lib/prisma";
+import { outsideWorkspace } from "@/lib/workspace-refs";
 
-export async function GET() {
-  const admin = await requireAdmin();
-  if (!admin) return NextResponse.json({ error: "You don't have permission to do this" }, { status: 403 });
-  const rules = await prisma.approvalRule.findMany({ where: { organizationId: admin.organizationId }, include: { steps: { orderBy: { sequence: "asc" } } }, orderBy: { priority: "asc" } });
-  return NextResponse.json({ rules });
-}
-
+/** Adds a rule after the ones already there. */
 export async function POST(req: NextRequest) {
   try {
-    const admin = await requireAdmin();
-    if (!admin) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-    const body = await req.json();
-    const outside = await outsideWorkspace(admin.organizationId, { users: (body.steps ?? []).flatMap((s: { assignedUserId?: string; approverUserIds?: string[] }) => [s.assignedUserId, ...(s.approverUserIds ?? [])]) });
+    const a = await orgAccess({ roles: ["ADMIN"] });
+    if ("error" in a) return a.error;
+    const parsed = ruleSchema.safeParse(await req.json().catch(() => null));
+    if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
+    const { steps, ...data } = parsed.data, organizationId = a.org.id;
+    const outside = await outsideWorkspace(organizationId, { users: steps.flatMap(s => s.approverUserIds) });
     if (outside) return NextResponse.json({ error: outside }, { status: 422 });
-    const rule = await prisma.approvalRule.create({
-      data: {
-        organizationId: admin.organizationId,
-        name: body.name, priority: body.priority || 10,
-        active: body.active ?? true,
-        module: body.module || "REQUISITION",
-        category: body.category || null,
-        department: body.department || null,
-        minAmount: body.minAmount || null,
-        maxAmount: body.maxAmount || null,
-      },
-    });
-    if (body.steps?.length) {
-      await prisma.approvalRuleStep.createMany({
-        data: body.steps.map((s: any) => ({
-          ruleId: rule.id, sequence: s.sequence,
-          stepType: s.stepType, stepLabel: s.stepLabel,
-          assignedUserId: s.assignedUserId || null,
-          approverUserIds: Array.isArray(s.approverUserIds) ? s.approverUserIds : [],
-          approverMode: s.approverMode === "ALL" ? "ALL" : "ANY",
-        })),
-      });
-    }
-    const full = await prisma.approvalRule.findUnique({ where: { id: rule.id }, include: { steps: true } });
-    await logAudit({
-      organizationId: admin.organizationId, userId: admin.profile.id, userName: admin.profile.name,
-      action: "CREATED", entity: "APPROVAL_RULE", entityId: rule.id, entityLabel: rule.name,
-    });
-    return NextResponse.json({ rule: full }, { status: 201 });
-  } catch (e) {
-    return failed("admin/approval-rules POST", e);
-  }
+    const last = await prisma.approvalRule.aggregate({ where: { organizationId }, _max: { priority: true } });
+    const rule = await prisma.approvalRule.create({ data: { ...data, organizationId, module: "REQUISITION", priority: (last._max.priority ?? 0) + 1, steps: { create: stepRows(steps) } }, include: { steps: true } });
+    await logAudit({ organizationId, userId: a.profile.id, userName: a.profile.name, action: "CREATED", entity: "APPROVAL_RULE", entityId: rule.id, entityLabel: rule.name });
+    return NextResponse.json({ rule }, { status: 201 });
+  } catch (e) { return failed("admin/approval-rules POST", e); }
 }
 
-export async function DELETE(req: NextRequest) {
+/** Puts the rules in a new order. The first one that fits a request is the one used, so the order matters. */
+export async function PUT(req: NextRequest) {
   try {
-    const admin = await requireAdmin();
-    if (!admin) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-    const { id } = await req.json();
-    const existing = await prisma.approvalRule.findFirst({ where: { id, organizationId: admin.organizationId } });
-    if (!existing) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-    await prisma.approvalRuleStep.deleteMany({ where: { ruleId: id } });
-    await prisma.approvalRule.delete({ where: { id } });
-    await logAudit({
-      organizationId: admin.organizationId, userId: admin.profile.id, userName: admin.profile.name,
-      action: "DELETED", entity: "APPROVAL_RULE", entityId: id, entityLabel: existing.name,
-    });
-    return NextResponse.json({ success: true });
-  } catch (e) {
-    return failed("admin/approval-rules DELETE", e);
-  }
+    const a = await orgAccess({ roles: ["ADMIN"] });
+    if ("error" in a) return a.error;
+    const parsed = z.object({ order: z.array(z.string()).max(500) }).safeParse(await req.json().catch(() => null));
+    if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
+    const { order } = parsed.data, organizationId = a.org.id;
+    const all = await prisma.approvalRule.findMany({ where: { organizationId }, select: { id: true } });
+    if (new Set(order).size !== order.length || order.length !== all.length || all.some(r => !order.includes(r.id))) return NextResponse.json({ error: "The rules have changed since you opened this page. Reload it and try again" }, { status: 409 });
+    await prisma.$transaction(order.map((id, i) => prisma.approvalRule.update({ where: { id }, data: { priority: i + 1 } })));
+    await logAudit({ organizationId, userId: a.profile.id, userName: a.profile.name, action: "UPDATED", entity: "APPROVAL_RULE", entityLabel: "the order of the rules" });
+    return NextResponse.json({ ok: true });
+  } catch (e) { return failed("admin/approval-rules PUT", e); }
 }

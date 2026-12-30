@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/prisma";
 
 type Ids = (string | null | undefined)[];
-export type Refs = { users?: Ids; suppliers?: Ids; roles?: Ids; groups?: Ids; charts?: Ids };
+export type Refs = { users?: Ids; suppliers?: Ids; charts?: Ids };
 
 /**
  * An id sent by the browser proves nothing about whose record it is. Returns what to tell the caller when any
@@ -15,8 +15,6 @@ export async function outsideWorkspace(organizationId: string, refs: Refs): Prom
   const found = await Promise.all([
     check(refs.users, "That person isn't in this workspace", where => prisma.user.count({ where })),
     check(refs.suppliers, "Supplier not found", where => prisma.supplier.count({ where })),
-    check(refs.roles, "Role not found", where => prisma.workspaceRole.count({ where })),
-    check(refs.groups, "Content group not found", where => prisma.contentGroup.count({ where })),
     check(refs.charts, "Chart of accounts not found", where => prisma.chartOfAccount.count({ where })),
   ]);
   return found.find(Boolean) ?? null;

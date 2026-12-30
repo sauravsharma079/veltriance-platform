@@ -1,60 +1,48 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { z } from "zod";
+import { failed } from "@/lib/api-error";
+import { logAudit } from "@/lib/audit";
+import { problem } from "@/lib/errors";
+import { orgAccess } from "@/lib/org-access";
 import { prisma } from "@/lib/prisma";
-import { getCurrentOrganization } from "@/lib/tenant";
 
-async function requireAdmin(organization: Awaited<ReturnType<typeof getCurrentOrganization>>) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return false;
-  const profile = await prisma.user.findUnique({ where: { authId: user.id } });
-  return profile?.role === "ADMIN" && profile.organizationId === organization?.id;
+type P = { params: Promise<{ id: string }> };
+const schema = z.object({ isActive: z.boolean() }).or(z.object({ segmentId: z.string(), isRequired: z.boolean() })).or(z.object({ removeValueId: z.string() }));
+
+/** Offers the chart or stops offering it, says whether a part has to be filled in, or retires a code. Requests already coded keep their codes. */
+export async function PATCH(req: NextRequest, { params }: P) {
+  try {
+    const a = await orgAccess({ roles: ["ADMIN"] });
+    if ("error" in a) return a.error;
+    const coa = await prisma.chartOfAccount.findFirst({ where: { id: (await params).id, organizationId: a.org.id }, select: { id: true, name: true } });
+    if (!coa) return NextResponse.json({ error: "That chart of accounts no longer exists" }, { status: 404 });
+    const parsed = schema.safeParse(await req.json().catch(() => null));
+    if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
+    const d = parsed.data;
+    let details: Record<string, unknown>;
+    if ("isActive" in d) { await prisma.chartOfAccount.update({ where: { id: coa.id }, data: d }); details = { active: { from: !d.isActive, to: d.isActive } }; }
+    else if ("segmentId" in d) {
+      if ((await prisma.coaSegment.updateMany({ where: { id: d.segmentId, chartOfAccountId: coa.id }, data: { isRequired: d.isRequired } })).count === 0) return NextResponse.json({ error: "That part no longer exists" }, { status: 404 });
+      details = { required: { from: !d.isRequired, to: d.isRequired } };
+    } else {
+      if ((await prisma.coaSegmentValue.updateMany({ where: { id: d.removeValueId, segment: { chartOfAccountId: coa.id } }, data: { isActive: false } })).count === 0) return NextResponse.json({ error: "That code no longer exists" }, { status: 404 });
+      details = { codeRemoved: true };
+    }
+    await logAudit({ organizationId: a.org.id, userId: a.profile.id, userName: a.profile.name, action: "UPDATED", entity: "COA", entityId: coa.id, entityLabel: coa.name, details });
+    return NextResponse.json({ ok: true });
+  } catch (e) { return failed("admin/coa/[id] PATCH", e); }
 }
 
-export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
-  const organization = await getCurrentOrganization();
-  if (!await requireAdmin(organization)) return NextResponse.json({ error: "You don't have permission to do this" }, { status: 403 });
-
-  const coa = await prisma.chartOfAccount.findUnique({ where: { id } });
-  if (!coa || coa.organizationId !== organization?.id)
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
-
-  await prisma.chartOfAccount.delete({ where: { id } });
-  return NextResponse.json({ success: true });
-}
-
-export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
-  const organization = await getCurrentOrganization();
-  if (!await requireAdmin(organization)) return NextResponse.json({ error: "You don't have permission to do this" }, { status: 403 });
-
-  const body = await req.json();
-
-  // PATCH on a COA: toggle isActive
-  if (body.isActive !== undefined) {
-    const coa = await prisma.chartOfAccount.findUnique({ where: { id } });
-    if (!coa || coa.organizationId !== organization?.id)
-      return NextResponse.json({ error: "Not found" }, { status: 404 });
-    const updated = await prisma.chartOfAccount.update({ where: { id }, data: { isActive: body.isActive } });
-    return NextResponse.json({ coa: updated });
-  }
-
-  // PATCH on a CoaSegment: update linkedLookupType (called from Lookups tab)
-  if (body.segmentId !== undefined) {
-    const segment = await prisma.coaSegment.findUnique({
-      where: { id: body.segmentId },
-      include: { chartOfAccount: { select: { organizationId: true } } },
-    });
-    if (!segment || segment.chartOfAccount.organizationId !== organization?.id)
-      return NextResponse.json({ error: "Segment not found" }, { status: 404 });
-
-    const updated = await prisma.coaSegment.update({
-      where: { id: body.segmentId },
-      data: { linkedLookupType: body.linkedLookupType ?? null },
-    });
-    return NextResponse.json({ segment: updated });
-  }
-
-  return NextResponse.json({ error: "Unknown update" }, { status: 400 });
+/** Only while nothing has been coded to it. */
+export async function DELETE(_req: NextRequest, { params }: P) {
+  try {
+    const a = await orgAccess({ roles: ["ADMIN"] });
+    if ("error" in a) return a.error;
+    const coa = await prisma.chartOfAccount.findFirst({ where: { id: (await params).id, organizationId: a.org.id }, select: { id: true, name: true, _count: { select: { requisitions: true, purchaseOrders: true } } } });
+    if (!coa) return NextResponse.json({ error: "That chart of accounts no longer exists" }, { status: 404 });
+    if (coa._count.requisitions + coa._count.purchaseOrders > 0 || await prisma.requisitionLineItem.findFirst({ where: { glCoaId: coa.id }, select: { id: true } })) return NextResponse.json({ error: "Requests or orders already use this, so it can't be deleted. Stop offering it instead" }, { status: 409 });
+    await prisma.chartOfAccount.delete({ where: { id: coa.id } });
+    await logAudit({ organizationId: a.org.id, userId: a.profile.id, userName: a.profile.name, action: "DELETED", entity: "COA", entityId: coa.id, entityLabel: coa.name });
+    return NextResponse.json({ ok: true });
+  } catch (e) { return failed("admin/coa/[id] DELETE", e); }
 }

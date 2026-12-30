@@ -1,11 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import CsvUploadModal from "@/components/CsvUploadModal";
 
 export function UploadRequisitions() {
-  const router = useRouter();
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -13,8 +11,8 @@ export function UploadRequisitions() {
       {open && (
         <CsvUploadModal
           config={{
-            title: "Bulk Upload Requisitions",
-            description: "Import purchase requisitions from CSV. All start as DRAFT status.",
+            title: "Upload requests",
+            description: "One request in each row. They start as drafts, so nothing is sent for approval yet.",
             endpoint: "/api/upload/requisitions",
             templateName: "ocriwa_requisitions_template",
             headers: ["title", "category", "amount", "priority", "department", "justification", "supplier", "glAccount", "quantity", "deliveryLocation"],
@@ -26,7 +24,6 @@ export function UploadRequisitions() {
             ],
           }}
           onClose={() => setOpen(false)}
-          onSuccess={() => { setOpen(false); router.refresh(); }}
         />
       )}
     </>

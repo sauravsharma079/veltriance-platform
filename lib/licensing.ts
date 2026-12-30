@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import type { LicenseModule } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { MODULE_CATALOG } from "@/lib/license-catalog";
+import { NOT_DEACTIVATED } from "@/lib/user-status";
 
 type LicensedOrg = { plan?: string; licensedModules: LicenseModule[]; licenseExpiresAt: Date | null };
 
@@ -37,11 +38,11 @@ export function moduleGuard(org: LicensedOrg, module: LicenseModule): NextRespon
   }, { status: 403 });
 }
 
-/** Seats in use (every user row, including pending invites) against the org's limit. */
+/** Seats in use against the org's limit: everyone who has access or has been added, but not people who were switched off. */
 export async function seatUsage(organizationId: string) {
   const [org, used] = await Promise.all([
     prisma.organization.findUnique({ where: { id: organizationId }, select: { seatLimit: true } }),
-    prisma.user.count({ where: { organizationId } }),
+    prisma.user.count({ where: { organizationId, ...NOT_DEACTIVATED } }),
   ]);
   const limit = org?.seatLimit ?? null;
   return { used, limit, remaining: limit === null ? Infinity : Math.max(limit - used, 0) };

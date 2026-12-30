@@ -7,7 +7,7 @@ export type AuditAction =
 
 export type AuditEntity =
   | "REQUISITION" | "PURCHASE_ORDER" | "SUPPLIER" | "USER" | "ROLE"
-  | "LOOKUP" | "APPROVAL_RULE" | "CUSTOM_FIELD" | "CATALOG"
+  | "WORKSPACE" | "LOOKUP" | "APPROVAL_RULE" | "CUSTOM_FIELD" | "CATALOG"
   | "API_CLIENT" | "INTEGRATION" | "COA" | "LICENSE" | "AGENT" | "CONTRACT" | "CONTRACT_CLAUSE" | "SOURCING" | "INVOICE" | "GOODS_RECEIPT";
 
 export interface AuditEvent {
@@ -67,26 +67,27 @@ export async function logAudit(event: AuditEvent): Promise<void> {
   }
 }
 
+/** The trail, newest first. `q` looks for a person's name or a record's. Throws rather than pretending nothing happened. */
 export async function getAuditLogs(
   organizationId: string,
-  opts?: { limit?: number; entity?: string; entityId?: string; action?: string }
+  opts: { limit?: number; entity?: string; entityId?: string; action?: string; q?: string; before?: Date } = {}
 ) {
-  try {
-    const integration = await prisma.integration.findFirst({ where: { organizationId, key: "audit_log" } });
-    if (!integration) return [];
-    const logs = await prisma.integrationLog.findMany({
-      where: {
-        integrationId: integration.id,
-        ...(opts?.entity ? { event: { contains: opts.entity } } : {}),
-        ...(opts?.action ? { event: { endsWith: opts.action } } : {}),
-        // entityId lives inside the meta JSON blob, not a real column — filter
-        // on it via Prisma's JSON path query (Postgres jsonb). Used to scope the
-        // ActivityLog panel on a single requisition/supplier/PO's detail page.
-        ...(opts?.entityId ? { meta: { path: ["entityId"], equals: opts.entityId } } : {}),
-      },
-      orderBy: { createdAt: "desc" },
-      take: opts?.limit || 100,
-    });
-    return logs.map(l => ({ id: l.id, event: l.event, status: "SUCCESS", createdAt: l.createdAt, request: l.meta as Record<string, unknown> }));
-  } catch { return []; }
+  const q = opts.q?.trim();
+  const logs = await prisma.integrationLog.findMany({
+    where: {
+      integration: { organizationId, key: "audit_log" },
+      // Events are ENTITY.ACTION. Matching the whole name keeps CONTRACT from bringing CONTRACT_CLAUSE along.
+      AND: [
+        ...(opts.entity ? [{ event: { startsWith: `${opts.entity}.` } }] : []),
+        ...(opts.action ? [{ event: { endsWith: `.${opts.action}` } }] : []),
+        ...(q ? [{ OR: [{ message: { contains: q, mode: "insensitive" as const } }, { meta: { path: ["userName"], string_contains: q, mode: "insensitive" as const } }] }] : []),
+      ],
+      // The record's id lives inside the JSON, so one record's own history is found there.
+      ...(opts.entityId ? { meta: { path: ["entityId"], equals: opts.entityId } } : {}),
+      ...(opts.before && { createdAt: { lt: opts.before } }),
+    },
+    orderBy: { createdAt: "desc" },
+    take: opts.limit || 100,
+  });
+  return logs.map(l => ({ id: l.id, event: l.event, status: "SUCCESS", createdAt: l.createdAt, request: l.meta as Record<string, unknown> }));
 }

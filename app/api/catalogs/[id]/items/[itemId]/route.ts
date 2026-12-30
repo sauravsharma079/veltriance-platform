@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
+import { logAudit } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 import { outsideWorkspace } from "@/lib/workspace-refs";
 import { getCurrentOrganization } from "@/lib/tenant";
@@ -18,6 +19,9 @@ async function requireAdmin() {
   if (!profile || !organization || profile.organizationId !== organization.id || profile.role !== "ADMIN") return null;
   return { profile, organization };
 }
+
+const log = (ctx: NonNullable<Awaited<ReturnType<typeof requireAdmin>>>, action: "UPDATED" | "DELETED", catalog: { id: string; name: string }, item: string) =>
+  logAudit({ organizationId: ctx.organization.id, userId: ctx.profile.id, userName: ctx.profile.name, action, entity: "CATALOG", entityId: catalog.id, entityLabel: `${item} in ${catalog.name}` });
 
 async function loadOwnedItem(id: string, itemId: string, organizationId: string) {
   const item = await prisma.catalogItem.findFirst({ where: { id: itemId, catalogId: id }, include: { catalog: true } });
@@ -53,6 +57,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     const outside = await outsideWorkspace(adminCtx.organization.id, { suppliers: [parsed.data.supplierId] });
     if (outside) return NextResponse.json({ error: outside }, { status: 422 });
     const item = await prisma.catalogItem.update({ where: { id: itemId }, data: parsed.data });
+    await log(adminCtx, "UPDATED", existing.catalog, item.name);
     return NextResponse.json({ item });
   } catch (e) { return failed("catalogs/[id]/items/[itemId] PATCH", e); }
 }
@@ -67,6 +72,7 @@ export async function DELETE(_req: NextRequest, ctx: { params: Promise<{ id: str
     if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
     await prisma.catalogItem.delete({ where: { id: itemId } });
+    await log(adminCtx, "DELETED", existing.catalog, existing.name);
     return NextResponse.json({ ok: true });
   } catch (e) { return failed("catalogs/[id]/items/[itemId] DELETE", e); }
 }

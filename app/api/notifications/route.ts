@@ -143,7 +143,7 @@ export async function GET() {
       type: "suppliers",
       title: `${statusChanges} supplier${(statusChanges as number) > 1 ? "s" : ""} awaiting review`,
       body: "New supplier requests need your approval",
-      href: "/dashboard/admin",
+      href: "/dashboard/suppliers",
       urgent: true,
       createdAt: new Date().toISOString(),
     }] : []),

@@ -11,7 +11,7 @@ const profileSchema = z.object({
   businessUnit: z.string().optional(),
   costCenter: z.string().min(1),
   country: z.string().optional(),
-  currency: z.string().default("USD"),
+  currency: z.string().optional(),
   onboardingComplete: z.boolean().optional(),
 });
 
@@ -29,7 +29,8 @@ export async function GET() {
   if (!profile || !organization || profile.organizationId !== organization.id) {
     return NextResponse.json({ error: "You're not signed in. Sign in and try again" }, { status: 401 });
   }
-  return NextResponse.json({ profile, organizationName: organization.name });
+  const { inviteToken: _t, authId: _a, ...mine } = profile; // sign-in details, not profile details
+  return NextResponse.json({ profile: mine, organizationName: organization.name });
 }
 
 export async function PATCH(req: NextRequest) {
@@ -59,7 +60,7 @@ export async function PATCH(req: NextRequest) {
 
   const updated = await prisma.user.update({
     where: { authId: user.id },
-    data,
+    data, omit: { inviteToken: true, authId: true },
   });
 
   return NextResponse.json({ profile: updated });

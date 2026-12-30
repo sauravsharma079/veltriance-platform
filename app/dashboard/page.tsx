@@ -236,8 +236,8 @@ function Setup({ suppliers, rules, people, admin }: { suppliers: number; rules: 
   const steps = [
     { done: suppliers > 0, title: "Add your suppliers", detail: suppliers ? `${suppliers} added` : "One at a time, or all together from a spreadsheet", href: "/dashboard/suppliers" },
     ...(admin ? [
-      { done: people > 1, title: "Invite your team", detail: people > 1 ? `${people} people have access` : "Approvers, buyers and anyone who requests purchases", href: "/dashboard/admin" },
-      { done: rules > 0, title: "Set who approves what", detail: rules ? `${rules} approval rule${rules === 1 ? "" : "s"} in place` : "By amount, category or department", href: "/dashboard/admin" },
+      { done: people > 1, title: "Invite your team", detail: people > 1 ? `${people} people have access` : "Approvers, buyers and anyone who requests purchases", href: "/dashboard/admin?tab=people" },
+      { done: rules > 0, title: "Set who approves what", detail: rules ? `${rules} approval rule${rules === 1 ? "" : "s"} in place` : "By amount, category or department", href: "/dashboard/admin?tab=rules" },
     ] : []),
     { done: false, title: "Raise the first request", detail: "Spending figures and charts fill in from here", href: "/dashboard/intake/form" },
   ];

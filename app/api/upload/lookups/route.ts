@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { usedBy } from "@/lib/settings-checks";
 import { resolveUploadActor } from "@/lib/api-auth";
 import { logAudit } from "@/lib/audit";
 import { errorMessage } from "@/lib/errors";
@@ -25,6 +26,8 @@ export async function POST(req: NextRequest) {
         const sort = parseInt(row.sortOrder || row.sort_order || "0") || 0;
         const existing = await prisma.lookup.findFirst({ where: { organizationId, type, code } });
         if (existing) {
+          const user = existing.label !== label && await usedBy(organizationId, type, existing.label);
+          if (user) { results.errors.push(`"${existing.label}" can't be renamed to "${label}" while ${user} depends on it`); continue; }
           await prisma.lookup.update({ where: { id: existing.id }, data: { label, sortOrder: sort || existing.sortOrder } });
           results.updated++;
         } else {

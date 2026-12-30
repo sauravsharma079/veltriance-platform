@@ -1,0 +1,66 @@
+import { ROLES, type RoleKey } from "@/lib/settings-words";
+
+// Turns the audit trail into sentences. No database, so the browser can use it too.
+
+export type LogRow = {
+  id: string; event: string; createdAt: string | Date;
+  request: { userName?: string; entity?: string; entityId?: string; entityLabel?: string; action?: string; details?: Record<string, unknown> };
+};
+export const KINDS: Record<string, string> = {
+  REQUISITION: "Requests", PURCHASE_ORDER: "Orders", SUPPLIER: "Suppliers", CONTRACT: "Contracts", CONTRACT_CLAUSE: "Contract clauses", SOURCING: "Sourcing", INVOICE: "Invoices", GOODS_RECEIPT: "Deliveries",
+  AGENT: "Agents", USER: "People", APPROVAL_RULE: "Approval rules", CUSTOM_FIELD: "Questions", LOOKUP: "Lists", COA: "Account codes", CATALOG: "Catalogs", INTEGRATION: "Connections", API_CLIENT: "API access", WORKSPACE: "Workspace", LICENSE: "Licence",
+};
+export const ACTIONS: Record<string, string> = { CREATED: "Added", UPDATED: "Changed", DELETED: "Deleted", SUBMITTED: "Submitted", APPROVED: "Approved", REJECTED: "Turned down", SENT: "Sent", CANCELLED: "Cancelled", UPLOADED: "Uploaded" };
+const UPLOADS: Record<string, [string, string]> = { USER: ["person", "people"], LOOKUP: ["list value", "list values"], COA: ["account code", "account codes"], CATALOG: ["catalog item", "catalog items"], REQUISITION: ["request", "requests"] };
+
+/** One line of the trail, as a sentence. */
+export function describe(row: LogRow): string {
+  const req = row.request || {};
+  const action = req.action || row.event?.split(".")?.[1] || "";
+  const entity = req.entity || row.event?.split(".")?.[0] || "";
+  const who = req.userName ?? "Someone";
+  const what = req.entityLabel ? ` "${req.entityLabel}"` : "";
+  const to = entity === "SUPPLIER" ? (req.details?.to as string | undefined) : undefined;
+  if (to) return `${who} ${({ ACTIVE: "approved", BLOCKED: "blocked", INACTIVE: action === "REJECTED" ? "turned down" : "stopped using", PENDING_APPROVAL: "sent back to review" } as Record<string, string>)[to] ?? "updated"}${what}`;
+  if (action === "UPLOADED" && entity === "SUPPLIER" && req.details?.portal) return `${who} sent a document`;
+  if (action === "UPLOADED") { const d = req.details ?? {}, n = Number(d.created ?? 0) + Number(d.updated ?? 0); if (d.created !== undefined && entity in UPLOADS) return `${who} uploaded ${n} ${n === 1 ? UPLOADS[entity][0] : UPLOADS[entity][1]}`; }
+  if (entity === "USER" && action === "UPDATED" && (req.details?.access as { to?: string } | undefined)?.to) return `${who} ${(req.details!.access as { to: string }).to === "off" ? "switched off access for" : "gave access back to"}${what}`;
+  if (action === "UPLOADED" && entity === "INVOICE") return `${who} ${req.details?.replaced ? "replaced" : "attached"} the original`;
+  if (entity === "USER" && action === "SENT") return `${who} invited${what}`;
+  if (entity === "WORKSPACE" && action === "VIEWED") return `${who} downloaded ${req.entityLabel}`;
+  switch (action) {
+    case "AI_READ": return `${who} had AI read an invoice for${what}`;
+    case "CREATED": return `${who} created${what}`;
+    case "UPDATED": {
+      const fields = (req.details?.fields as string[] | undefined) ?? (req.details?.changeOrder ? ["change order"] : undefined);
+      return `${who} updated${what}${fields?.length ? ` (${fields.join(", ")})` : ""}`;
+    }
+    case "DELETED": return `${who} deleted${what}`;
+    case "SENT": {
+      const method = req.details?.method as string | undefined;
+      return `${who} sent${what}${method ? ` via ${method}` : ""}${req.details?.isChangeOrder ? ` (change order #${req.details?.changeOrderNumber})` : ""}`;
+    }
+    case "APPROVED": return `${who} approved${what}${req.details?.step ? ` at ${req.details.step} step` : ""}${req.details?.bankDetailsEnteredBy ? `, including the bank details ${req.details.bankDetailsEnteredBy} entered` : ""}${req.details?.contactEmailChangedBy ? `${req.details?.bankDetailsEnteredBy ? " and" : ", including"} the contact email ${req.details.contactEmailChangedBy} changed` : ""}`;
+    case "REJECTED": return `${who} rejected${what}`;
+    case "UPLOADED": return `${who} bulk-uploaded ${req.details?.total ?? ""} row(s) to ${entity.toLowerCase()}`;
+    case "SUBMITTED": return `${who} submitted${what}`;
+    case "CANCELLED": return `${who} cancelled${what}`;
+    case "VIEWED": return `${who} opened ${req.entityLabel ?? "a record"}`;
+    default: return `${who} ${action.toLowerCase()}${what}`;
+  }
+}
+
+
+const NAMES: Record<string, string> = { managerId: "manager", costCenter: "cost centre", employeeId: "employee ID", approvalReminderHours: "days before a reminder", approvalEscalationHours: "days before telling someone else" };
+const say = (v: unknown): string => (v === null || v === undefined || v === "" ? "nothing" : v === true ? "yes" : v === false ? "no" : typeof v === "object" ? "" : ROLES[v as RoleKey]?.label ?? String(v));
+/** What changed, from what to what, where that was recorded. People are kept by id there, so for a manager only the fact is given. */
+export function changes(row: { request: unknown }): string[] {
+  const details = (row.request as LogRow["request"] | null)?.details ?? {};
+  return Object.entries(details).flatMap(([k, v]) => {
+    if (k === "partAdded" || k === "codeAdded") return [`added the ${k === "partAdded" ? "part" : "code"} ${v}`];
+    if (k === "secretReplaced") return ["secret replaced"];
+    if (k === "access" || !v || typeof v !== "object" || !("from" in v) || !("to" in v)) return [];
+    const name = NAMES[k] ?? k.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
+    return [k === "managerId" ? "manager changed" : k.endsWith("Hours") ? `${name}: ${Number(v.from) / 24} to ${Number(v.to) / 24}` : `${name}: ${say(v.from)} to ${say(v.to)}`];
+  });
+}

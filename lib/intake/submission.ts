@@ -3,7 +3,7 @@ import { type Organization, type Prisma, RequisitionPriority, RequisitionStatus,
 import { prisma } from "@/lib/prisma";
 import { wake } from "@/lib/agents/events";
 import { notifyCurrentApprovers } from "@/lib/approval-notify";
-import { approvalRows, STATUS_FOR_STEP } from "@/lib/approval-matrix";
+import { approvalRows, currentManager, STATUS_FOR_STEP } from "@/lib/approval-matrix";
 import { logAudit } from "@/lib/audit";
 import { isPast, parseRequiredDate } from "@/lib/date-phrase";
 import { startSupplierOnboarding } from "@/lib/intake/onboarding";
@@ -67,11 +67,22 @@ export type Refused = { error: string; status: number; code?: string };
 
 const cents = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
+/** Once a chart of accounts is chosen, the parts an Admin marked as needed have to be filled in. */
+async function missingCode(coded: { chart?: string | null; coding?: unknown }[]): Promise<string | null> {
+  const charts = [...new Set(coded.flatMap(c => (c.chart ? [c.chart] : [])))];
+  if (charts.length === 0) return null;
+  const parts = await prisma.coaSegment.findMany({ where: { chartOfAccountId: { in: charts }, isRequired: true }, orderBy: { position: "asc" }, select: { chartOfAccountId: true, position: true, name: true } });
+  for (const c of coded) for (const p of parts) if (p.chartOfAccountId === c.chart && !(c.coding as Record<string, string> | null | undefined)?.[String(p.position)]) return `Choose the ${p.name} in the account code`;
+  return null;
+}
+
 /** Checks a request and works out its route. Changes nothing. */
 export async function prepareRequest(org: Organization, profile: Profile, data: RequestInput): Promise<{ ok: true; request: Prepared } | ({ ok: false } & Refused)> {
   const no = (error: string, status = 422, code?: string) => ({ ok: false as const, error, status, ...(code && { code }) });
   const outside = await outsideWorkspace(org.id, { suppliers: data.lineItems.map(l => l.supplierId), charts: [data.chartOfAccountId, ...data.lineItems.map(l => l.glCoaId)] });
   if (outside) return no(outside);
+  const uncoded = await missingCode([{ chart: data.chartOfAccountId, coding: data.glCoding }, ...data.lineItems.map(l => ({ chart: l.glCoaId, coding: l.glCoding }))]);
+  if (uncoded) return no(uncoded);
 
   const requiredDate = parseRequiredDate(data.requiredDate);
   if (data.requiredDate && !requiredDate) return no(`"${data.requiredDate}" isn't a date we recognise. Try something like 15 March`);
@@ -135,6 +146,7 @@ export async function submitRequest(org: Organization, profile: Profile, r: Prep
     ids.set(nameKey(s.name), v.supplier.id);
   }
 
+  const managerId = await currentManager(profile.managerId);
   const requisition = await withNumber("REQUEST", org.id, requisitionNumber => prisma.requisition.create({
     data: {
       organizationId: org.id, requisitionNumber, title: d.title, description: d.description, category: d.category, commodity: d.commodity, priority: d.priority,
@@ -144,7 +156,7 @@ export async function submitRequest(org: Organization, profile: Profile, r: Prep
       policyException: d.policyException || plan.policyException, policyExceptionNote: [d.policyExceptionNote, plan.policyExceptionNote].filter(Boolean).join(" ") || undefined,
       requireSourcing: plan.decision.requireSourcing, chartOfAccountId: d.chartOfAccountId, glCoding: d.glCoding, customFieldAnswers: r.answers as Prisma.InputJsonValue | undefined, submittedAt: new Date(),
       lineItems: { create: r.lines.map(({ newSupplier, ...l }) => ({ ...l, category: l.category ?? d.category, costCenter: l.costCenter ?? d.costCenter, glCoaId: l.glCoaId ?? d.chartOfAccountId, glCoding: l.glCoding ?? d.glCoding, supplierId: l.supplierId ?? (newSupplier ? ids.get(nameKey(newSupplier.name)) : undefined) })) },
-      approvalSteps: { create: approvalRows(steps, profile.managerId) },
+      approvalSteps: { create: approvalRows(steps, managerId) },
     },
     include: { lineItems: true, approvalSteps: true },
   }));
