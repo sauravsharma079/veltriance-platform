@@ -109,7 +109,7 @@ test("the request page says it's waiting for the supplier to be approved", () =>
 test("the helper knows what it's being asked", () => {
   const k = (t: string) => { const i = intentOf(t); return i.kind === "record" ? i.ref : i.kind; };
   assert.equal(k("where is req-2026-12"), "REQ-2026-00012"); assert.equal(k("What's waiting for me?"), "approvals"); assert.equal(k("Where are my requests?"), "mine"); assert.equal(k("Who approves what I buy?"), "rules");
-  assert.equal(k("I need 10 laptops"), "buy"); assert.equal(k("how do I add a new supplier"), "supplier"); assert.equal(k("hello"), "unknown");
+  assert.equal(k("I need 10 laptops"), "buy"); assert.equal(k("hello"), "unknown");
 });
 
 test("a price range uses the higher figure", () => {

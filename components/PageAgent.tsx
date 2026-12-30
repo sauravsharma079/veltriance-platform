@@ -9,6 +9,7 @@ import { request } from "@/lib/request";
 
 type Said = { q: string; a: Found | null };
 const STARTERS = ["Where are my requests?", "What's waiting for me?", "Who approves what I buy?"];
+const ON_SUPPLIERS = ["Which suppliers aren't approved yet?", "Add a new supplier"], ON_ONE = ["What do they still need to send?", "Why do they have this risk rating?"];
 
 /** A small helper on every page: finds a request or order, and starts new ones. The request page has the full assistant instead. */
 export function PageAgent() {
@@ -20,14 +21,15 @@ export function PageAgent() {
   const end = useRef<HTMLDivElement>(null), box = useRef<HTMLInputElement>(null), opener = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (open) { box.current?.focus(); } }, [open]);
   useEffect(() => { end.current?.scrollIntoView({ block: "nearest" }); }, [said]);
-  // Suppliers and requests have their own assistants; the admin pages explain themselves.
-  if (["/dashboard/admin", "/dashboard/suppliers", "/dashboard/intake"].some(p => pathname.startsWith(p))) return null;
+  // The pages for adding a supplier or a request are assistants themselves; the admin pages explain themselves.
+  if (["/dashboard/admin", "/dashboard/suppliers/new", "/dashboard/intake"].some(p => pathname.startsWith(p))) return null;
 
+  const suppliers = pathname.startsWith("/dashboard/suppliers"), one = pathname.match(/^\/dashboard\/suppliers\/([0-9a-f-]{36})/)?.[1], starters = one ? ON_ONE : suppliers ? ON_SUPPLIERS : STARTERS;
   const close = () => { setOpen(false); opener.current?.focus(); };
   async function ask(q: string) {
     if (!q.trim() || busy) return;
     setBusy(true); setText(""); setSaid(s => [...s, { q: q.trim(), a: null }]);
-    const res = await request(`/api/assistant?q=${encodeURIComponent(q.trim())}`), d = await res.json().catch(() => null);
+    const res = await request(`/api/assistant?q=${encodeURIComponent(q.trim())}${suppliers ? "&on=suppliers" : ""}${one ? `&supplier=${one}` : ""}`), d = await res.json().catch(() => null);
     const a: Found = res.ok && d?.text ? d : { text: d?.error ?? "I couldn't look that up just now. Please try again.", links: [] };
     setSaid(s => s.map((x, i) => (i === s.length - 1 ? { ...x, a } : x))); setBusy(false);
   }
@@ -44,8 +46,8 @@ export function PageAgent() {
             <h2 className="text-base font-semibold text-gray-900">How can I help?</h2>
             {said.length === 0 ? (
               <>
-                <p className="mt-1 text-sm text-gray-600">Give me a request or order number, or tell me what you want to buy.</p>
-                <ul className="mt-4 space-y-2">{STARTERS.map(x => <li key={x}><button onClick={() => ask(x)} className="text-left text-sm font-medium text-brand underline-offset-2 hover:underline">{x}</button></li>)}</ul>
+                <p className="mt-1 text-sm text-gray-600">{suppliers ? "Ask about a supplier by name, or tell me who you want to add." : "Give me a request or order number, or tell me what you want to buy."}</p>
+                <ul className="mt-4 space-y-2">{starters.map(x => <li key={x}><button onClick={() => ask(x)} className="text-left text-sm font-medium text-brand underline-offset-2 hover:underline">{x}</button></li>)}</ul>
               </>
             ) : (
               <ol aria-live="polite" className="mt-4 space-y-5">
@@ -64,7 +66,7 @@ export function PageAgent() {
           </div>
           <form onSubmit={e => { e.preventDefault(); ask(text); }} className="flex items-center gap-2 border-t border-gray-200 p-3">
             <label htmlFor="page-agent" className="sr-only">Ask the assistant</label>
-            <input id="page-agent" ref={box} value={text} onChange={e => setText(e.target.value)} maxLength={1500} placeholder="REQ-2026-00012, or what you need" className="h-10 min-w-0 flex-1 rounded-lg border border-gray-300 px-3 text-sm outline-none focus:border-brand focus:ring-1 focus:ring-brand" />
+            <input id="page-agent" ref={box} value={text} onChange={e => setText(e.target.value)} maxLength={1500} placeholder={suppliers ? "Name a supplier, or ask a question" : "REQ-2026-00012, or what you need"} className="h-10 min-w-0 flex-1 rounded-lg border border-gray-300 px-3 text-sm outline-none focus:border-brand focus:ring-1 focus:ring-brand" />
             <button type="submit" disabled={!text.trim() || busy} aria-label="Ask" className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-brand text-white transition-colors hover:bg-brand-hover disabled:opacity-40"><ArrowUp className="size-4" strokeWidth={2.5} /></button>
           </form>
         </section>

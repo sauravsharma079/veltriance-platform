@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { AskReason, Err, Field, field, primary, secondary, textButton } from "@/components/FormParts";
 import { useAction } from "@/components/useAction";
+import Link from "next/link";
 
 /** Invite, approve or turn down a supplier that's still onboarding. */
 export function OnboardingDecision({ id, name, email, invited, missing, onboarding }: { id: string; name: string; email: string | null; invited: boolean; missing: number; onboarding: boolean }) {
@@ -34,6 +35,7 @@ export function OnboardingDecision({ id, name, email, invited, missing, onboardi
       <div className="flex flex-wrap items-start gap-2.5">
         {ready && <button disabled={busy} onClick={() => run("approve", { url: `/api/suppliers/${id}/status`, body: { to: "ACTIVE" } })} className={primary}>{sending === "approve" ? "Approving…" : "Approve"}</button>}
         {canSend && fixing === null && <button disabled={busy} onClick={() => send()} className={primary}>{sending === "invite" ? "Sending…" : invited ? "Send again" : "Send them the onboarding link"}</button>}
+        {onboarding && !ready && <Link href={`/dashboard/suppliers/${id}/details`} className={`${secondary} inline-flex items-center`}>Fill in for them</Link>}
         <AskReason label="Turn down" red title={`Turn down ${name}?`} note="They can't be ordered from. Whoever asked for them is told why. You can bring them back into review later." submit="Turn down" call={{ url: `/api/suppliers/${id}/status`, body: { to: "INACTIVE" } }} />
       </div>
     </div>

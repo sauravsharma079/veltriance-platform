@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
 import { getMemberOrganization } from "@/lib/tenant";
-import { wake } from "@/lib/agents/events";
+import { supplierAskedFor } from "@/lib/intake/onboarding";
 import { orgAccess } from "@/lib/org-access";
 import { PRIVATE_FIELDS, createSupplier } from "@/lib/supplier-change";
 import { failed } from "@/lib/api-error";
@@ -42,6 +42,6 @@ export async function POST(req: NextRequest) {
   const r = await createSupplier({ organizationId: a.org.id, actor: a.profile, body: await req.json().catch(() => null) });
   if (r.ok === false) return NextResponse.json({ error: r.error }, { status: r.status });
   // Procurement decides for themselves when to invite someone they add. Anyone else has just asked for it to start.
-  if (a.profile.role !== "PROCUREMENT" && a.profile.role !== "ADMIN") wake(a.org.id, "supplier-invitations", { supplierId: r.supplier.id });
+  if (a.profile.role !== "PROCUREMENT" && a.profile.role !== "ADMIN") await supplierAskedFor({ org: a.org, supplier: r.supplier, asker: a.profile.name, origin: new URL(req.url).origin }).catch(e => console.error("[suppliers] Procurement not told:", e));
   return NextResponse.json({ supplier: r.supplier }, { status: 201 });
 }

@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import type { Supplier, SupplierOnboardingProfile, SupplierDocument } from "@prisma/client";
-import { requirementsFor } from "@/lib/onboarding-requirements";
+import { DOC_TYPE_LABELS, requirementsFor } from "@/lib/onboarding-requirements";
 
 // Deterministic, explainable risk scoring across the eleven domains of the Ocriwa supplier risk
 // framework (aligned to ISO 31000 / ISO 37001 / ISO 27001-27036 / NIST CSF / OECD Due Diligence
@@ -121,7 +121,7 @@ export function computeSupplierRisk(
   if (weakMetrics.length > 0) { operational += weakMetrics.length * 15; opRationale.push(`Below-threshold performance: ${weakMetrics.map(([n, v]) => `${n} ${v}`).join(", ")}.`); }
   const hasHistory = metrics.some(([, v]) => v != null);
   const ageDays = (Date.now() - supplier.createdAt.getTime()) / 86_400_000;
-  if (!hasHistory && ageDays < 90) { operational += 15; opRationale.push("No performance history yet and onboarded recently — unproven track record."); }
+  if (!hasHistory && ageDays < 90) { operational += 15; opRationale.push("New to you, with no track record yet."); }
   if (decl) {
     if (decl.hasInsurance === false) { operational += 20; opRationale.push("Supplier declared no business/liability insurance."); }
     if (decl.hasBCP === false) { operational += 15; opRationale.push("Supplier declared no business continuity / disaster recovery plan."); }
@@ -152,7 +152,7 @@ export function computeSupplierRisk(
   const legalRationale: string[] = [];
   let legal = 0;
   const missing = requiredDocTypes.filter(t => !byType.has(t));
-  if (missing.length > 0) { legal += missing.length * 15; legalRationale.push(`Missing required regulatory document(s) for ${supplier.country ?? "this supplier's country"}: ${missing.join(", ")}.`); }
+  if (missing.length > 0) { legal += missing.length * 15; legalRationale.push(`Documents not on file yet: ${missing.map(m => DOC_TYPE_LABELS[m] ?? m).join(", ")}.`); }
   const rejected = documents.filter(d => d.status === "REJECTED");
   if (rejected.length > 0) { legal += rejected.length * 12; legalRationale.push(`${rejected.length} document(s) rejected.`); }
   const expired = documents.filter(d => d.status === "EXPIRED" || (d.expiryDate && d.expiryDate < new Date()));

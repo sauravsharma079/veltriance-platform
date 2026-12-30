@@ -15,6 +15,9 @@ export function onboardingStart(org: Org, hasEmail: boolean): Start {
   return org.agentAutonomy === "SUGGEST" ? "waits-for-ok" : "sends-itself";
 }
 
+/** Whether a supplier who forgets is reminded without anyone clicking. */
+export const remindsItself = (org: Org) => hasModule(org, "SUPPLIER_RISK") && hasModule(org, "AGENTS") && org.agentAutonomy !== "SUGGEST";
+
 /** What the requester is told will happen, before they submit. */
 export function onboardingPromise(name: string, start: Start): string {
   const first = { "sends-itself": `${name} is new, so they're emailed their onboarding link as soon as you submit.`, "waits-for-ok": `${name} is new, so their onboarding starts when you submit. Procurement sends the invitation.`, "needs-address": `${name} is new. Procurement is asked to get their contact details and onboard them.`, "by-hand": `${name} is new. Procurement is asked to onboard them.` }[start];
@@ -34,18 +37,28 @@ export async function startSupplierOnboarding(opts: { requisitionId: string; org
   const waiting = [...new Map(req.lineItems.flatMap(l => (l.supplier?.status === "PENDING_APPROVAL" ? [[l.supplier.id, l.supplier] as const] : []))).values()];
   for (const s of waiting) {
     if (s.portalInvitedAt) continue; // already under way
-    const start = onboardingStart(req.organization, !!s.contactEmail);
     if (s.contactEmail) wake(opts.organizationId, "supplier-invitations", { supplierId: s.id });
     if (s._count.requisitionLines > 0) continue; // an earlier request already told them
-    const base = publicBaseUrl(opts.origin), page = `${base}/dashboard/suppliers/${s.id}`;
-    const next = {
-      "sends-itself": `They're being emailed their onboarding link at ${s.contactEmail}. You'll hear from us when they've filled in their details and are ready for your review.`,
-      "waits-for-ok": `Their invitation is ready to go to ${s.contactEmail}. Check the address and send it with one click:\n${base}/dashboard/agents`,
-      "needs-address": `There's no email address for them yet. Add one on their page${hasModule(req.organization, "SUPPLIER_RISK") ? ", and they can be invited to fill in their details" : " and approve them when you have what you need"}.`,
-      "by-hand": hasModule(req.organization, "SUPPLIER_RISK") ? `Open their page to send them their onboarding link.` : `Open their page to check their details and approve them.`,
-    }[start];
-    const team = await prisma.user.findMany({ where: { organizationId: opts.organizationId, role: { in: ["PROCUREMENT", "ADMIN"] }, authId: { not: null }, NOT: { authId: { startsWith: "pending_" } } }, select: { name: true, email: true, role: true } });
-    const buyers = team.filter(u => u.role === "PROCUREMENT");
-    await Promise.all((buyers.length ? buyers : team).map(u => sendEmail({ to: u.email, subject: `New supplier needed: ${s.name}`, text: `Hello ${u.name},\n\n${req.requestor.name} wants to buy from ${s.name}, who isn't an approved supplier yet (${req.requisitionNumber}, ${req.title}).\n\n${next}\n\nSupplier page:\n${page}\n\nNothing can be ordered from them until you approve them. Once they and the request are both approved, the order goes out by itself.\n\n${req.organization.name}` }).catch(() => {})));
+    await tellProcurement({ organizationId: opts.organizationId, org: req.organization, supplier: s, origin: opts.origin, why: `${req.requestor.name} wants to buy from ${s.name}, who isn't an approved supplier yet (${req.requisitionNumber}, ${req.title}).`, after: "Once they and the request are both approved, the order goes out by itself." });
   }
+}
+
+/** Someone outside Procurement asked for a supplier on their own, without a request. Starts onboarding and tells Procurement. */
+export async function supplierAskedFor(opts: { org: Org & { id: string; name: string }; supplier: { id: string; name: string; contactEmail: string | null; businessJustification: string | null }; asker: string; origin?: string }): Promise<void> {
+  const { org, supplier: s } = opts;
+  if (s.contactEmail) wake(org.id, "supplier-invitations", { supplierId: s.id });
+  await tellProcurement({ organizationId: org.id, org, supplier: s, origin: opts.origin, why: `${opts.asker} asked for ${s.name} to be added as a supplier.${s.businessJustification ? `\n\nWhy: ${s.businessJustification}` : ""}`, after: `${opts.asker} is told when you decide.` });
+}
+
+async function tellProcurement(o: { organizationId: string; org: Org & { name: string }; supplier: { id: string; name: string; contactEmail: string | null }; origin?: string; why: string; after: string }): Promise<void> {
+  const { supplier: s } = o, risk = hasModule(o.org, "SUPPLIER_RISK"), start = onboardingStart(o.org, !!s.contactEmail), base = publicBaseUrl(o.origin);
+  const next = {
+    "sends-itself": `They're being emailed their onboarding link at ${s.contactEmail}. You'll hear from us when they've filled in their details and are ready for your review.`,
+    "waits-for-ok": `Their invitation is ready to go to ${s.contactEmail}. Check the address and send it with one click:\n${base}/dashboard/agents`,
+    "needs-address": `There's no email address for them yet. Add one on their page${risk ? ", and they can be invited to fill in their details" : " and approve them when you have what you need"}.`,
+    "by-hand": risk ? `Open their page to send them their onboarding link.` : `Open their page to check their details and approve them.`,
+  }[start];
+  const team = await prisma.user.findMany({ where: { organizationId: o.organizationId, role: { in: ["PROCUREMENT", "ADMIN"] }, authId: { not: null }, NOT: { authId: { startsWith: "pending_" } } }, select: { name: true, email: true, role: true } });
+  const buyers = team.filter(u => u.role === "PROCUREMENT");
+  await Promise.all((buyers.length ? buyers : team).map(u => sendEmail({ to: u.email, subject: `New supplier needed: ${s.name}`, text: `Hello ${u.name},\n\n${o.why}\n\n${next}\n\nSupplier page:\n${base}/dashboard/suppliers/${s.id}\n\nNothing can be ordered from them until you approve them. ${o.after}\n\n${o.org.name}` }).catch(() => {})));
 }

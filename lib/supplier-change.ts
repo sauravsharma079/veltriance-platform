@@ -3,6 +3,8 @@ import { z } from "zod";
 import { logAudit } from "@/lib/audit";
 import { supplierSideProblem } from "@/lib/contract-invites";
 import { sendEmail } from "@/lib/email";
+import { workspaceCurrency } from "@/lib/intake/assist";
+import { nameKey } from "@/lib/intake/supplier-match";
 import { releaseHeldOrders } from "@/lib/intake/release";
 import { rematchInvoicesForSupplier } from "@/lib/invoicing";
 import { hasModule } from "@/lib/licensing";
@@ -73,9 +75,12 @@ export async function createSupplier(opts: { organizationId: string; actor: Acto
   const d = parsed.data, { organizationId, actor } = opts;
   const wrong = d.contactEmail ? await supplierSideProblem(organizationId, [d.contactEmail]) : null;
   if (wrong) return fail(422, wrong);
-  const same = await prisma.supplier.findFirst({ where: { organizationId, OR: [{ name: { equals: d.name, mode: "insensitive" } }, ...(d.taxId ? [{ taxId: d.taxId }] : [])] }, select: { name: true, code: true } });
+  // "Acme Ltd" and "ACME Pvt. Ltd." are one company, and so are two names with the same address or tax number.
+  const onFile = await prisma.supplier.findMany({ where: { organizationId }, select: { name: true, code: true, taxId: true, contactEmail: true }, take: 5000 });
+  const same = onFile.find(s => nameKey(s.name) === nameKey(d.name) || (d.taxId && s.taxId === d.taxId) || (d.contactEmail && s.contactEmail?.toLowerCase() === d.contactEmail));
   if (same) return fail(409, `${same.name}${same.code ? ` (${same.code})` : ""} is already on file`);
-  const supplier = await withNumber("SUPPLIER", organizationId, code => prisma.supplier.create({ data: { ...d, organizationId, code, status: "PENDING_APPROVAL", onboardingStage: "REGISTRATION", currency: d.currency ?? "INR", requestedById: actor.id ?? null }, omit: PRIVATE_FIELDS }));
+  const currency = d.currency ?? await workspaceCurrency(organizationId);
+  const supplier = await withNumber("SUPPLIER", organizationId, code => prisma.supplier.create({ data: { ...d, organizationId, code, status: "PENDING_APPROVAL", onboardingStage: "REGISTRATION", currency, requestedById: actor.id ?? null }, omit: PRIVATE_FIELDS }));
   await logAudit({ organizationId, userId: actor.id, userName: actor.name, action: "CREATED", entity: "SUPPLIER", entityId: supplier.id, entityLabel: supplier.name });
   return { ok: true, supplier };
 }
