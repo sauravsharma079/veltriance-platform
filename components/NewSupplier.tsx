@@ -18,7 +18,8 @@ export function NewSupplier({ buyer, canInvite, countries, categories, steps, sa
   const [text, setText] = useState(say ?? "");
   const [reading, setReading] = useState(false);
   const [said, setSaid] = useState<{ bad: boolean; text: string } | null>(null);
-  const [known, setKnown] = useState<Omit<SupplierReply, "draft" | "unread">>({ same: [], similar: [], emailProblem: null, steps });
+  const [known, setKnown] = useState<Omit<SupplierReply, "draft" | "unread" | "otherEmails">>({ same: [], similar: [], emailProblem: null, steps });
+  const [others, setOthers] = useState<string[]>([]);
   const [made, setMade] = useState<{ id: string; note: string } | null>(null);
   const latest = useRef(0), first = useRef(false), form = useRef<HTMLFormElement>(null);
   const set = (k: keyof SupplierDraft) => (e: { target: { value: string } }) => setF(x => ({ ...x, [k]: e.target.value }));
@@ -35,7 +36,8 @@ export function NewSupplier({ buyer, canInvite, countries, categories, steps, sa
     setKnown({ same: r.same, similar: r.similar, emailProblem: r.emailProblem, steps: r.steps });
     if (!words) return;
     setF(r.draft);
-    if (r.unread) return setSaid({ bad: true, text: "I couldn't find anything new in that. Fill in the form below." });
+    setOthers(r.draft.contactEmail ? r.otherEmails : []);
+    if (r.unread) return setSaid({ bad: true, text: r.otherEmails.length > 1 ? "That seems to be about more than one supplier. Add them one at a time." : "I couldn't find anything new in that. Fill in the form below." });
     setText("");
     if (r.same.length) return;
     const open = ([["name", "their name"], ["category", "what they supply"], ["businessJustification", "why you need them"]] as const).filter(([k]) => !r.draft[k].trim()).map(([, w]) => w);
@@ -89,7 +91,8 @@ export function NewSupplier({ buyer, canInvite, countries, categories, steps, sa
             <Field label="What they supply"><input required list="supplier-categories" maxLength={200} value={f.category} onChange={set("category")} className={field} /><datalist id="supplier-categories">{categories.map(c => <option key={c} value={c} />)}</datalist></Field>
             <Field label="Country (optional)"><select value={f.country} onChange={set("country")} className={field}><option value="">They can choose it</option>{countries.map(c => <option key={c}>{c}</option>)}</select></Field>
             <Field label="Contact name (optional)"><input maxLength={200} value={f.contactName} onChange={set("contactName")} className={field} /></Field>
-            <Field label="Contact email (if you have it)"><input type="email" maxLength={200} value={f.contactEmail} onChange={set("contactEmail")} onBlur={() => ask(f)} className={field} /></Field>
+            <Field label="Contact email (if you have it)"><input type="email" maxLength={200} value={f.contactEmail} onChange={e => { setOthers([]); set("contactEmail")(e); }} onBlur={() => ask(f)} className={field} /></Field>
+            {others.length > 0 && <div className="sm:col-span-2"><Warn as="p">There was more than one address in that. Their onboarding link, where bank details are entered, goes to {f.contactEmail}. Check that&apos;s really theirs, or use {others.map((x, i) => <span key={x}>{i > 0 && " or "}<button type="button" onClick={() => { setOthers([]); const next = { ...f, contactEmail: x }; setF(next); ask(next); }} className="break-all font-medium text-brand underline underline-offset-2">{x}</button></span>)}.</Warn></div>}
             {known.emailProblem && <div className="sm:col-span-2"><Err>{known.emailProblem}</Err></div>}
             <Field label="Why do we need them?" wide><textarea required rows={2} maxLength={2000} value={f.businessJustification} onChange={set("businessJustification")} className={field} /></Field>
             {(f.contactPhone || f.website || f.city) && <><Field label="Phone"><input maxLength={50} value={f.contactPhone} onChange={set("contactPhone")} className={field} /></Field><Field label="Website"><input maxLength={200} value={f.website} onChange={set("website")} className={field} /></Field><Field label="City"><input maxLength={200} value={f.city} onChange={set("city")} className={field} /></Field></>}
