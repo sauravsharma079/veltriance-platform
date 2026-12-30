@@ -22,7 +22,7 @@ export function PageAgent() {
   useEffect(() => { if (open) { box.current?.focus(); } }, [open]);
   useEffect(() => { end.current?.scrollIntoView({ block: "nearest" }); }, [said]);
   // The pages for adding a supplier or a request are assistants themselves; the admin pages explain themselves.
-  if (["/dashboard/admin", "/dashboard/suppliers/new", "/dashboard/intake"].some(p => pathname.startsWith(p))) return null;
+  if (["/dashboard/admin", "/dashboard/suppliers/new", "/dashboard/suppliers/upload", "/dashboard/intake"].some(p => pathname.startsWith(p))) return null;
 
   const suppliers = pathname.startsWith("/dashboard/suppliers"), one = pathname.match(/^\/dashboard\/suppliers\/([0-9a-f-]{36})/)?.[1], starters = one ? ON_ONE : suppliers ? ON_SUPPLIERS : STARTERS;
   const close = () => { setOpen(false); opener.current?.focus(); };

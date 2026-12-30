@@ -45,6 +45,7 @@ model Organization {
 
   users           User[]
   suppliers       Supplier[]
+  supplierUploads SupplierUpload[]
   orderChanges    OrderChange[]
   riskFindings    RiskFinding[]
   riskExceptions  RiskException[]
@@ -395,6 +396,27 @@ enum DocumentStatus {
   VERIFIED
   REJECTED
   EXPIRED
+}
+
+// A spreadsheet of suppliers waiting for a second person. Nobody on it is a supplier until it's approved.
+model SupplierUpload {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  uploadedById   String
+  uploadedByName String
+  fileName       String
+  rows           Json         // the checked rows, see SupplierRow in lib/supplier-upload.ts
+  count          Int
+  status         String       @default("WAITING") // WAITING | APPROVED | REJECTED | WITHDRAWN
+  decidedById    String?
+  decidedByName  String?
+  decidedAt      DateTime?
+  reason         String?
+  created        Int?         // how many were added; the rest had been added in the meantime
+  createdAt      DateTime     @default(now())
+
+  @@index([organizationId, status])
 }
 
 model SupplierDocument {

@@ -23,6 +23,8 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
   return (
     <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 md:px-8 md:py-8">
       <Hero t={t} buyer={buyer} />
+      {/* A new workspace can already have something to approve, such as an uploaded supplier list. */}
+      {t.setup && t.needs.length > 0 && <NeedsList needs={t.needs} />}
       {t.setup ? <Setup {...t.setup} admin={profile.role === "ADMIN"} /> : (
         <>
           {/* With nothing to decide, the picture of where purchases stand takes the main column instead. */}

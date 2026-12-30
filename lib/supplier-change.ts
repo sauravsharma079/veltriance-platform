@@ -26,7 +26,7 @@ const fail = (status: number, error: string) => ({ ok: false as const, status, e
 export const PRIVATE_FIELDS = { bankName: true, bankAccountNumber: true, bankRoutingNumber: true, bankChangedById: true, bankChangedByName: true, bankChangedAt: true, contactChangedById: true, contactChangedByName: true, contactChangedAt: true, contactChangedFrom: true, portalTokenHash: true, customFieldAnswers: true, riskBreakdown: true, onboardingRecommendation: true } satisfies Prisma.SupplierOmit;
 
 const text = (max = 200) => z.string().trim().max(max).nullable().transform(v => v || null).optional();
-const editSchema = z.object({
+export const editSchema = z.object({
   name: z.string().trim().min(1, "A supplier needs a name").max(200).optional(),
   contactEmail: z.union([z.literal(""), z.email("That email address isn't valid")]).nullable().transform(v => v?.toLowerCase() || null).optional(),
   website: text(), code: text(50), taxId: text(50), dunsNumber: text(50), description: text(2000), tier: text(50), category: text(), subcategory: text(),

@@ -53,13 +53,14 @@ export async function getToday(user: { id: string; role: string; organizationId:
   // At least two months, for the comparison with last month.
   const from = periodStart(period, now);
 
-  const [approvals, drafts, agentActions, contracts, invoices, vendors, noSupplier, late, evaluations, findings, exceptions, changes, openReqs, openPos, openInvoices, orders, asked, decided, budgets, ending] = await Promise.all([
+  const [approvals, drafts, agentActions, contracts, invoices, vendors, lists, noSupplier, late, evaluations, findings, exceptions, changes, openReqs, openPos, openInvoices, orders, asked, decided, budgets, ending] = await Promise.all([
     approvalQueue(user),
     prisma.requisition.findMany({ where: { organizationId: org, requestorId: user.id, status: "DRAFT" }, orderBy: { createdAt: "asc" }, take: 20 }),
     when(buyer && has("AGENTS"), () => pendingActions(org, getAgent)),
     when(user.role !== "REQUESTOR" && has("CONTRACTS"), () => prisma.contract.findMany({ where: { organizationId: org, status: "PENDING_APPROVAL", ownerId: { not: user.id }, OR: [{ approverId: user.id }, { approverId: null }] }, orderBy: { updatedAt: "asc" }, take: 50 })),
     when(buyer && has("INVOICING"), () => prisma.invoice.findMany({ where: { organizationId: org, OR: [{ status: "EXCEPTION" }, { status: "MATCHED", OR: [{ createdById: { not: user.id } }, { source: "SUPPLIER" }] }] }, include: { supplier: { select: { name: true } } }, orderBy: { createdAt: "asc" }, take: 50 })),
     when(buyer, () => prisma.supplier.findMany({ where: { organizationId: org, status: "PENDING_APPROVAL", portalSubmittedAt: { not: null } }, orderBy: { portalSubmittedAt: "asc" }, take: 50 })),
+    when(buyer, () => prisma.supplierUpload.findMany({ where: { organizationId: org, status: "WAITING", uploadedById: { not: user.id } }, orderBy: { createdAt: "asc" }, take: 20, select: { id: true, count: true, uploadedByName: true, createdAt: true } })),
     when(buyer, () => prisma.purchaseOrder.findMany({ where: { organizationId: org, status: "DRAFT" }, include: { supplier: { select: { name: true } } }, orderBy: { createdAt: "asc" }, take: 50 })),
     prisma.purchaseOrder.findMany({ where: { organizationId: org, ...ownPo, status: { in: ["SENT", "ACKNOWLEDGED", "PARTIALLY_RECEIVED"] }, expectedDelivery: { lt: new Date(now.getTime() - DAY) } }, include: { supplier: { select: { name: true } } }, orderBy: { expectedDelivery: "asc" }, take: 50 }),
     when(buyer && has("SOURCING"), () => prisma.sourcingEvent.findMany({ where: { organizationId: org, status: "EVALUATION" }, orderBy: { updatedAt: "asc" }, take: 50 })),
@@ -85,6 +86,7 @@ export async function getToday(user: { id: string; role: string; organizationId:
     ...contracts.map(c => ({ id: `co-${c.id}`, action: "Approve", title: c.title, detail: `Contract ${c.contractNumber}`, href: `/dashboard/contracts/${c.id}`, since: c.updatedAt })),
     ...invoices.filter(i => !proposed.has(i.id)).map(i => ({ id: `in-${i.id}`, action: i.status === "EXCEPTION" ? "Resolve" : "Approve", title: `Invoice ${i.invoiceNumber} from ${i.supplier.name}`, detail: i.status === "EXCEPTION" ? "Doesn't match the order or the delivery" : "Matches the order and the delivery", href: `/dashboard/invoices/${i.id}`, since: i.createdAt, amount: Number(i.totalAmount), currency: i.currency })),
     ...vendors.map(v => ({ id: `ve-${v.id}`, action: "Review", title: v.name, detail: "New supplier has finished onboarding", href: `/dashboard/suppliers/${v.id}`, since: v.portalSubmittedAt ?? v.createdAt })),
+    ...lists.map(u => ({ id: `su-${u.id}`, action: "Approve", title: `${u.count} supplier${u.count === 1 ? "" : "s"} from ${u.uploadedByName}`, detail: "An uploaded list of suppliers you already work with", href: `/dashboard/suppliers/upload/${u.id}`, since: u.createdAt })),
     ...noSupplier.map(p => ({ id: `po-${p.id}`, action: p.supplier ? "Send" : "Assign", title: p.supplier ? `${p.poNumber} to ${p.supplier.name}` : `${p.poNumber} has no supplier`, detail: p.supplier ? "Order is ready but hasn't been sent" : "Choose who to buy from", href: `/dashboard/purchase-orders/${p.id}`, since: p.createdAt, amount: Number(p.totalAmount), currency: p.currency })),
     ...late.map(p => ({ id: `la-${p.id}`, action: "Chase", title: `${p.poNumber}${p.supplier ? ` from ${p.supplier.name}` : ""}`, detail: "Delivery is overdue", href: `/dashboard/purchase-orders/${p.id}`, since: p.expectedDelivery!, amount: Number(p.totalAmount), currency: p.currency })),
     ...evaluations.filter(e => !proposed.has(e.id)).map(e => ({ id: `ev-${e.id}`, action: "Award", title: e.title, detail: `Bidding on ${e.eventNumber} has closed`, href: `/dashboard/sourcing/${e.id}`, since: e.updatedAt })),

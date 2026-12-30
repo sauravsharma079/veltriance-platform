@@ -2,7 +2,6 @@ import type { Prisma } from "@prisma/client";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { RiskPill, SupplierStatusPill } from "@/components/StatusPill";
-import { UploadSuppliers } from "@/components/UploadSuppliers";
 import { ago } from "@/lib/format";
 import { hasModule } from "@/lib/licensing";
 import { prisma } from "@/lib/prisma";
@@ -29,7 +28,8 @@ export default async function SuppliersPage({ searchParams }: { searchParams: Pr
   const view = views.find(v => v.key === params.view) ?? views[0];
   const q = (params.q ?? "").trim().slice(0, 100);
   const base: Prisma.SupplierWhereInput = { organizationId: organization.id, ...(q && { AND: [{ OR: (["name", "code", "category", "city"] as const).map(f => ({ [f]: { contains: q, mode: "insensitive" } })) }] }) };
-  const [rows, ...counts] = await Promise.all([
+  const [lists, rows, ...counts] = await Promise.all([
+    buyer ? prisma.supplierUpload.findMany({ where: { organizationId: organization.id, status: "WAITING" }, orderBy: { createdAt: "asc" }, take: 5, select: { id: true, count: true, uploadedById: true, uploadedByName: true } }) : [],
     prisma.supplier.findMany({ where: { ...base, ...view.where }, orderBy: view.key === "review" ? { createdAt: "asc" } : [{ preferred: "desc" }, { name: "asc" }], take: LIMIT, select: { id: true, name: true, code: true, category: true, city: true, country: true, status: true, preferred: true, riskLevel: true, createdAt: true, portalSubmittedAt: true, portalInvitedAt: true } }),
     ...views.map(v => prisma.supplier.count({ where: { ...base, ...v.where } })),
   ]);
@@ -41,10 +41,12 @@ export default async function SuppliersPage({ searchParams }: { searchParams: Pr
       <header className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-2xl font-semibold text-gray-900">Suppliers</h1>
         <div className="flex flex-wrap gap-2.5">
-          {buyer && <UploadSuppliers />}
+          {buyer && <Link href="/dashboard/suppliers/upload" className="inline-flex h-10 items-center rounded-lg border border-gray-300 bg-white px-4 text-sm font-medium text-gray-700 transition-colors hover:border-gray-400">Upload a list</Link>}
           <Link href="/dashboard/suppliers/new" className="inline-flex h-10 items-center rounded-lg bg-brand px-4 text-sm font-semibold text-white transition-colors hover:bg-brand-hover">{buyer ? "Add a supplier" : "Ask for a supplier"}</Link>
         </div>
       </header>
+
+      {lists.length > 0 && <ul className="mt-5 space-y-2">{lists.map(l => <li key={l.id}><Link href={`/dashboard/suppliers/upload/${l.id}`} className="block rounded-xl border border-brand/25 bg-white px-5 py-3.5 text-sm hover:bg-brand-soft"><span className="font-medium text-gray-900">{l.uploadedById === profile.id ? `Your list of ${l.count} is waiting for a colleague` : `${l.uploadedByName} uploaded ${l.count} supplier${l.count === 1 ? "" : "s"} for you to approve`}</span></Link></li>)}</ul>}
 
       <form action="/dashboard/suppliers" role="search" className="mt-5 flex max-w-md gap-2.5">
         {view.key !== "all" && <input type="hidden" name="view" value={view.key} />}

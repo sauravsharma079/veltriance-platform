@@ -1,20 +1,13 @@
 "use client";
 import { useState, useRef, useCallback } from "react";
-import { Upload, Building2, List, Tag, CheckCircle, AlertCircle, Download, X } from "lucide-react";
+import { Upload, List, Tag, CheckCircle, AlertCircle, Download, X } from "lucide-react";
 import { errorMessage } from "@/lib/errors";
 import { request } from "@/lib/request";
 
 type UploadResult = { created?:number; updated?:number; skipped?:number; errors?:string[]; total?:number; };
-type Tab = "suppliers"|"lookups"|"catalogs";
+type Tab = "lookups"|"catalogs";
 
 const TEMPLATES: Record<Tab, { headers: string[]; example: string[][] }> = {
-  suppliers: {
-    headers: ["name","code","category","contactEmail","contactName","contactPhone","city","country","tier","paymentTerms"],
-    example: [
-      ["Tata Consultancy Services","SUP-201","IT Services","vendor@tcs.com","Amit Verma","+91-22-6778-9999","Mumbai","India","Tier 1","Net 30"],
-      ["Infosys Limited","SUP-202","Consulting","vendor@infosys.com","Priya Sharma","+91-80-2852-0261","Bengaluru","India","Tier 1","Net 45"],
-    ]
-  },
   lookups: {
     headers: ["type","code","label","sortOrder"],
     example: [
@@ -57,7 +50,7 @@ function downloadTemplate(tab: Tab) {
 }
 
 export default function UploadPage() {
-  const [tab, setTab] = useState<Tab>("suppliers");
+  const [tab, setTab] = useState<Tab>("lookups");
   const [dragging, setDragging] = useState(false);
   const [file, setFile] = useState<File|null>(null);
   const [preview, setPreview] = useState<Record<string,string>[]>([]);
@@ -102,7 +95,6 @@ export default function UploadPage() {
 
       let endpoint = "";
       let body: any = { rows };
-      if (tab === "suppliers")  endpoint = "/api/upload/suppliers";
       if (tab === "lookups")    endpoint = "/api/upload/lookups";
       if (tab === "catalogs")   { endpoint = "/api/upload/catalog-items"; body = { catalogId: selectedCatalog, rows }; }
 
@@ -118,7 +110,6 @@ export default function UploadPage() {
   }
 
   const TABS: { id:Tab; label:string; icon:any; desc:string }[] = [
-    { id:"suppliers", label:"Suppliers",     icon:Building2, desc:"Bulk onboard vendors" },
     { id:"lookups",   label:"Lookup Values", icon:List,      desc:"Departments, GL accounts, etc." },
     { id:"catalogs",  label:"Catalog Items", icon:Tag,       desc:"Add products to a catalog" },
   ];
@@ -127,7 +118,7 @@ export default function UploadPage() {
     <div className="min-h-page bg-canvas">
       <div className="bg-white border-b border-gray-100 px-8 py-5">
         <div className="flex items-center justify-between">
-          <div><h1 className="text-lg font-bold text-gray-900">Bulk Upload</h1><p className="text-xs text-gray-400 mt-0.5">Import data via CSV — suppliers, lookups, catalog items</p></div>
+          <div><h1 className="text-lg font-bold text-gray-900">Bulk Upload</h1><p className="text-xs text-gray-400 mt-0.5">Import lookups and catalog items from a CSV file</p></div>
           <button onClick={() => downloadTemplate(tab)} className="flex items-center gap-2 text-xs font-semibold text-brand border border-brand/20 px-4 py-2 rounded-xl hover:bg-brand/5">
             <Download className="size-3.5"/>Download Template
           </button>

@@ -112,7 +112,7 @@ const API_ENDPOINTS = [
   },
   {
     method: "POST", path: "/api/upload/suppliers", auth: true, scope: "suppliers:write",
-    description: "Add several suppliers at once. They start in onboarding. Duplicates (same code, tax ID or name) are skipped.",
+    description: "Add up to 2,000 suppliers at once. They start in onboarding. Duplicates (same name, code, tax ID or email) are skipped.",
     body: `{\n  "rows": [\n    { "name": "Acme Corp", "category": "IT Hardware", "contactEmail": "vendor@acme.com" }\n  ]\n}`,
     response: `{ "created": 1, "skipped": 0, "errors": [] }`,
   },

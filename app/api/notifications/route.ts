@@ -87,6 +87,8 @@ export async function GET() {
   if (profile.role === "PROCUREMENT" || profile.role === "ADMIN") {
     const ready = await prisma.supplier.findMany({ where: { organizationId: orgId, status: "PENDING_APPROVAL", portalSubmittedAt: { not: null } }, select: { id: true, name: true, portalSubmittedAt: true }, orderBy: { portalSubmittedAt: "asc" }, take: 20 });
     for (const v of ready) vendorReviews.push({ id: `vendor-review-${v.id}`, type: "vendor_review", title: "Vendor ready for review", body: `${v.name} has completed onboarding`, href: `/dashboard/suppliers/${v.id}`, urgent: true, createdAt: v.portalSubmittedAt!.toISOString() });
+    const lists = await prisma.supplierUpload.findMany({ where: { organizationId: orgId, status: "WAITING", uploadedById: { not: profile.id } }, select: { id: true, count: true, uploadedByName: true, createdAt: true }, orderBy: { createdAt: "asc" }, take: 20 });
+    for (const u of lists) vendorReviews.push({ id: `supplier-list-${u.id}`, type: "vendor_review", title: "Supplier list to approve", body: `${u.uploadedByName} uploaded ${u.count} supplier${u.count === 1 ? "" : "s"}`, href: `/dashboard/suppliers/upload/${u.id}`, urgent: true, createdAt: u.createdAt.toISOString() });
   }
 
   // Invoices needing a decision, and deliveries that should have arrived by now.
