@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { publicBaseUrl } from "@/lib/contracts";
 import { scoreBids, WEIGHTS } from "@/lib/sourcing";
 import { defineTool, type AgentDef } from "@/lib/agents/runtime";
 
@@ -45,7 +46,7 @@ const getBids = defineTool({
 const saveEvaluation = defineTool({
   name: "save_evaluation",
   description: "Records your evaluation on the event so the buyer sees it beside the comparison. The buyer makes the award decision; you only recommend. recommendedInviteId must be an inviteId from get_bids.",
-  risk: "write",
+  risk: "write", gate: "free",
   input: z.object({
     eventId: z.string().min(1),
     summary: z.string().min(40).max(2000),
@@ -63,16 +64,43 @@ const saveEvaluation = defineTool({
       where: { id: e.id },
       data: { evaluation: { summary: input.summary, recommendedInviteId: input.recommendedInviteId, notes, evaluatedAt: new Date().toISOString(), by: "Bid Evaluator agent" } as Prisma.InputJsonValue },
     });
+    // The decision, ready to take with one click. An earlier proposal for this event gives way to it.
+    const winner = await prisma.sourcingInvite.findUniqueOrThrow({ where: { id: input.recommendedInviteId }, select: { name: true, bid: { select: { totalAmount: true } } } });
+    await prisma.agentAction.updateMany({ where: { organizationId: ctx.organizationId, tool: "award_bid", status: "PENDING", input: { path: ["eventId"], equals: e.id } }, data: { status: "REJECTED", error: "Replaced by a newer evaluation" } });
+    await prisma.agentAction.create({ data: { organizationId: ctx.organizationId, runId: ctx.runId, agentKey: "bid-evaluator", tool: "award_bid", rationale: `Best overall bid on ${e.eventNumber}`, input: { eventId: e.id, eventTitle: e.title, inviteId: input.recommendedInviteId, supplierName: winner.name, amount: Number(winner.bid!.totalAmount), currency: e.currency, reason: input.summary.slice(0, 1000) } } });
     return { saved: true, notes: notes.length };
   },
+});
+
+const awardBid = defineTool({
+  name: "award_bid",
+  description: "Awards the event to the recommended bidder.",
+  risk: "write", gate: "ask", hidden: true,
+  input: z.object({ eventId: z.string().min(1), eventTitle: z.string(), inviteId: z.string().min(1), supplierName: z.string(), amount: z.number(), currency: z.string(), reason: z.string().max(1000) }),
+  async run(ctx, input) {
+    if (!ctx.by) throw new Error("A person has to make the award");
+    const bid = await prisma.sourcingBid.findUnique({ where: { inviteId: input.inviteId }, select: { totalAmount: true } });
+    if (Number(bid?.totalAmount) !== input.amount) throw new Error("That bid has changed since this was proposed. Look at the bids again");
+    const { transitionEvent } = await import("@/lib/sourcing-actions");
+    const org = await prisma.organization.findUniqueOrThrow({ where: { id: ctx.organizationId }, select: { id: true, name: true } });
+    const r = await transitionEvent({ org, profile: ctx.by, id: input.eventId, action: "award", inviteId: input.inviteId, reason: input.reason, origin: publicBaseUrl() });
+    const j = r.json as { error?: string; warnings?: string[]; purchaseOrderId?: string | null };
+    if (r.status !== 200) throw new Error(j.error ?? "The award couldn't be made");
+    return { awarded: input.supplierName, purchaseOrderId: j.purchaseOrderId ?? null, warnings: j.warnings ?? [] };
+  },
+  stillNeeded: async (ctx, input) => (await prisma.sourcingEvent.count({ where: { id: input.eventId, organizationId: ctx.organizationId, status: "EVALUATION" } })) > 0,
 });
 
 export const bidEvaluator: AgentDef = {
   key: "bid-evaluator",
   title: "Bid Evaluator",
-  description: "Compares the bids on an event — price, lead time, terms, answers and supplier risk — and recommends a winner with its reasoning. The buyer still decides the award.",
+  description: "Compares the bids on an event — price, lead time, terms, answers and supplier risk — and recommends a winner with its reasoning. You make the award with one click, or choose someone else.",
   module: "SOURCING",
-  schedule: null,
+  schedule: null, stage: "sourcing", starts: "When bidding closes",
+  async backlog(organizationId) {
+    const events = await prisma.sourcingEvent.findMany({ where: { organizationId, status: "EVALUATION", evaluation: { equals: Prisma.DbNull }, invites: { some: { bid: { isNot: null } } } }, select: { id: true }, orderBy: { updatedAt: "asc" }, take: 20 });
+    return events.map(e => ({ eventId: e.id }));
+  },
   maxSteps: 5,
   requireWriteBeforeFinish: true,
   timeBudgetMs: 120_000,
@@ -81,5 +109,5 @@ export const bidEvaluator: AgentDef = {
   instructions: `You evaluate supplier bids for a buyer. Call get_bids, then call save_evaluation ONCE.
 Base your recommendation on the facts returned, starting from the deterministic score (price ${WEIGHTS.price}%, lead time ${WEIGHTS.leadTime}%, supplier risk ${WEIGHTS.risk}%). You may recommend a bid other than the top-scored one, but say exactly why. Look for and mention: a price far below the buyer's target or the other bids (a possible mistake or a corner being cut), missing lead times, short bid validity, unfavourable payment terms, high or unknown supplier risk, a blocked or inactive supplier, concerning answers to the questions, and bids that miss items. Keep the summary to a few short paragraphs a busy buyer can act on, and add a short note for each bidder. Use only numbers from the tool result. You recommend; you do not award.`,
   kickoff: input => `Event ID: ${input?.eventId}. Evaluate the bids and save your recommendation.`,
-  tools: [getBids, saveEvaluation],
+  tools: [getBids, saveEvaluation, awardBid],
 };

@@ -94,7 +94,7 @@ export const rfqAssistant: AgentDef = {
   title: "RFQ Assistant",
   description: "Turns a sourcing brief into a structured request — the items to quote and the questions to ask — and shortlists the best-fit suppliers from your supplier list.",
   module: "SOURCING",
-  schedule: null,
+  schedule: null, stage: "sourcing", starts: "When you start a request for quotes",
   maxSteps: 8,
   requireWriteBeforeFinish: true,
   timeBudgetMs: 120_000, // free-tier models can be slow and rate-limited

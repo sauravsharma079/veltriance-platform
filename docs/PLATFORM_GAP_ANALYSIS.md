@@ -19,7 +19,7 @@ competitor column as a directional checklist, not a verified feature matrix.
 | Contracts | Built | Drafting, clause playbook, negotiation, link-based e-signature, repository, renewal alerts. Native signature only (no DocuSign). No obligation tracking. |
 | Purchase orders | Built | Auto-raised on approval, email/cXML/manual transmission, change orders. One PO per requisition (schema constraint), so multi-supplier requisitions are not split. |
 | Receiving & invoices | Built | Goods receipt, three-way match with tolerances, auto-approve clean matches, exceptions with override. Invoices are keyed in by staff: no supplier submission, no OCR, no credit notes, no payment run. |
-| Agents | Built (batch) | Document chaser, contract negotiator, renewal watch, RFQ assistant, bid evaluator, onboarding agent; approval inbox and autonomy levels. Run manually or daily — **not event-driven**. |
+| Agents | Built (starts by itself) | Document chaser, contract negotiator, renewal watch, RFQ assistant, bid evaluator, onboarding agent, request reviewer, order follow-up, invoice resolver; approval inbox and autonomy levels. Started by what happens (`lib/agents/events.ts`), with a daily run that catches anything missed. |
 | Licensing | Built | Per-module licences, seat limits, operator API. No billing, no vendor admin UI. |
 
 ## 2. Gaps, by what blocks a sale

@@ -1,4 +1,6 @@
 import { prisma } from "@/lib/prisma";
+import { hasModule } from "@/lib/licensing";
+import { requestBrief } from "@/lib/request-brief";
 import { sendEmail } from "@/lib/email";
 import { publicBaseUrl } from "@/lib/contracts";
 import { signLink, verifyLink } from "@/lib/signed-links";
@@ -34,7 +36,7 @@ const signedIn = { AND: [{ authId: { not: null } }, { NOT: { authId: { startsWit
 async function currentGroup(requisitionId: string) {
   const req = await prisma.requisition.findUnique({
     where: { id: requisitionId },
-    include: { approvalSteps: { orderBy: { sequence: "asc" } }, requestor: { select: { id: true, name: true, email: true, managerId: true } }, organization: { select: { name: true, approvalReminderHours: true, approvalEscalationHours: true } } },
+    include: { approvalSteps: { orderBy: { sequence: "asc" } }, requestor: { select: { id: true, name: true, email: true, managerId: true } }, organization: { select: { name: true, approvalReminderHours: true, approvalEscalationHours: true, licensedModules: true, licenseExpiresAt: true } } },
   });
   if (!req) return null;
   const pending = req.approvalSteps.filter(s => s.status === "PENDING");
@@ -75,10 +77,11 @@ const money = (n: unknown, c: string) => `${c} ${Number(String(n)).toLocaleStrin
 async function emailApprovers(g: NonNullable<Awaited<ReturnType<typeof currentGroup>>>, to: Person[], origin: string | undefined, kind: "request" | "reminder", waitedHours?: number) {
   const { req } = g;
   const base = publicBaseUrl(origin);
+  const brief = hasModule(req.organization, "AGENTS") ? await requestBrief(req.id, req.organizationId).catch(() => []) : [];
   let emailed = 0, failed = 0; let note: string | undefined;
   for (const p of to) {
     const link = `${base}/approve/${makeApprovalToken({ requisitionId: req.id, userId: p.id, sequence: g.sequence })}`;
-    const text = `Hello ${p.name},\n\n${kind === "reminder" ? `A reminder: this request has been waiting ${waitedHours ? `${Math.round(waitedHours)} hours` : "a while"} for your decision.` : `${req.requestor.name} has submitted a request that needs your approval.`}\n\n${req.title} (${req.requisitionNumber})\nAmount: ${money(req.totalAmount, req.currency)}${req.category ? `\nCategory: ${req.category}` : ""}${req.department ? `\nDepartment: ${req.department}` : ""}${req.businessJustification ? `\nWhy: ${req.businessJustification.slice(0, 300)}` : ""}${req.policyException ? `\n⚠ Flagged as a policy exception${req.policyExceptionNote ? `: ${req.policyExceptionNote}` : ""}` : ""}\n\nReview and decide in one click — no login needed:\n${link}\n\nThis link is personal to you and works until the request is decided or ${LINK_DAYS} days pass. Please don't forward it.\n\n${req.organization.name}`;
+    const text = `Hello ${p.name},\n\n${kind === "reminder" ? `A reminder: this request has been waiting ${waitedHours ? `${Math.round(waitedHours)} hours` : "a while"} for your decision.` : `${req.requestor.name} has submitted a request that needs your approval.`}\n\n${req.title} (${req.requisitionNumber})\nAmount: ${money(req.totalAmount, req.currency)}${req.category ? `\nCategory: ${req.category}` : ""}${req.department ? `\nDepartment: ${req.department}` : ""}${req.businessJustification ? `\nWhy: ${req.businessJustification.slice(0, 300)}` : ""}${req.policyException ? `\n⚠ Flagged as a policy exception${req.policyExceptionNote ? `: ${req.policyExceptionNote}` : ""}` : ""}${brief.length ? `\n\nWorth knowing:\n${brief.map(b => `  • ${b.text}`).join("\n")}` : ""}\n\nReview and decide in one click — no login needed:\n${link}\n\nThis link is personal to you and works until the request is decided or ${LINK_DAYS} days pass. Please don't forward it.\n\n${req.organization.name}`;
     const r = await sendEmail({ to: p.email, subject: `${kind === "reminder" ? "Reminder: " : ""}Approval needed: ${req.title} (${money(req.totalAmount, req.currency)})`, text });
     if (r.sent === false) { failed++; note = r.reason; } else emailed++;
   }

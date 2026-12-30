@@ -7,6 +7,9 @@ import { EVENT_TYPES, closeOverdueEvents, scoreBids } from "@/lib/sourcing";
 import { itemSchema } from "@/lib/sourcing-schema";
 import { problem } from "@/lib/errors";
 
+// Leaves time for the agent this may start, which works after the answer has been sent.
+export const maxDuration = 300;
+
 type Ctx = { params: Promise<{ id: string }> };
 
 export async function GET(_req: NextRequest, ctx: Ctx) {

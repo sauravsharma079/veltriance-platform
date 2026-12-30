@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { wake } from "@/lib/agents/events";
 import { logAudit } from "@/lib/audit";
 import { sendEmail } from "@/lib/email";
 import { publicBaseUrl } from "@/lib/contracts";
@@ -10,6 +11,9 @@ import { checklistFor, saveOnboardingProfile, DECLARATIONS, OPTIONAL_DOC_TYPES }
 import { requirementsFor, SUPPORTED_COUNTRIES, DOC_TYPE_LABELS } from "@/lib/onboarding-requirements";
 import { recomputeAndSaveSupplierRisk } from "@/lib/supplier-risk";
 import { problem } from "@/lib/errors";
+
+// Leaves time for the agent this may start, which works after the answer has been sent.
+export const maxDuration = 300;
 
 /**
  * Unauthenticated endpoint behind a vendor's personal onboarding link. The token is 256 bits of
@@ -100,6 +104,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ token: str
   await prisma.supplier.update({ where: { id: sup.id }, data: { portalSubmittedAt: new Date(), onboardingStage: "COMPLIANCE_REVIEW" } });
   await recomputeAndSaveSupplierRisk(sup.id);
   await audit({ portal: "submitted for review" });
+  wake(sup.organizationId, "onboarding-agent");
 
   // Tell the people who can approve. Best effort — the in-app notification is the backstop.
   const team = await prisma.user.findMany({ where: { organizationId: sup.organizationId, role: { in: ["ADMIN", "PROCUREMENT"] }, AND: [{ authId: { not: null } }, { NOT: { authId: { startsWith: "pending_" } } }] }, select: { name: true, email: true } });

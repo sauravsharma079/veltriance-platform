@@ -1,3 +1,4 @@
+import { wake } from "@/lib/agents/events";
 import type { SourcingStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { publicBaseUrl } from "@/lib/contracts";
@@ -18,11 +19,14 @@ export function bidUrl(token: string, fallbackOrigin?: string): string {
 
 /** Moves OPEN events whose deadline has passed to EVALUATION. Deterministic — no model involved. */
 export async function closeOverdueEvents(organizationId?: string) {
-  const res = await prisma.sourcingEvent.updateMany({
-    where: { status: "OPEN", deadline: { lt: new Date() }, ...(organizationId && { organizationId }) },
-    data: { status: "EVALUATION" },
-  });
-  return res.count;
+  const due = await prisma.sourcingEvent.findMany({ where: { status: "OPEN", deadline: { lt: new Date() }, ...(organizationId && { organizationId }) }, select: { id: true, organizationId: true } });
+  let closed = 0;
+  for (const e of due) {
+    // The deadline is checked again: it may have been extended a moment ago.
+    const { count } = await prisma.sourcingEvent.updateMany({ where: { id: e.id, status: "OPEN", deadline: { lt: new Date() } }, data: { status: "EVALUATION" } });
+    if (count) { closed++; wake(e.organizationId, "bid-evaluator", { eventId: e.id }); }
+  }
+  return closed;
 }
 
 // ─── Bid scoring ─────────────────────────────────────────────────────────────

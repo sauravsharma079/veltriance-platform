@@ -1,3 +1,4 @@
+import { wake } from "@/lib/agents/events";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { RequisitionStatus, ApprovalStepType, RequisitionPriority, Prisma } from "@prisma/client";
@@ -243,6 +244,7 @@ export async function POST(req: NextRequest) {
       details: { source: d.intakeSource, totalAmount, status: requisition.status },
     });
 
+    if (approvalSteps.length > 0) wake(organization.id, "request-reviewer", { requisitionId: requisition.id });
     if (approvalSteps.length > 0) await notifyCurrentApprovers({ requisitionId: requisition.id, origin: req.nextUrl.origin }).catch(e => console.error("[intake] approver notification failed:", e));
     else {
       // Approved outright by policy: record who decided (nobody — a rule did) and carry straight on.

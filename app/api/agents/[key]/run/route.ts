@@ -17,7 +17,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ key: strin
   if (!def) return NextResponse.json({ error: "Unknown agent" }, { status: 404 });
   if (!hasModule(a.org, def.module))
     return NextResponse.json({ error: `${def.title} isn't included in your license.`, code: "MODULE_NOT_LICENSED", module: def.module }, { status: 403 });
-  if (!llmConfigured())
+  if (!def.plan && !llmConfigured())
     return NextResponse.json({ error: "AI isn't set up on this site yet, so agents can't run" }, { status: 503 });
   let input: Record<string, unknown> | undefined;
   if (def.inputSchema) {

@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import type { Invoice } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { wake } from "@/lib/agents/events";
 import { logAudit } from "@/lib/audit";
 import { sendEmail } from "@/lib/email";
 import { money } from "@/lib/format";
@@ -55,6 +56,7 @@ export async function matchInvoice(invoiceId: string, { mayApprove = true } = {}
     data: { status: auto ? "APPROVED" : result.status, matchResult: result as unknown as Prisma.InputJsonValue, ...(auto && { approvedAt: new Date(), approvedById: null, approvalNote: "Approved automatically, because everything matched" }) },
   });
   if (moved.count > 0 && auto) await logAudit({ organizationId: inv.organizationId, userName: "Auto-match", action: "APPROVED", entity: "INVOICE", entityId: inv.id, entityLabel: `${inv.internalNumber} (${inv.invoiceNumber})`, details: { auto: true } });
+  if (moved.count > 0 && result.status === "EXCEPTION") wake(inv.organizationId, "invoice-resolver", { invoiceId: inv.id });
   const fresh = await prisma.invoice.findUniqueOrThrow({ where: { id: inv.id } });
   return { invoice: fresh, result, autoApproved: moved.count > 0 && auto };
 }

@@ -1,4 +1,5 @@
 "use client";
+import { describeAction } from "@/lib/agents/describe";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -156,7 +157,8 @@ export default function SourcingEventPage() {
       {shown.map(p => (
         <div key={p.id} className="bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-2">
           <p className="text-sm font-medium text-amber-900 flex items-center gap-1.5"><Sparkles className="size-4" />
-            {p.tool === "propose_items" ? "The assistant proposes these items and questions" : p.tool === "propose_invites" ? "The assistant suggests inviting these suppliers" : "The assistant proposes an evaluation"}</p>
+            {p.tool === "propose_items" ? "The assistant proposes these items and questions" : p.tool === "propose_invites" ? "The assistant suggests inviting these suppliers" : p.tool === "award_bid" ? describeAction(p).title : "The assistant proposes an evaluation"}</p>
+          {p.tool === "award_bid" && <p className="text-xs text-gray-700 whitespace-pre-wrap">{describeAction(p).body} {describeAction(p).note}</p>}
           {p.tool === "propose_items" && (
             <div className="text-xs text-gray-700 space-y-1">
               {(p.input.items as { description: string; quantity: number; unit?: string; specification?: string }[]).map((it, i) => <p key={i}>• {it.description} — {it.quantity}{it.unit ? ` ${it.unit}` : ""}{it.specification ? <span className="text-gray-400"> ({it.specification})</span> : null}</p>)}
@@ -166,7 +168,7 @@ export default function SourcingEventPage() {
           {p.tool === "propose_invites" && <p className="text-xs text-gray-700">{(p.input.supplierIds as string[]).length} supplier(s). {String(p.input.rationale ?? "")}</p>}
           {p.tool === "save_evaluation" && <p className="text-xs text-gray-700 whitespace-pre-wrap">{String(p.input.summary ?? "")}</p>}
           <div className="flex gap-2">
-            <button disabled={!!busy} onClick={() => decide(p.id, "approve")} className={primary}>{busy === `p-${p.id}` ? "Applying…" : "Approve & apply"}</button>
+            <button disabled={!!busy} onClick={() => decide(p.id, "approve")} className={primary}>{busy === `p-${p.id}` ? "Applying…" : p.tool === "award_bid" ? "Award it" : "Approve & apply"}</button>
             <button disabled={!!busy} onClick={() => decide(p.id, "reject")} className={ghost}>Reject</button>
           </div>
         </div>

@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { writeToSupplier } from "@/lib/agents/contact";
 import { defineTool, type AgentDef } from "@/lib/agents/runtime";
 
-const AGENT_NAME = "Ocriwa Agent";
-const SENT_AS = { in: [AGENT_NAME, "Veltriance Agent"] }; // its name before the rename, so nobody is chased twice
+const AGENT_NAME = "Document Chaser";
+const SENT_AS = { in: [AGENT_NAME, "Ocriwa Agent", "Veltriance Agent"] }; // earlier names, so nobody is chased twice
 const COOLDOWN_DAYS = 7;   // never message the same supplier more often than this
 const WINDOW_DAYS = 30;    // "expiring soon" horizon
 
@@ -29,7 +30,7 @@ const listExpiringDocuments = defineTool({
         supplier: {
           organizationId: ctx.organizationId,
           id: { notIn: alreadyQueued },
-          status: { in: ["ACTIVE", "PENDING_APPROVAL"] },
+          status: { in: ["ACTIVE", "PENDING_APPROVAL"] }, contactEmail: { not: null },
           messages: { none: { fromPortal: false, senderName: SENT_AS, createdAt: { gte: daysAgo(COOLDOWN_DAYS) } } },
         },
         OR: [{ expiryDate: { lte: daysAhead(WINDOW_DAYS) } }, { status: "REJECTED" }],
@@ -53,7 +54,7 @@ const listExpiringDocuments = defineTool({
 
 const sendSupplierMessage = defineTool({
   name: "send_supplier_message",
-  description: "Sends one message to a supplier in their portal thread asking them to renew or resubmit documents. Send ONE message per supplier covering all of that supplier's documents. Be polite, specific (name each document and its date/issue) and brief.",
+  description: "Emails a supplier asking them to renew or resubmit documents. Send ONE message per supplier covering all of that supplier's documents. Be polite, specific (name each document and its date/issue) and brief.",
   risk: "write",
   input: z.object({
     supplierId: z.string().min(1),
@@ -64,19 +65,18 @@ const sendSupplierMessage = defineTool({
     // These checks are the real safety net, whatever the model decides.
     const supplier = await prisma.supplier.findFirst({
       where: { id: input.supplierId, organizationId: ctx.organizationId },
-      select: { id: true, name: true, status: true },
+      select: { id: true, name: true, status: true, contactEmail: true },
     });
     if (!supplier) throw new Error("Supplier not found");
     if (supplier.status === "BLOCKED" || supplier.status === "INACTIVE") throw new Error(`${supplier.name} is ${supplier.status.toLowerCase()} — not contacting`);
+    if (!supplier.contactEmail) throw new Error(`${supplier.name} has no contact email on file`);
     const recent = await prisma.supplierMessage.findFirst({
       where: { supplierId: supplier.id, fromPortal: false, senderName: SENT_AS, createdAt: { gte: daysAgo(COOLDOWN_DAYS) } },
     });
     if (recent) throw new Error(`${supplier.name} was already contacted in the last ${COOLDOWN_DAYS} days`);
 
-    const message = await prisma.supplierMessage.create({
-      data: { supplierId: supplier.id, fromPortal: false, senderName: AGENT_NAME, subject: input.subject, body: input.body },
-    });
-    return { messageId: message.id, supplier: supplier.name };
+    await writeToSupplier({ organizationId: ctx.organizationId, supplierId: supplier.id, to: supplier.contactEmail, subject: input.subject, body: input.body, from: AGENT_NAME });
+    return { supplier: supplier.name, sentTo: supplier.contactEmail };
   },
 });
 
@@ -85,9 +85,10 @@ export const documentChaser: AgentDef = {
   title: "Supplier Document Chaser",
   description: "Finds supplier compliance documents that are expired, expiring soon or rejected, and asks the supplier to renew or resubmit.",
   module: "SUPPLIER_RISK",
-  schedule: "daily",
+  schedule: "daily", stage: "supplier", starts: "Every day",
+  hasWork: async organizationId => ((await listExpiringDocuments.run({ organizationId, runId: "" }, {} as never)) as { count: number }).count > 0,
   maxSteps: 12,
-  instructions: `Your job is to keep supplier compliance documents current. Look up documents needing attention, then send each affected supplier ONE message covering all of its documents. Mention the exact document and its expiry date or rejection reason, say what is needed (a renewed certificate or a corrected upload), and ask them to upload it through the supplier portal. Do not threaten or mention blocking. Do not message a supplier twice.`,
+  instructions: `Your job is to keep supplier compliance documents current. Look up documents needing attention, then send each affected supplier ONE message covering all of its documents. Mention the exact document and its expiry date or rejection reason, say what is needed (a renewed certificate or a corrected upload), and ask them to reply to the email with the new file attached. Do not add a sign-off, a company name or a link: those are added for you. Do not threaten or mention blocking. Do not message a supplier twice.`,
   kickoff: () => "Check which supplier documents need attention and chase the suppliers.",
   tools: [listExpiringDocuments, sendSupplierMessage],
 };

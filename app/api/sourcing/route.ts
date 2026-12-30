@@ -7,6 +7,9 @@ import { sourcingAccess } from "@/lib/sourcing-access";
 import { EVENT_TYPES, closeOverdueEvents } from "@/lib/sourcing";
 import { problem } from "@/lib/errors";
 
+// Leaves time for the agent this may start, which works after the answer has been sent.
+export const maxDuration = 300;
+
 export async function GET(req: NextRequest) {
   const a = await sourcingAccess();
   if ("error" in a) return a.error;

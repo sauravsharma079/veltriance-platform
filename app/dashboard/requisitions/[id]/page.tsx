@@ -10,6 +10,7 @@ import { checkBudgets } from "@/lib/budget";
 import { ago, day, money, moneyShort } from "@/lib/format";
 import { hasModule } from "@/lib/licensing";
 import { prisma } from "@/lib/prisma";
+import { requestBrief } from "@/lib/request-brief";
 import { canDecide, canSeeRequisition } from "@/lib/requisition-access";
 import { headline, journey } from "@/lib/requisition-journey";
 import { IN_APPROVAL } from "@/lib/requisition-status";
@@ -41,10 +42,11 @@ export default async function RequisitionPage({ params }: { params: Promise<{ id
   const total = Number(req.totalAmount);
 
   const coaIds = [...new Set(req.lineItems.map(l => l.glCoaId).filter((x): x is string => !!x))];
-  const [coas, budgets] = await Promise.all([
+  const [coas, budgets, brief] = await Promise.all([
     coaIds.length ? prisma.chartOfAccount.findMany({ where: { id: { in: coaIds }, organizationId: organization.id }, select: { id: true, name: true } }) : [],
     // What approving would do to the budget, for the person deciding (this request isn't counted twice).
     deciding ? checkBudgets({ organizationId: organization.id, amount: total, currency: req.currency, department: req.department, costCenter: req.costCenter, category: req.category, excludeRequisitionId: req.id }) : null,
+    deciding && hasModule(organization, "AGENTS") ? requestBrief(req.id, organization.id) : [],
   ]);
   const coaName = new Map(coas.map(c => [c.id, c.name] as const));
 
@@ -54,6 +56,7 @@ export default async function RequisitionPage({ params }: { params: Promise<{ id
     ...(budgets?.checks ?? []).map(b => ({ warn: b.verdict.status !== "OK", text: b.verdict.status === "OVER" ? `Puts the ${b.name} budget over by ${moneyShort(b.verdict.overBy, req.currency)}.` : `Uses the ${b.name} budget up to ${Math.round(b.verdict.pct)}% of ${moneyShort(b.verdict.amount, req.currency)}.` })),
     ...suppliers.filter(s => s.riskLevel === "HIGH" || s.riskLevel === "CRITICAL" || s.status !== "ACTIVE").map(s => ({ warn: true, text: s.status !== "ACTIVE" ? `${s.name} isn't an approved supplier yet, so an order can't be sent to them.` : `${s.name} is rated ${s.riskLevel!.toLowerCase()} risk.` })),
     ...(req.requireSourcing ? [{ warn: false, text: "Suppliers will be asked to quote before anything is ordered." }] : []),
+    ...brief,
   ];
 
   const details = ([

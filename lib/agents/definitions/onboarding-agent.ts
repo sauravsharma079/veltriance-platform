@@ -84,7 +84,7 @@ const sendLink = defineTool({
 const saveRecommendation = defineTool({
   name: "save_onboarding_recommendation",
   description: "Records your recommendation on a vendor who has submitted a complete onboarding, for the human approver to see. You recommend only — you cannot approve or reject. 'approve' is only accepted when the checklist is complete and risk is LOW or MEDIUM.",
-  risk: "write",
+  risk: "write", gate: "free",
   input: z.object({
     supplierId: z.string().min(1),
     decision: z.enum(["approve", "request_changes", "investigate"]),
@@ -117,7 +117,8 @@ export const onboardingAgent: AgentDef = {
   title: "Supplier Onboarding Agent",
   description: "Gets new vendors through onboarding with minimal effort from your team: invites them, chases what's missing, and — once they've finished — recommends whether to approve. Approval itself stays with a person.",
   module: "SUPPLIER_RISK",
-  schedule: "daily",
+  schedule: "daily", stage: "supplier", starts: "When a supplier finishes onboarding, and every day",
+  hasWork: async organizationId => (await findCases(organizationId)).cases.some(c => /^(write_recommendation|send_invitation|send_reminder)/.test(c.whatToDo)),
   maxSteps: 16,
   timeBudgetMs: 90_000,
   instructions: `You move new vendors through supplier onboarding. Call list_onboarding_cases, then handle each case according to its "whatToDo":

@@ -1,11 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { wake } from "@/lib/agents/events";
 import { logAudit } from "@/lib/audit";
 import { sha256 } from "@/lib/contracts";
 import { createVersion, VersionError } from "@/lib/contract-versions";
 import { vendorReadiness } from "@/lib/vendors";
 import { problem } from "@/lib/errors";
+
+// Leaves time for the agent this may start, which works after the answer has been sent.
+export const maxDuration = 300;
 
 /**
  * Unauthenticated endpoint behind the personal signing/review link. The token
@@ -76,6 +80,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ token: str
       const v = await createVersion({ contractId: contract.id, organizationId: contract.organizationId, body: d.body, changeNote: d.note ?? "Counter-proposal from supplier", source: "SUPPLIER", by: { name: signatory.name } });
       if (d.note) await prisma.contractComment.create({ data: { contractId: contract.id, authorType, authorName: signatory.name, body: d.note, versionNumber: v.versionNumber } });
       await audit("UPDATED", { counterProposal: v.versionNumber });
+      wake(contract.organizationId, "contract-negotiator", { contractId: contract.id });
       return NextResponse.json({ ok: true, version: v.versionNumber });
     } catch (e) {
       if (e instanceof VersionError) return NextResponse.json({ error: e.message }, { status: 422 });

@@ -43,7 +43,7 @@ const listAttention = defineTool({
 const flagRenewal = defineTool({
   name: "flag_contract_renewal",
   description: "Adds an internal renewal alert to a contract's thread so its owner sees it. Write 2-3 sentences: what ends when, the notice deadline, whether it auto-renews, and the recommended next step (renegotiate, renew, or let it lapse).",
-  risk: "write",
+  risk: "write", gate: "free",
   input: z.object({ contractId: z.string().min(1), message: z.string().min(20).max(800) }),
   async run(ctx, input) {
     const c = await prisma.contract.findFirst({ where: { id: input.contractId, organizationId: ctx.organizationId }, select: { id: true, status: true, currentVersion: true } });
@@ -61,7 +61,8 @@ export const contractRenewalWatch: AgentDef = {
   title: "Contract Renewal Watch",
   description: "Watches active contracts and alerts their owners ahead of renewal and notice deadlines, so nothing auto-renews or lapses by surprise.",
   module: "CONTRACTS",
-  schedule: "daily",
+  schedule: "daily", stage: "contract", starts: "Every day",
+  hasWork: async organizationId => ((await listAttention.run({ organizationId, runId: "" }, {} as never)) as { count: number }).count > 0,
   maxSteps: 12,
   instructions: `You make sure no contract renews or lapses by surprise. List the contracts needing attention, then flag each one with a short, specific alert. Be factual — use only the numbers the tool returned. If a notice deadline has already passed, say so plainly. Flag each contract once.`,
   kickoff: () => "Check which active contracts need a renewal alert and flag them.",

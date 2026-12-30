@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { wake } from "@/lib/agents/events";
 import { logAudit } from "@/lib/audit";
 import { TRANSITIONS, closeOverdueEvents } from "@/lib/sourcing";
 import { sendBidInvite, type BidInvite } from "@/lib/sourcing-invites";
@@ -45,6 +46,8 @@ export async function transitionEvent(opts: Actor & { id: string; action: "publi
   // Only one request can win the move; a double-click or race gets a 409.
   const moved = await prisma.sourcingEvent.updateMany({ where: { id, status: { in: rule.from } }, data: { status: rule.to, ...awardData } });
   if (moved.count === 0) return { status: 409, json: { error: "The event changed while you were working — reload and try again" } };
+
+  if (action === "close") wake(org.id, "bid-evaluator", { eventId: id });
 
   // Any vendor who isn't on your supplier list yet (older events, or invites made before this
   // rule existed) is registered now, so they enter onboarding rather than bypassing it.
@@ -134,6 +137,7 @@ export async function createContractFromAward(opts: Actor & { id: string }): Pro
       return c;
     }));
     await logAudit({ organizationId: a.org.id, userId: a.profile.id, userName: a.profile.name, action: "CREATED", entity: "CONTRACT", entityId: contract.id, entityLabel: `${contract.contractNumber} ${contract.title}`, details: { fromSourcing: event.eventNumber } });
+    wake(a.org.id, "contract-negotiator", { contractId: contract.id });
     return { status: 201, json: { contract } };
   } catch (e) {
     if (e instanceof Error && e.message === "ALREADY_CREATED") return { status: 409, json: { error: "A contract was already created from this award" } };

@@ -1,5 +1,6 @@
 import { ApprovalStepType, RequisitionStatus, type Requisition } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { wake } from "@/lib/agents/events";
 import { logAudit } from "@/lib/audit";
 import { notifyCurrentApprovers } from "@/lib/approval-notify";
 import { routeApproved } from "@/lib/requisition-approval";
@@ -51,6 +52,7 @@ export async function submitDraft(opts: {
 
   await logAudit({ organizationId, userId: actor.id, userName: actor.name, action: "SUBMITTED", entity: "REQUISITION", entityId: id, entityLabel: requisition.requisitionNumber, details: { status: updated.status, ...(opts.via && { via: opts.via }) } });
 
+  if (approvalSteps.length > 0) wake(organizationId, "request-reviewer", { requisitionId: id });
   // Tell the approvers straight away — or, if a rule approved it outright, raise the PO now.
   if (approvalSteps.length > 0) await notifyCurrentApprovers({ requisitionId: id, origin: opts.origin }).catch(e => console.error("[submit] approver notification failed:", e));
   else {

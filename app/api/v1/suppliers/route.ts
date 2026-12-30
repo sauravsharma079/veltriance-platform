@@ -1,9 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { wake } from "@/lib/agents/events";
 import { apiErr, validateApiRequest } from "@/lib/api-auth";
 import { fromApi } from "@/lib/supplier-api";
 import { createSupplier } from "@/lib/supplier-change";
 import { failed } from "@/lib/api-error";
+
+// Leaves time for the agent this may start, which works after the answer has been sent.
+export const maxDuration = 300;
 
 export async function GET(req: NextRequest) {
   const v = await validateApiRequest(req, "suppliers:read");
@@ -29,5 +33,6 @@ export async function POST(req: NextRequest) {
   const b = await req.json().catch(() => null);
   if (!b || typeof b !== "object") return apiErr("Invalid JSON", 400);
   const r = await createSupplier({ organizationId: v.ctx.organizationId, actor: { name: v.ctx.clientName }, body: fromApi(b) });
+  if (r.ok) wake(v.ctx.organizationId, "onboarding-agent");
   return r.ok === false ? apiErr(r.error, r.status) : NextResponse.json({ data: r.supplier }, { status: 201 });
 }

@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { timingSafeEqual } from "crypto";
 import { prisma } from "@/lib/prisma";
 import { AGENTS } from "@/lib/agents/registry";
+import { untried } from "@/lib/agents/events";
+import { sendAgentDigests } from "@/lib/agents/digest";
 import { runAgent } from "@/lib/agents/runtime";
 import { llmConfigured } from "@/lib/agents/llm";
 import { hasModule } from "@/lib/licensing";
@@ -32,7 +34,9 @@ export async function GET(req: NextRequest) {
   const deliveries = await promptDeliveryConfirmations().catch(e => { console.error("[cron] delivery prompts failed:", e); return null; });
   const approvals = await runApprovalReminders().catch(e => { console.error("[cron] approval reminders failed:", e); return null; });
   const risk = await runRiskLifecycle().catch(e => { console.error("[cron] risk lifecycle failed:", e); return null; });
-  if (!llmConfigured()) return NextResponse.json({ error: "No LLM configured", expiredContracts: expired, closedEvents, approvals, deliveries, risk }, { status: 503 });
+  // Before the agents: a long run could use up the time.
+  const digests = await sendAgentDigests().catch(e => { console.error("[cron] agent digests failed:", e); return null; });
+  const model = llmConfigured(); // without one, the agents that work by rule still run
 
   const orgs = await prisma.organization.findMany({
     where: { licensedModules: { has: "AGENTS" } },
@@ -43,15 +47,20 @@ export async function GET(req: NextRequest) {
   const started = Date.now();
   for (const org of orgs) {
     if (!hasModule(org, "AGENTS")) continue;
-    for (const def of AGENTS.filter(g => g.schedule === "daily" && hasModule(org, g.module))) {
-      if (Date.now() - started > 240_000) { results.push({ orgId: org.id, agent: def.key, status: "skipped: time budget" }); continue; }
-      try {
-        const run = await runAgent(def, org, { trigger: "SCHEDULE" });
-        results.push({ orgId: org.id, agent: def.key, status: run.status });
-      } catch (e) {
-        results.push({ orgId: org.id, agent: def.key, status: `error: ${errorDetail(e)}` });
+    // Rules first: they take moments. Then anything an agent should have been started for but wasn't, then the daily rounds.
+    const mine = AGENTS.filter(g => hasModule(org, g.module) && (g.plan || model)).sort((x, y) => Number(!!y.plan) - Number(!!x.plan) || Number(!!y.backlog) - Number(!!x.backlog));
+    for (const def of mine) {
+      const jobs: (Record<string, unknown> | undefined)[] = def.backlog ? (await untried(org.id, def).catch(() => [])).slice(0, def.plan ? 50 : 3) : def.schedule === "daily" ? [undefined] : [];
+      for (const input of jobs) {
+        if (Date.now() - started > 240_000) { results.push({ orgId: org.id, agent: def.key, status: "skipped: time budget" }); continue; }
+        try {
+          const run = await runAgent(def, org, { trigger: "SCHEDULE", input });
+          results.push({ orgId: org.id, agent: def.key, status: run.status });
+        } catch (e) {
+          results.push({ orgId: org.id, agent: def.key, status: `error: ${errorDetail(e)}` });
+        }
       }
     }
   }
-  return NextResponse.json({ ran: results.length, expiredContracts: expired, closedEvents, approvals, deliveries, risk, results });
+  return NextResponse.json({ ran: results.length, ...(!model && { note: "No AI configured, so only the agents that work by rule ran" }), digests, expiredContracts: expired, closedEvents, approvals, deliveries, risk, results });
 }

@@ -5,6 +5,7 @@ import { defineTool, type AgentDef } from "@/lib/agents/runtime";
 import { llmText } from "@/lib/agents/llm";
 
 const AGENT_NAME = "Ocriwa Agent";
+const FROM_AWARD = "Write the first full draft around the award schedule already in the text. Keep every item, quantity, price and term in that schedule exactly as it is.";
 const MAX_BODY = 15_000; // characters of contract text shown to the model per call
 
 const getContract = defineTool({
@@ -50,12 +51,14 @@ const listPlaybook = defineTool({
   },
 });
 
-const execSchema = z.object({ contractId: z.string().min(1), body: z.string().min(50).max(60_000), changeNote: z.string().min(5).max(300), guidance: z.string().max(2500).optional() });
+const execSchema = z.object({ contractId: z.string().min(1), body: z.string().min(50).max(60_000), changeNote: z.string().min(5).max(300), guidance: z.string().max(2500).optional(), basedOn: z.number().int().optional() });
 
 const proposeRevision = defineTool({
   name: "propose_revision",
   description: "Produces a new version of the contract. Do NOT write the contract text yourself: describe what to change in `guidance` (which clauses to add, restore or adjust, and key facts to keep) and a separate step writes the complete text from your instructions. Only works while the contract is a draft or in negotiation.",
   risk: "write",
+  // While a contract is being negotiated the supplier sees each new version, so a person always reads it first.
+  gate: async (ctx, input) => ((await prisma.contract.count({ where: { id: input.contractId, organizationId: ctx.organizationId, status: { not: "DRAFT" } } })) ? "ask" : "setting"),
   input: z.object({
     contractId: z.string().min(1),
     changeNote: z.string().min(5).max(300),
@@ -102,9 +105,12 @@ ${input.guidance}
 Now write the complete contract text.`,
     });
     if (body.length < 200) throw new Error("The generated contract was too short to use");
-    return { contractId: c.id, body, changeNote: input.changeNote, guidance: input.guidance };
+    return { contractId: c.id, body, changeNote: input.changeNote, guidance: input.guidance, basedOn: c.currentVersion };
   },
+  // Written from one version; approving it after someone else has changed the text would silently undo their changes.
+  stillNeeded: async (ctx, input) => (await prisma.contract.count({ where: { id: input.contractId, organizationId: ctx.organizationId, status: { in: ["DRAFT", "NEGOTIATION"] }, ...(input.basedOn && { currentVersion: input.basedOn }) } })) > 0,
   async run(ctx, input) {
+    if (input.basedOn && !(await prisma.contract.count({ where: { id: input.contractId, organizationId: ctx.organizationId, currentVersion: input.basedOn } }))) throw new Error("The contract has changed since this was written, so it wasn't used");
     const v = await createVersion({ contractId: input.contractId, organizationId: ctx.organizationId, body: input.body, changeNote: input.changeNote, source: "AGENT", by: { name: AGENT_NAME } });
     // The legal-review warning and the reasoning are recorded here, deterministically, so they
     // exist whatever the model does next (it can run out of time before writing its own note).
@@ -123,6 +129,7 @@ const addComment = defineTool({
   name: "add_comment",
   description: "Adds a comment to the contract's negotiation thread. internal=true is visible only to our team (use it for analysis and risk notes); internal=false is shown to the supplier.",
   risk: "write",
+  gate: async (_ctx, input) => (input.internal ? "free" : "ask"),
   input: z.object({ contractId: z.string().min(1), body: z.string().min(5).max(4000), internal: z.boolean() }),
   async run(ctx, input) {
     const c = await prisma.contract.findFirst({ where: { id: input.contractId, organizationId: ctx.organizationId }, select: { id: true, currentVersion: true, status: true } });
@@ -138,7 +145,17 @@ export const contractNegotiator: AgentDef = {
   title: "Contract Negotiation Assistant",
   description: "Drafts a contract, or reviews the current draft (including supplier counter-proposals) against your clause playbook and proposes a revised version.",
   module: "CONTRACTS",
-  schedule: null,
+  schedule: null, stage: "contract", starts: "When a bid is turned into a contract, or a supplier proposes changes",
+  async backlog(organizationId) {
+    const since = new Date(Date.now() - 14 * 86_400_000);
+    const open = await prisma.contract.findMany({ where: { organizationId, status: { in: ["DRAFT", "NEGOTIATION"] }, updatedAt: { gte: since } }, select: { id: true, status: true, currentVersion: true, versions: { orderBy: { versionNumber: "desc" }, take: 1, select: { source: true, changeNote: true } } }, take: 50 });
+    return open.flatMap((c): Record<string, unknown>[] => {
+      const v = c.versions[0];
+      if (c.status === "NEGOTIATION" && v?.source === "SUPPLIER") return [{ contractId: c.id, version: c.currentVersion }];
+      if (c.status === "DRAFT" && c.currentVersion === 1 && /^Created from .* award$/.test(v?.changeNote ?? "")) return [{ contractId: c.id, version: 1, instruction: FROM_AWARD }];
+      return [];
+    });
+  },
   maxSteps: 8,
   requireWriteBeforeFinish: true,
   timeBudgetMs: 150_000, // writing a whole contract takes a while, especially on free tiers
