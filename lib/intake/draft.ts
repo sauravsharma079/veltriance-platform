@@ -55,9 +55,20 @@ const UNIT: Record<string, number> = { k: 1e3, thousand: 1e3, l: 1e5, lac: 1e5, 
 const SIGN: Record<string, string> = { "₹": "INR", rs: "INR", inr: "INR", rupees: "INR", $: "USD", usd: "USD", dollars: "USD", "€": "EUR", eur: "EUR", euros: "EUR", "£": "GBP", gbp: "GBP", pounds: "GBP", aed: "AED", sgd: "SGD", aud: "AUD", cad: "CAD" };
 const AMOUNT = "(₹|\\$|€|£|rs\\.?|inr|usd|eur|gbp|aed|sgd|aud|cad)?\\s*(\\d[\\d,]*(?:\\.\\d+)?)\\s*(thousand|lakhs?|lacs?|million|crores?|mn|cr|k|l|m)?\\b\\s*(rupees|dollars|euros|pounds|inr|usd|eur|gbp|aed|sgd|aud|cad)?";
 
-/** "₹1.5 lakh" is 150000 rupees. Reads the first amount in the text. */
+const RANGE = new RegExp(`${AMOUNT}\\s*(?:-|–|to|and|or)\\s*${AMOUNT}`);
+/** "50-60k" or "between 50 and 60 thousand": the higher figure, so what's approved covers it. */
+function topOfRange(text: string): { value: number; currency: string | null } | null {
+  const m = text.toLowerCase().match(RANGE);
+  if (!m) return null;
+  const n = (x: string, unit?: string) => Number(x.replace(/,/g, "")) * (unit ? UNIT[unit] : 1), sign = (x?: string) => SIGN[(x ?? "").replace(".", "")];
+  const low = n(m[2], m[3] ?? m[7]), high = n(m[6], m[7]);
+  return high > low ? { value: Math.round(high * 100) / 100, currency: sign(m[1]) ?? sign(m[5]) ?? sign(m[8]) ?? sign(m[4]) ?? null } : null;
+}
+
+/** "₹1.5 lakh" is 150000 rupees. Reads the first amount in the text, or the top of a range. */
 export function parseAmount(text: string): { value: number; currency: string | null } | null {
-  const m = text.toLowerCase().match(new RegExp(AMOUNT));
+  const range = topOfRange(text), m = text.toLowerCase().match(new RegExp(AMOUNT));
+  if (range) return range;
   if (!m) return null;
   const value = Number(m[2].replace(/,/g, "")) * (m[3] ? UNIT[m[3]] : 1);
   return Number.isFinite(value) ? { value: Math.round(value * 100) / 100, currency: SIGN[(m[1] ?? "").replace(".", "")] ?? SIGN[m[4] ?? ""] ?? null } : null;
@@ -110,10 +121,12 @@ export function applyAnswer(d: Draft, field: string, raw: string, f: Facts): Cha
       return n && n > 0 ? ok(line(d, i, { quantity: n, ...(d.lines[i].service && m![2] && { unit: m![2] }) })) : null;
     }
     case "price": {
-      const a = few <= 6 && !/\bfrom\b/i.test(text) ? parseAmount(text) : null;
+      const range = topOfRange(text), a = few <= (range ? 12 : 6) && !/\bfrom\b/i.test(text) ? range ?? parseAmount(text) : null;
       if (!a || a.value <= 0) return null;
+      // Two currencies in one request would be added up as if they were the same money.
+      if (a.currency && a.currency !== d.currency && d.lines.some((l, k) => k !== i && l.unitPrice != null)) return ok(d, `The rest of this request is in ${d.currency}, so I need this price in ${d.currency} too.`);
       const total = !d.lines[i].fixed && /\b(total|altogether|in all|for all)\b/i.test(text), qty = d.lines[i].quantity ?? 1;
-      return ok({ ...line(d, i, { unitPrice: total ? Math.round((a.value / qty) * 100) / 100 : a.value }), ...(a.currency && { currency: a.currency }) });
+      return ok({ ...line(d, i, { unitPrice: total ? Math.round((a.value / qty) * 100) / 100 : a.value }), ...(a.currency && { currency: a.currency }) }, ...(range ? ["I've used the top of that range, so the approval covers it."] : []));
     }
     case "category": { const c = pick(f.categories) ?? (f.categories.length ? undefined : few <= 5 ? text : undefined); return c ? ok({ ...d, category: c }) : null; }
     case "delivery": { const a = pick(f.addresses) ?? (f.addresses.length === 0 || few >= 4 ? text : undefined); return a ? ok({ ...d, deliveryLocation: a.slice(0, 500) }) : null; }
@@ -145,12 +158,32 @@ function withDate(d: Draft, words: string): Change | null {
 export type Heard = {
   title?: string | null; category?: string | null; currency?: string | null; supplierName?: string | null; supplierEmail?: string | null; requiredDate?: string | null;
   deliveryLocation?: string | null; costCenter?: string | null; priority?: Draft["priority"] | null; reason?: string | null;
-  lines?: { description: string; quantity?: number | null; unit?: string | null; unitPrice?: number | null; service?: boolean | null; fixed?: boolean | null }[];
+  lines?: { description: string; quantity?: number | null; unit?: string | null; unitPrice?: number | null; service?: boolean | null; fixed?: boolean | null; currency?: string | null }[];
   answers?: Record<string, unknown>;
 };
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const titleFor = (lines: DraftLine[]) => { const t = lines.slice(0, 3).map(l => l.description).join(", "); return (lines.length > 3 ? `${t} and more` : t).slice(0, 120).replace(/^./, c => c.toUpperCase()); };
 const NUMBERS = /\d|\b(an?|one|two|three|four|five|six|seven|eight|nine|ten|twelve|dozen|twenty|fifty|hundred|thousand|lakh|crore)\b/i;
+
+/** "office chairs" reads better as "Office chairs", but "iPhone" stays as it is. */
+const tidy = (x: string) => (/^[a-z]+\b/.test(x) ? x[0].toUpperCase() + x.slice(1) : x);
+const code = (c: string | null | undefined) => (/^[a-z]{3}$/i.test(c?.trim() ?? "") ? c!.trim().toUpperCase() : null);
+
+/**
+ * A request has one currency. Finds which, and which priced lines are in another one, whose prices can't be used.
+ * `kept` is the currency of prices already on the request that this message leaves alone.
+ */
+export function oneCurrency(lines: { unitPrice?: number | null; currency?: string | null }[], stated: string | null | undefined, fallback: string, kept: string | null = null): { currency: string; other: number[] } {
+  const priced = lines.map((l, i) => ({ i, c: l.unitPrice ? code(l.currency) : null })).filter(x => x.c);
+  const currency = priced.length ? kept ?? priced[0].c! : code(stated) ?? fallback;
+  return { currency, other: priced.filter(x => x.c !== currency).map(x => x.i) };
+}
+
+/** "The March conference" names an event. It doesn't say when they need it. */
+export function namesEvent(date: string, message: string): boolean {
+  const month = date.trim().match(/^(?:in |by )?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*$/i)?.[1];
+  return !!month && new RegExp(`\\b(?:the|our|a|this year's)\\s+${month}[a-z]*\\s+[a-z]{3,}`, "i").test(message) && !new RegExp(`\\b(?:by|before|in|until|end of)\\s+${month}`, "i").test(message);
+}
 
 /** Adds what was heard to the draft. The supplier's name is left to the caller, who can look it up. */
 export function mergeHeard(d: Draft, h: Heard, message: string, f: Facts): Change {
@@ -165,12 +198,16 @@ export function mergeHeard(d: Draft, h: Heard, message: string, f: Facts): Chang
       const unitPrice = numbers || l.unitPrice === old?.unitPrice ? (l.unitPrice && l.unitPrice > 0 ? l.unitPrice : null) ?? old?.unitPrice ?? null : old?.unitPrice ?? null;
       const fixed = l.fixed ?? old?.fixed ?? false;
       const kept = old && old.unitPrice === unitPrice && same(old.description, l.description);
-      return { description: l.description.trim().slice(0, 300), quantity: fixed ? 1 : quantity && quantity > 0 ? quantity : null, unit: fixed ? null : l.unit ?? old?.unit ?? null, unitPrice, service: l.service ?? old?.service ?? false, fixed, ...(kept && { sku: old.sku, supplierId: old.supplierId, supplierName: old.supplierName }) };
+      return { description: old && same(old.description, l.description) ? old.description : tidy(l.description.trim().slice(0, 300)), quantity: fixed ? 1 : quantity && quantity > 0 ? quantity : null, unit: fixed ? null : l.unit ?? old?.unit ?? null, unitPrice, service: l.service ?? old?.service ?? false, fixed, ...(kept && { sku: old.sku, supplierId: old.supplierId, supplierName: old.supplierName }) };
     });
     if (lines.length !== before.length) next.skipped = next.skipped.filter(s => !/^(price|catalog):/.test(s));
-    next.lines = lines.slice(0, 50);
-  }
-  if (h.currency && /^[A-Z]{3}$/i.test(h.currency)) next.currency = h.currency.toUpperCase();
+    // Prices this message didn't touch are still in the request's own currency.
+    const untouched = h.lines.some(l => { const old = before.find(b => same(b.description, l.description)); return old?.unitPrice != null && old.unitPrice === l.unitPrice && (code(l.currency) ?? d.currency) === d.currency; });
+    const { currency, other } = oneCurrency(h.lines, h.currency, d.currency, untouched ? d.currency : null);
+    next.currency = currency;
+    next.lines = lines.map((l, i) => (other.includes(i) ? { ...l, unitPrice: null } : l)).slice(0, 50);
+    if (other.length) notes.push(`A request can only have one currency, and this one is in ${currency}. I need the price of ${other.map(i => `"${lines[i].description}"`).join(" and ")} in ${currency} too, or you can raise a separate request.`);
+  } else if (code(h.currency)) next.currency = code(h.currency)!;
   const category = h.category && (f.categories.length ? f.categories.find(c => same(c, h.category!)) : h.category.trim().slice(0, 100));
   if (category) next.category = category;
   const place = h.deliveryLocation?.trim();
@@ -184,7 +221,7 @@ export function mergeHeard(d: Draft, h: Heard, message: string, f: Facts): Chang
     const got = f.questions.some(q => q.fieldKey === k) && applyAnswer(next, `q:${k}`, v === true ? "yes" : v === false ? "no" : String(v), f);
     if (got && got.notes.length === 0) next = got.draft;
   }
-  if (h.requiredDate) {
+  if (h.requiredDate && !namesEvent(h.requiredDate, message)) {
     const got = withDate(next, h.requiredDate);
     if (got) { next = got.draft; notes.push(...got.notes); } else notes.push(`I couldn't tell which date "${h.requiredDate}" is.`);
   }
@@ -196,7 +233,9 @@ export function mergeHeard(d: Draft, h: Heard, message: string, f: Facts): Chang
 
 /** Reads a message by its patterns, for when no AI is available. Finds less, but never makes anything up. */
 export function hearByPattern(message: string, f: Pick<Facts, "categories">): Heard {
-  const text = message.replace(/\s+/g, " ").trim(), low = text.toLowerCase();
+  // Leaves out "Hi team," and the signature of a pasted email.
+  const body = message.trim().replace(/^(hi|hello|hey|dear)\b[^\n,\d]{0,40}(,|\n)/i, "").replace(/\n\s*(many thanks|thanks|thank you|regards|best|kind regards|best regards|cheers)\b[^\n]{0,30}(\n[\s\S]*)?$/i, "");
+  const text = body.replace(/\s+/g, " ").trim(), low = text.toLowerCase();
   let rest = text;
   const take = (re: RegExp) => { const m = rest.match(re); if (m) rest = rest.replace(m[0], " "); return m; };
   const email = emailIn(text); if (email) rest = rest.replace(EMAIL, " ");
@@ -205,18 +244,18 @@ export function hearByPattern(message: string, f: Pick<Facts, "categories">): He
     ?? take(/\b(next week|next month|this month|this week|tomorrow|today|asap|urgently|in \w+ (?:days?|weeks?|months?))\b/i);
   const cost = take(new RegExp(`(?:\\b(?:at|for|around|about|approx(?:imately)?|costing|budget(?: of)?|@|roughly)\\s*)?${AMOUNT}\\s*(each|per (?:unit|piece|item|head|month|hour|day|licen[cs]e)|apiece|a piece|total|in total|altogether)`, "i"))
     ?? take(new RegExp(`\\b(?:at|around|about|approx(?:imately)?|costing|budget(?: of)?|@|roughly)\\s*${AMOUNT}`, "i")) ?? take(new RegExp(AMOUNT.replace(")?", ")"), "i"));
-  const why = rest.match(/\b(?:for|because|to)\s+((?:the|our|my|a|an|new|we)\s.+)$/i); if (why) rest = rest.replace(why[0], " ");
+  const why = rest.match(/\b(?:for|because|to)\s+((?:the|our|my|a|an|new|we)\s[^.?!]+)/i); if (why) rest = rest.replace(why[0], " ");
   const place = take(/\b(?:deliver(?:ed|y)?|ship(?:ped)?|sent?) (?:it |them )?(?:to|at) ([^,.;]+?)(?=\s+(?:for|because|at|by|before)\b|[,.;]|$)/i);
   const plain = rest.replace(/^(\W*(hi|hello|hey|please|can you|could you|i'd|i|we|need|want|would|like|to|buy|order|get|purchase|some|a|an)\b)+/gi, "").trim();
   // A number counts how many only when it comes first: "MacBook Pro 14" isn't fourteen of anything.
   const m = plain.match(/^(\d[\d,]*(?:\.\d+)?)\s*(?:x\s+|nos\.?\s+|pcs\.?\s+|units?\s+(?:of\s+)?)?(\D.*)$/i);
-  const thing = (m ? m[2] : plain).split(/[,;]|\.\s/)[0].replace(/[\s,.;:-]+$/, "").replace(/\s+/g, " ").trim();
+  const thing = (m ? m[2] : plain).split(/[,;?!]|\.\s/)[0].replace(/[\s,.;:-]+$/, "").replace(/\s+/g, " ").trim();
   const quantity = m ? Number(m[1].replace(/,/g, "")) : null, amount = cost ? parseAmount(cost[0].replace(/^\D*?(?=[₹$€£\d]|rs|inr|usd)/i, "")) : null;
   const total = !!cost && /total|altogether/i.test(cost[0]);
   return {
     category: f.categories.find(c => low.includes(c.toLowerCase())) ?? null, currency: amount?.currency ?? null, supplierName: supplier?.[1].replace(/[.,]+$/, "") ?? null, supplierEmail: email,
     requiredDate: when?.[1] ?? null, deliveryLocation: place?.[1].trim() ?? null, reason: why?.[1]?.trim() ?? null, priority: /\b(urgent|urgently|asap|emergency|critical)\b/i.test(low) ? "HIGH" : null,
-    lines: thing.length >= 2 ? [{ description: /^[a-z]+\b/.test(thing) && !/^[a-z]+[A-Z]/.test(thing) ? thing[0].toUpperCase() + thing.slice(1) : thing, quantity, unitPrice: amount ? (total && quantity ? Math.round((amount.value / quantity) * 100) / 100 : amount.value) : null, service: /\b(service|consult|training|maintenance|cleaning|repair|installation|support|audit)\w*/i.test(thing) }] : [],
+    lines: thing.length >= 2 ? [{ description: tidy(thing), quantity, unitPrice: amount ? (total && quantity ? Math.round((amount.value / quantity) * 100) / 100 : amount.value) : null, service: /\b(service|consult|training|maintenance|cleaning|repair|installation|support|audit)\w*/i.test(thing) }] : [],
   };
 }
 

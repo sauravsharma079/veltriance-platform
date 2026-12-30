@@ -11,7 +11,7 @@ import { publicBaseUrl } from "@/lib/contracts";
 import { signLink } from "@/lib/signed-links";
 import { carry } from "@/lib/inbound-verify";
 import { heardSchema, readingRules, workspaceCurrency } from "@/lib/intake/assist";
-import { emailIn, type Facts } from "@/lib/intake/draft";
+import { emailIn, namesEvent, oneCurrency, type Facts } from "@/lib/intake/draft";
 import { NEW_SUPPLIER, unanswered, type Answers, type Question } from "@/lib/intake/answers";
 import { questionsFor } from "@/lib/intake/questions";
 import { findSupplier, newSupplierProblem } from "@/lib/intake/supplier";
@@ -66,7 +66,10 @@ export async function handleIntakeMessage(opts: { channel: "email" | "slack"; se
   catch (e) { console.error("[intake-agent]", errorDetail(e)); return { text: "I couldn't work that out just now. Please try again in a few minutes, or raise it in the app." }; }
 
   const guess = categories.find(c => c.toLowerCase() === (x.category ?? "").toLowerCase()) ?? null, questions = await questionsFor(orgId, guess);
+  if (x.requiredDate && namesEvent(x.requiredDate, body)) x.requiredDate = null;
   const { category, problems } = missingFrom(x, categories, questions, !!opts.earlier);
+  const { currency, other } = oneCurrency(x.lines, x.currency, await workspaceCurrency(orgId));
+  if (other.length) problems.push(`the price of ${other.map(i => `"${x.lines[i].description}"`).join(" and ")} in ${currency}, because a request can only have one currency`);
   // Their supplier: on file, one of several, not allowed, or new.
   const email2 = x.supplierEmail && body.toLowerCase().includes(x.supplierEmail.toLowerCase()) ? emailIn(x.supplierEmail) : null;
   const who = x.supplierName ? await findSupplier(orgId, x.supplierName, email2) : null, wrong = who?.kind === "new" ? await newSupplierProblem(orgId, email2) : null;
@@ -84,7 +87,6 @@ export async function handleIntakeMessage(opts: { channel: "email" | "slack"; se
   // A retried webhook or an impatient double-send must not create two drafts.
   const dupe = await prisma.requisition.findFirst({ where: { organizationId: orgId, requestorId: user.id, title, status: "DRAFT", createdAt: { gte: new Date(Date.now() - 10 * 60_000) } }, select: { id: true, requisitionNumber: true } });
   let reqId = dupe?.id, number = dupe?.requisitionNumber;
-  const currency = (/^[a-z]{3}$/i.test(x.currency ?? "") ? x.currency! : await workspaceCurrency(orgId)).toUpperCase();
   const lines = x.lines.map(l => { const quantity = l.fixed ? 1 : l.quantity!, unitPrice = Math.max(0, l.unitPrice ?? 0); return { ...l, quantity, unitPrice, lineTotal: Math.round(quantity * unitPrice * 100) / 100 }; });
   const total = Math.round(lines.reduce((s, l) => s + l.lineTotal * 100, 0)) / 100;
   if (!reqId) {

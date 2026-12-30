@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { isPast, parseRequiredDate } from "@/lib/date-phrase";
 import { matchSuppliers } from "@/lib/intake/supplier-match";
-import { applyAnswer, asRequest, emptyDraft, hearByPattern, mergeHeard, nextAsk, parseAmount, reopen, skipAsk, type Draft, type Facts } from "@/lib/intake/draft";
+import { applyAnswer, asRequest, namesEvent, oneCurrency, emptyDraft, hearByPattern, mergeHeard, nextAsk, parseAmount, reopen, skipAsk, type Draft, type Facts } from "@/lib/intake/draft";
 import { onboardingStart } from "@/lib/intake/onboarding";
 import { mayRelease } from "@/lib/intake/release";
 import { approvalRows } from "@/lib/approval-matrix";
@@ -59,6 +59,8 @@ test("a whole message: a second item is added, and made-up figures aren't believ
 test("without AI, plain messages are still understood", () => {
   const h = hearByPattern("10 laptops from Dell India, about 60,000 each, by 15 March for the design team", F);
   assert.deepEqual([h.supplierName, h.requiredDate, h.reason, h.lines![0].description, h.lines![0].quantity, h.lines![0].unitPrice], ["Dell India", "15 March", "the design team", "Laptops", 10, 60000]);
+  const mail = hearByPattern("Hi team,\nCould you please get 200 branded notebooks for the March conference? Last year we paid about 120 apiece.\nThanks,\nPriya\nMarketing | +91 98765 43210", F);
+  assert.deepEqual([mail.lines![0].description, mail.lines![0].quantity, mail.lines![0].unitPrice, mail.reason], ["Branded notebooks", 200, 120, "the March conference"]);
   assert.equal(hearByPattern("5 iPhone cases", F).lines![0].description, "iPhone cases");
   assert.equal(hearByPattern("MacBook Pro 14", F).lines![0].quantity, null);
 });
@@ -108,4 +110,29 @@ test("the helper knows what it's being asked", () => {
   const k = (t: string) => { const i = intentOf(t); return i.kind === "record" ? i.ref : i.kind; };
   assert.equal(k("where is req-2026-12"), "REQ-2026-00012"); assert.equal(k("What's waiting for me?"), "approvals"); assert.equal(k("Where are my requests?"), "mine"); assert.equal(k("Who approves what I buy?"), "rules");
   assert.equal(k("I need 10 laptops"), "buy"); assert.equal(k("how do I add a new supplier"), "supplier"); assert.equal(k("hello"), "unknown");
+});
+
+test("a price range uses the higher figure", () => {
+  for (const [t, v] of [["50-60k", 60000], ["between 50 and 60 thousand", 60000], ["₹45,000 to 50,000", 50000], ["1 to 1.5 lakh", 150000], ["60000", 60000], ["60k each", 60000]] as const) assert.equal(parseAmount(t)!.value, v, t);
+  const got = applyAnswer(reopen(full(), "price:0"), "price:0", "not sure, somewhere between 50 and 60 thousand", F)!;
+  assert.equal(got.draft.lines[0].unitPrice, 60000); assert.equal(got.notes.length, 1);
+});
+test("two currencies are never added together", () => {
+  const L = (description: string, unitPrice: number, currency: string | null) => ({ description, quantity: 1, unitPrice, currency });
+  const mixed = mergeHeard(emptyDraft("INR"), { currency: "INR", lines: [L("Server", 4000, "USD"), L("Keyboard", 1500, "INR")] }, "a server at $4000 and a keyboard at ₹1500", F);
+  assert.deepEqual([mixed.draft.currency, ...mixed.draft.lines.map(l => l.unitPrice), mixed.notes.length], ["USD", 4000, null, 1]);
+  // Adding a dollar item to a rupee request leaves the rupee prices alone.
+  const added = mergeHeard(full(), { currency: "USD", lines: [{ description: "Laptop", quantity: 10, unitPrice: 60000 }, L("Server", 4000, "USD")] }, "add a server at $4000", F).draft;
+  assert.deepEqual([added.currency, ...added.lines.map(l => l.unitPrice)], ["INR", 60000, null]);
+  // Changing the only price to dollars changes the request.
+  assert.equal(mergeHeard(full(), { currency: "USD", lines: [{ description: "Laptop", quantity: 10, unitPrice: 700, currency: "USD" }] }, "make it $700 each", F).draft.currency, "USD");
+  assert.equal(mergeHeard(full(), { currency: "USD", lines: [{ description: "Laptop", quantity: 10, unitPrice: 60000 }] }, "sorry, 60000 dollars", F).draft.currency, "USD");
+  const two = { ...full(), lines: [...full().lines, { ...full().lines[0], description: "Mouse", unitPrice: null }] };
+  assert.equal(applyAnswer(two, "price:1", "$10", F)!.draft.currency, "INR");
+  assert.deepEqual(oneCurrency([L("A", 5, null)], "eur", "INR"), { currency: "EUR", other: [] });
+});
+
+test("an event's name isn't a deadline", () => {
+  assert.ok(namesEvent("March", "200 notebooks for the March conference"));
+  for (const [d, m] of [["March", "laptops in March"], ["March", "notebooks for the March conference, by March"], ["15 March", "for the March conference, 15 March"], ["next month", "for the March conference next month"]]) assert.ok(!namesEvent(d, m), m);
 });
