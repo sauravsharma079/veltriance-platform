@@ -42,6 +42,7 @@ export async function submitDraft(opts: {
   const plan = await planRequisition({
     organizationId, requestorId: requisition.requestorId, amount: Number(requisition.totalAmount), currency: requisition.currency,
     category: requisition.category, department: requisition.department, costCenter: requisition.costCenter, requisitionId: id, unpriced: lines.some(l => Number(l.lineTotal) <= 0),
+    unsourced: lines.some(l => !l.supplier), exception: requisition.policyException,
     supplierIds: [...new Set([...lines.flatMap(l => (l.supplier ? [l.supplier.id] : [])), ...(added ? [`new:${added.name}`] : [])])],
   });
   if (plan.decision.blocked) return no(plan.decision.blocked, 422, "BUDGET_BLOCKED");

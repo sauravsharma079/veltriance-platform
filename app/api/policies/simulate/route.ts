@@ -1,21 +1,30 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { orgAccess } from "@/lib/org-access";
+import { approvalRows, currentManager } from "@/lib/approval-matrix";
+import { problem } from "@/lib/errors";
+import { approvalWords } from "@/lib/intake/preview";
 import { planRequisition } from "@/lib/orchestrator";
+import { orgAccess } from "@/lib/org-access";
+import { prisma } from "@/lib/prisma";
+import { outsideWorkspace } from "@/lib/workspace-refs";
 
-const schema = z.object({ amount: z.number().positive().max(1e13), currency: z.string().length(3).default("INR"), category: z.string().max(80).nullable().optional(), department: z.string().max(80).nullable().optional(), costCenter: z.string().max(80).nullable().optional(), supplierId: z.string().nullable().optional() });
+const text = z.string().trim().max(200).nullish().transform(v => v || null);
+const schema = z.object({ amount: z.number("Enter an amount").positive("Enter an amount above zero").max(1e11, "That amount is too large"), currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, "Currency is a three-letter code, like INR"), category: text, department: text, costCenter: text, supplierId: text });
 
-/** "What would happen if…" — runs the real planner without creating anything, so admins can test their rules. */
+/** "What would happen if I asked for this": the real decision, without creating anything. */
 export async function POST(req: NextRequest) {
   const a = await orgAccess({ roles: ["ADMIN", "PROCUREMENT"], module: "INTAKE_TO_PO" });
   if ("error" in a) return a.error;
   const parsed = schema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: "Invalid request" }, { status: 422 });
-  const d = parsed.data;
-  const plan = await planRequisition({ organizationId: a.org.id, requestorId: a.profile.id, amount: d.amount, currency: d.currency.toUpperCase(), category: d.category ?? null, department: d.department ?? null, costCenter: d.costCenter ?? null, supplierIds: d.supplierId ? [d.supplierId] : [] });
-  return NextResponse.json({
-    autoApproved: plan.decision.autoApproved, requireSourcing: plan.decision.requireSourcing, blocked: plan.decision.blocked,
-    approvals: plan.decision.steps.map(s => s.stepLabel ?? s.stepType.toLowerCase()), flags: plan.decision.flags.map(f => f.message), notes: plan.decision.notes,
-    budgets: plan.budget.checks.map(c => ({ name: c.name, status: c.verdict.status, remaining: c.verdict.remaining, pct: Math.round(c.verdict.pct) })),
-  });
+  if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
+  const { supplierId, ...d } = parsed.data, outside = await outsideWorkspace(a.org.id, { suppliers: [supplierId] });
+  if (outside) return NextResponse.json({ error: outside }, { status: 422 });
+  const [{ decision }, me] = await Promise.all([
+    planRequisition({ organizationId: a.org.id, requestorId: a.profile.id, amount: d.amount, currency: d.currency, category: d.category ?? null, department: d.department ?? null, costCenter: d.costCenter ?? null, supplierIds: supplierId ? [supplierId] : [], unsourced: !supplierId }),
+    prisma.user.findUniqueOrThrow({ where: { id: a.profile.id }, select: { managerId: true } }),
+  ]);
+  const steps = decision.blocked ? [] : await approvalWords(a.org.id, approvalRows(decision.steps, await currentManager(me.managerId), a.profile.id));
+  if (decision.autoApproved) steps.push({ title: "Approved straight away" });
+  if (!decision.blocked) steps.push(decision.requireSourcing ? { title: "Suppliers quote", detail: "Procurement picks the best offer" } : supplierId ? { title: "Order goes to the supplier" } : { title: "Procurement picks a supplier", detail: "Then they send the order" });
+  return NextResponse.json({ blocked: decision.blocked, steps, flags: decision.flags.map(f => f.message), notes: decision.notes });
 }

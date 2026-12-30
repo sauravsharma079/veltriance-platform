@@ -126,6 +126,7 @@ export async function prepareRequest(org: Organization, profile: Profile, data: 
     prisma.requisition.findFirst({ where: { organizationId: org.id, requestorId: profile.id, title: { equals: data.title, mode: "insensitive" }, createdAt: { gte: new Date(Date.now() - 7 * 86_400_000) }, status: { notIn: ["DRAFT", "REJECTED", "CANCELLED"] } }, orderBy: { createdAt: "desc" }, select: { id: true, requisitionNumber: true } }),
     planRequisition({
       organizationId: org.id, requestorId: profile.id, amount: total, currency: data.currency, category: data.category, unpriced,
+      unsourced: lines.some(l => !l.supplierId && !l.newSupplier), exception: data.policyException,
       department: data.department ?? profile.department ?? null, costCenter: data.costCenter ?? profile.costCenter ?? null,
       // Someone not on file yet counts as a supplier nobody has approved, so no rule can wave them through.
       supplierIds: [...supplierIds, ...[...added.keys()].map(k => `new:${k}`)],

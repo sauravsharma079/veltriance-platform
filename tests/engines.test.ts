@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { evaluateBudget } from "@/lib/budget";
 import { evaluatePolicies, type PolicyFacts, type RequestFacts } from "@/lib/policy";
+import { policySentence } from "@/lib/policy-words";
 import { threeWayMatch, type MatchInput } from "@/lib/invoice-match";
 import { signLink, verifyLink } from "@/lib/signed-links";
 import { rateLimit, limitFor } from "@/lib/rate-limit";
@@ -50,6 +51,31 @@ test("policy: hard-stop budget blocks", () => {
   const v = evaluateBudget({ amount: 1000, warnPct: 80 }, 900, 200);
   const b = { checks: [], worst: "OVER", blocking: { budgetId: "b", name: "Eng", hardStop: true, verdict: v }, over: [], warn: [] } as never;
   assert.match(evaluatePolicies([], req, facts, base, b).blocked ?? "", /over budget/);
+});
+
+test("policy: an amount only means its own currency", () => {
+  const r = [rule("AUTO_APPROVE", { maxAmount: 5000, currency: "INR" })];
+  assert.equal(evaluatePolicies(r, req, facts, base, null).autoApproved, true);
+  assert.equal(evaluatePolicies(r, { ...req, currency: "USD" }, facts, base, null).autoApproved, false);
+});
+test("policy: what goes to a person whatever the amount", () => {
+  const r = [rule("AUTO_APPROVE", { maxAmount: 5000, currency: "INR" })], auto = (x: Partial<RequestFacts>, f = facts) => evaluatePolicies(r, { ...req, ...x }, f, base, null).autoApproved;
+  assert.equal(auto({ unsourced: true }), false); assert.equal(auto({ exception: true }), false); assert.equal(auto({ unpriced: true }), false);
+  assert.equal(auto({}, { ...facts, suppliers: { s1: { status: "ACTIVE", preferred: true, riskLevel: "HIGH" } } }), false);
+  assert.equal(auto({}, { ...facts, suppliers: { s1: { status: "ACTIVE", preferred: true, riskLevel: "LOW" } } }), true);
+});
+test("policy: an approval a category always needs survives auto-approve, even if it was there already", () => {
+  const r = [rule("AUTO_APPROVE", { maxAmount: 5000 }), rule("CATEGORY_STEP", { categories: ["laptops"], stepType: "MANAGER" }), rule("CATEGORY_STEP", { categories: ["laptops"], stepType: "FINANCE" }, "it")];
+  const already = [{ ...(base as object[])[0], stepType: "FINANCE" }] as never, d = evaluatePolicies(r, req, facts, already, null);
+  assert.equal(d.autoApproved, false); assert.equal(d.steps.length, 1);
+});
+test("policy: split purchases count only smaller requests in the same currency", () => {
+  const r = [rule("SPLIT_ORDER", { thresholdAmount: 5000, windowDays: 200, currency: "INR" })], was = (x: object) => evaluatePolicies(r, req, { ...facts, recent: [{ amount: 3000, currency: "INR", category: "Laptops", supplierIds: [], ageDays: 150, ...x }] }, base, null).flags.length;
+  assert.equal(was({}), 1); assert.equal(was({ currency: "USD" }), 0); assert.equal(was({ amount: 90000 }), 0); assert.equal(was({ ageDays: 201 }), 0); assert.equal(was({ category: null }), 0);
+});
+test("policy: sentences say what the rule does", () => {
+  assert.equal(policySentence("AUTO_APPROVE", { maxAmount: 5000, currency: "INR", categories: ["IT", "Office"] }), "Requests for IT or Office up to ₹5,000 are approved if every supplier is a preferred supplier.");
+  assert.equal(policySentence("CATEGORY_STEP", { categories: ["IT"], stepType: "FINANCE" }), "Requests for IT also need an Admin.");
 });
 
 // ── three-way match ──

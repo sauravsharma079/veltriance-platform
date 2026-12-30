@@ -14,10 +14,9 @@ export type Preview = {
   duplicate: { id: string; number: string } | null;
 };
 
-/** What will really happen to this request, from the same decision that submitting it uses. */
-export async function previewOf(org: Organization, profile: Pick<User, "id" | "managerId" | "role">, r: Prepared): Promise<Preview> {
-  const { decision } = r.plan, rows = approvalRows(decision.steps, await currentManager(profile.managerId), profile.id), stuck = await nobodyCanApprove(org.id, profile.id, rows);
-  const people = await prisma.user.findMany({ where: { organizationId: org.id, id: { in: rows.flatMap(x => (x.approverId ? [x.approverId] : [])) } }, select: { id: true, name: true } });
+/** The approvals a request will go through, in words. */
+export async function approvalWords(organizationId: string, rows: ReturnType<typeof approvalRows>): Promise<Preview["steps"]> {
+  const people = await prisma.user.findMany({ where: { organizationId, id: { in: rows.flatMap(x => (x.approverId ? [x.approverId] : [])) } }, select: { id: true, name: true } });
   const name = new Map(people.map(p => [p.id, p.name] as const));
   const steps: Preview["steps"] = [];
   for (const seq of [...new Set(rows.map(x => x.sequence))]) {
@@ -25,6 +24,13 @@ export async function previewOf(org: Organization, profile: Pick<User, "id" | "m
     const all = group[0].approverMode === "ALL" && who.length > 1;
     steps.push({ title: group[0].stepLabel || STAGE[group[0].stepType] || "Approval", detail: who.length < 2 ? who[0]?.replace(/^./, c => c.toUpperCase()) : `${who.slice(0, -1).join(", ")} ${all ? "and" : "or"} ${who[who.length - 1]}` });
   }
+  return steps;
+}
+
+/** What will really happen to this request, from the same decision that submitting it uses. */
+export async function previewOf(org: Organization, profile: Pick<User, "id" | "managerId" | "role">, r: Prepared): Promise<Preview> {
+  const { decision } = r.plan, rows = approvalRows(decision.steps, await currentManager(profile.managerId), profile.id), stuck = await nobodyCanApprove(org.id, profile.id, rows);
+  const steps = await approvalWords(org.id, rows);
   if (decision.autoApproved) steps.push({ title: "Approved straight away", detail: "It's within your workspace's limit" });
   for (const s of r.newSuppliers) steps.push({ title: `Onboard ${s.name}`, detail: onboardingPromise(s.name, onboardingStart(org, !!s.email)) });
   for (const s of r.pending) steps.push({ title: `Finish onboarding ${s.name}`, detail: s.portalInvitedAt ? "They've already been invited. The order goes to them once they're approved." : onboardingPromise(s.name, onboardingStart(org, !!s.contactEmail)) });

@@ -25,26 +25,26 @@ export type RequestPlan = { decision: PolicyDecision; budget: BudgetCheckResult;
  */
 export async function planRequisition(r: {
   organizationId: string; requestorId: string; amount: number; currency: string;
-  category: string | null; department: string | null; costCenter: string | null; supplierIds: string[]; requisitionId?: string; unpriced?: boolean;
+  category: string | null; department: string | null; costCenter: string | null; supplierIds: string[]; requisitionId?: string; unpriced?: boolean; unsourced?: boolean; exception?: boolean;
 }): Promise<RequestPlan> {
   const [org, baseSteps, rules, budget, suppliers, contracts, recent] = await Promise.all([
     prisma.organization.findUniqueOrThrow({ where: { id: r.organizationId }, select: { licensedModules: true, licenseExpiresAt: true } }),
     resolveApprovalSteps(r.organizationId, r.amount, r.category, r.department),
     prisma.policyRule.findMany({ where: { organizationId: r.organizationId, active: true }, orderBy: { createdAt: "asc" } }),
     checkBudgets({ organizationId: r.organizationId, amount: r.amount, currency: r.currency, department: r.department, costCenter: r.costCenter, category: r.category, excludeRequisitionId: r.requisitionId }),
-    prisma.supplier.findMany({ where: { organizationId: r.organizationId, id: { in: r.supplierIds } }, select: { id: true, status: true, preferred: true } }),
+    prisma.supplier.findMany({ where: { organizationId: r.organizationId, id: { in: r.supplierIds } }, select: { id: true, status: true, preferred: true, riskLevel: true } }),
     prisma.contract.findMany({ where: { organizationId: r.organizationId, status: "ACTIVE", supplierId: { in: r.supplierIds }, OR: [{ endDate: null }, { endDate: { gt: new Date() } }] }, select: { supplierId: true } }),
     prisma.requisition.findMany({
-      where: { organizationId: r.organizationId, requestorId: r.requestorId, status: { in: [...ACTIVE_REQ] }, ...(r.requisitionId && { id: { not: r.requisitionId } }), createdAt: { gte: new Date(Date.now() - 90 * 86_400_000) } },
-      select: { totalAmount: true, category: true, createdAt: true, lineItems: { select: { supplierId: true } } },
+      where: { organizationId: r.organizationId, requestorId: r.requestorId, status: { in: [...ACTIVE_REQ] }, ...(r.requisitionId && { id: { not: r.requisitionId } }), createdAt: { gte: new Date(Date.now() - 366 * 86_400_000) } }, // as far back as a split-purchase rule can look
+      select: { totalAmount: true, currency: true, category: true, createdAt: true, lineItems: { select: { supplierId: true } } },
     }),
   ]);
   const facts: PolicyFacts = {
-    suppliers: Object.fromEntries(suppliers.map(s => [s.id, { status: s.status, preferred: s.preferred }])),
+    suppliers: Object.fromEntries(suppliers.map(s => [s.id, { status: s.status, preferred: s.preferred, riskLevel: s.riskLevel }])),
     contractedSupplierIds: contracts.map(c => c.supplierId!).filter(Boolean),
-    recent: recent.map(x => ({ amount: Number(x.totalAmount), category: x.category, supplierIds: x.lineItems.map(l => l.supplierId).filter((y): y is string => !!y), ageDays: daysAgo(x.createdAt) })),
+    recent: recent.map(x => ({ amount: Number(x.totalAmount), currency: x.currency, category: x.category, supplierIds: x.lineItems.map(l => l.supplierId).filter((y): y is string => !!y), ageDays: daysAgo(x.createdAt) })),
   };
-  const decision = evaluatePolicies(rules, { amount: r.amount, currency: r.currency, category: r.category, department: r.department, requestorId: r.requestorId, supplierIds: r.supplierIds, unpriced: r.unpriced }, facts, baseSteps, budget);
+  const decision = evaluatePolicies(rules, { amount: r.amount, currency: r.currency, category: r.category, department: r.department, requestorId: r.requestorId, supplierIds: r.supplierIds, unpriced: r.unpriced, unsourced: r.unsourced, exception: r.exception }, facts, baseSteps, budget);
   // Quotes need the Sourcing module. Without it nobody could open the event, and the request would wait there for ever.
   if (!hasModule(org, "SOURCING")) {
     if (decision.requireSourcing) decision.notes = decision.notes.filter(n => !n.startsWith("Goes to competitive quotes"));

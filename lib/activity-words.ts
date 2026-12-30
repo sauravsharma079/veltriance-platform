@@ -8,7 +8,7 @@ export type LogRow = {
 };
 export const KINDS: Record<string, string> = {
   REQUISITION: "Requests", PURCHASE_ORDER: "Orders", SUPPLIER: "Suppliers", CONTRACT: "Contracts", CONTRACT_CLAUSE: "Contract clauses", SOURCING: "Sourcing", INVOICE: "Invoices", GOODS_RECEIPT: "Deliveries",
-  AGENT: "Agents", USER: "People", APPROVAL_RULE: "Approval rules", CUSTOM_FIELD: "Questions", LOOKUP: "Lists", COA: "Account codes", CATALOG: "Catalogs", INTEGRATION: "Connections", API_CLIENT: "API access", WORKSPACE: "Workspace", LICENSE: "Licence",
+  AGENT: "Agents", USER: "People", APPROVAL_RULE: "Approval rules", POLICY: "Policies", BUDGET: "Budgets", CUSTOM_FIELD: "Questions", LOOKUP: "Lists", COA: "Account codes", CATALOG: "Catalogs", INTEGRATION: "Connections", API_CLIENT: "API access", WORKSPACE: "Workspace", LICENSE: "Licence",
 };
 export const ACTIONS: Record<string, string> = { CREATED: "Added", UPDATED: "Changed", DELETED: "Deleted", SUBMITTED: "Submitted", APPROVED: "Approved", REJECTED: "Turned down", SENT: "Sent", CANCELLED: "Cancelled", UPLOADED: "Uploaded" };
 const UPLOADS: Record<string, [string, string]> = { USER: ["person", "people"], LOOKUP: ["list value", "list values"], COA: ["account code", "account codes"], CATALOG: ["catalog item", "catalog items"], REQUISITION: ["request", "requests"] };
@@ -51,7 +51,7 @@ export function describe(row: LogRow): string {
 }
 
 
-const NAMES: Record<string, string> = { managerId: "manager", costCenter: "cost centre", employeeId: "employee ID", approvalReminderHours: "days before a reminder", approvalEscalationHours: "days before telling someone else" };
+const NAMES: Record<string, string> = { warnPct: "warning percentage", hardStop: "refuse requests over budget", startDate: "first day", endDate: "last day", active: "switched on",  managerId: "manager", costCenter: "cost centre", employeeId: "employee ID", approvalReminderHours: "days before a reminder", approvalEscalationHours: "days before telling someone else" };
 const say = (v: unknown): string => (v === null || v === undefined || v === "" ? "nothing" : v === true ? "yes" : v === false ? "no" : typeof v === "object" ? "" : ROLES[v as RoleKey]?.label ?? String(v));
 /** What changed, from what to what, where that was recorded. People are kept by id there, so for a manager only the fact is given. */
 export function changes(row: { request: unknown }): string[] {
