@@ -91,7 +91,7 @@ function getHardcodedSteps(amount: number): ApprovalStepDef[] {
   ];
 }
 
-/** Single source of truth for "can this user act on this pending step?" */
+/** Who decides a step nobody is named on. */
 export const ROLE_FOR_STEP: Record<ApprovalStepType, string | null> = {
   MANAGER: null,
   DIRECTOR: "PROCUREMENT",
@@ -100,11 +100,14 @@ export const ROLE_FOR_STEP: Record<ApprovalStepType, string | null> = {
   CUSTOM: "ADMIN",
 };
 
+/** Single source of truth for "can this user act on this pending step?" Nobody decides their own request, Admins included. */
 export function canActOnStep(
   step: { stepType: ApprovalStepType; approverId: string | null },
-  user: { id: string; role: string }
+  user: { id: string; role: string },
+  requestorId: string
 ): boolean {
-  // Admins can always act on any step
+  if (user.id === requestorId) return false;
+  // Other Admins can act on any step
   if (user.role === "ADMIN") return true;
 
   // Assigned approver can always act
@@ -128,12 +131,45 @@ export async function currentManager(managerId: string | null): Promise<string |
 
 /**
  * The approvals to save for a request. A step with named approvers becomes one row for each of them sharing a sequence
- * number; approverMode says whether any one of them is enough. A manager step goes to the requester's own manager.
+ * number; approverMode says whether any one of them is enough. A manager step goes to the requester's own manager. Whoever
+ * made the request is left out: if nobody else is named, the step goes to whoever handles that kind of step.
  */
-export function approvalRows(steps: ApprovalStepDef[], managerId: string | null) {
+export function approvalRows(steps: ApprovalStepDef[], managerId: string | null, requestorId: string) {
+  const other = (id: string | null) => (id === requestorId ? null : id);
   return steps.flatMap((s, i) => {
     const row = { stepType: s.stepType, stepLabel: s.stepLabel, sequence: i + 1, approverMode: s.approverMode };
-    if (s.approverUserIds.length > 0) return s.approverUserIds.map(approverId => ({ ...row, approverId }));
-    return [{ ...row, approverId: s.stepType === ApprovalStepType.MANAGER ? s.assignedUserId ?? managerId : s.assignedUserId }];
+    const named = s.approverUserIds.filter(id => id !== requestorId);
+    if (named.length > 0) return named.map(approverId => ({ ...row, approverId }));
+    return [{ ...row, approverId: s.stepType === ApprovalStepType.MANAGER ? other(s.assignedUserId) ?? other(managerId) : other(s.assignedUserId) }];
   });
 }
+
+type OpenStep = { stepType: ApprovalStepType; approverId: string | null };
+type Other = { id: string; role: string };
+/** Everyone but the requester who can sign in today. */
+const othersHere = (organizationId: string, requestorId: string): Promise<Other[]> =>
+  prisma.user.findMany({ where: { organizationId, id: { not: requestorId }, AND: [{ authId: { not: null } }, { NOT: { authId: { startsWith: "pending_" } } }] }, select: { id: true, role: true } });
+
+/** Whether some step has nobody but the requester who could decide it. */
+export async function nobodyCanApprove(organizationId: string, requestorId: string, steps: OpenStep[]): Promise<boolean> {
+  if (steps.length === 0) return false;
+  const others = await othersHere(organizationId, requestorId);
+  return steps.some(s => !others.some(u => canActOnStep(s, u, requestorId)));
+}
+
+/** Pure. The steps of the current stage that nobody else can decide. Where any one approver is enough, one other person who can is enough too. */
+export function leftToRequester<S extends OpenStep & { approverMode: string }>(stage: S[], others: Other[], requestorId: string): S[] {
+  const alone = stage.filter(s => !others.some(u => canActOnStep(s, u, requestorId)));
+  return stage[0]?.approverMode === "ALL" || alone.length === stage.length ? alone : [];
+}
+
+/**
+ * The one exception to "nobody decides their own request": an Admin, while nobody else here could. Otherwise a workspace of
+ * one could never buy anything. Worked out afresh each time, so it ends the moment someone else can decide.
+ */
+export async function soleAdminSteps<S extends OpenStep & { approverMode: string }>(organizationId: string, user: { id: string; role: string }, requestorId: string, stage: S[]): Promise<S[]> {
+  if (user.id !== requestorId || user.role !== "ADMIN" || stage.length === 0) return [];
+  return leftToRequester(stage, await othersHere(organizationId, requestorId), requestorId);
+}
+export const NOBODY_ELSE = "You can't approve your own request, and nobody else here can approve it yet. It waits until an Admin can.";
+export const SOLE_ADMIN = "Nobody else here can approve every step of this, so you can approve it yourself. That's recorded as self-approved.";

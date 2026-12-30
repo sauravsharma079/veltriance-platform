@@ -1,3 +1,4 @@
+import { leftToRequester } from "@/lib/approval-matrix";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { canDecide, canSeeRequisition, currentStage } from "@/lib/requisition-access";
@@ -20,11 +21,25 @@ test("visibility: owner, buyers and approvers only", () => {
 });
 test("deciding: only the current stage, every parallel approver, and delegates", () => {
   const steps = [step(1, "MANAGER", "ravi"), step(1, "MANAGER", "mei"), step(2, "MANAGER", "later")];
+  const of = (approvalSteps: ReturnType<typeof step>[]) => ({ requestorId: "owner", approvalSteps });
   assert.equal(currentStage(steps).length, 2);
-  assert.ok(canDecide(steps, u("mei"), []), "second parallel approver");
-  assert.ok(canDecide(steps, u("cover", "REQUESTOR"), ["mei"]));
-  assert.ok(!canDecide(steps, u("later"), []), "not their turn yet");
-  assert.ok(!canDecide([], u("boss", "ADMIN"), []));
+  assert.ok(!canDecide(of(steps), u("owner", "ADMIN"), []), "not your own, even as an Admin");
+  assert.ok(!canDecide(of(steps), u("owner"), ["mei"]), "nor by covering for the approver");
+  assert.ok(canDecide(of(steps), u("boss", "ADMIN"), []));
+  assert.ok(canDecide(of(steps), u("mei"), []), "second parallel approver");
+  assert.ok(canDecide(of(steps), u("cover", "REQUESTOR"), ["mei"]));
+  assert.ok(!canDecide(of(steps), u("later"), []), "not their turn yet");
+  assert.ok(!canDecide(of([]), u("boss", "ADMIN"), []));
+});
+test("a sole Admin may decide their own only while nobody else could", () => {
+  const left = (stage: ReturnType<typeof step>[], others: { id: string; role: string }[], mode = "ANY") => leftToRequester(stage.map(s => Object.assign({}, s, { approverMode: mode })) as never[], others, "me").length;
+  assert.equal(left([step(1, "MANAGER", null)], []), 1);
+  assert.equal(left([step(1, "MANAGER", null)], [u("a")]), 0, "an approver can");
+  assert.equal(left([step(1, "FINANCE", null)], [u("a")]), 1, "an approver can't do an Admin's step");
+  assert.equal(left([step(1, "FINANCE", null)], [u("a", "ADMIN")]), 0);
+  assert.equal(left([step(1, "CUSTOM", "a"), step(1, "CUSTOM", "gone")], [u("a")]), 0, "one other is enough");
+  assert.equal(left([step(1, "CUSTOM", "a"), step(1, "CUSTOM", "gone")], [u("a")], "ALL"), 1, "everyone is needed, and one can't");
+  assert.equal(left([], []), 0);
 });
 test("journey: whose turn, then what's to come", () => {
   const r = req({ approvalSteps: [step(1, "MANAGER", "Ravi", "APPROVED", { decidedAt: new Date(), comment: "ok" }), step(2, "FINANCE", "Mei"), step(2, "FINANCE", "Tom")] });

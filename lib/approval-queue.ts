@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { canActOnStep } from "@/lib/approval-matrix";
+import { canActOnStep, soleAdminSteps } from "@/lib/approval-matrix";
 import { activeDelegators } from "@/lib/approval-delegation";
 
 /**
@@ -18,10 +18,12 @@ export async function approvalQueue(user: { id: string; role: string; organizati
   ]);
   const current = new Map<string, number>();
   for (const s of steps) current.set(s.requisitionId, Math.min(current.get(s.requisitionId) ?? Infinity, s.sequence));
-  const seen = new Set<string>();
-  return steps.filter(s => {
-    if (s.sequence !== current.get(s.requisitionId) || seen.has(s.requisitionId)) return false;
-    const mine = s.approverId ? s.approverId === user.id || covering.includes(s.approverId) : canActOnStep(s, user);
+  const now = steps.filter(s => s.sequence === current.get(s.requisitionId)), seen = new Set<string>(), alone = new Set<string>();
+  // Their own only when they're the sole Admin and nobody else could decide it.
+  for (const id of new Set(now.filter(s => s.requisition.requestorId === user.id).map(s => s.requisitionId))) for (const s of await soleAdminSteps(user.organizationId, user, user.id, now.filter(x => x.requisitionId === id))) alone.add(s.id);
+  return now.filter(s => {
+    if (seen.has(s.requisitionId)) return false;
+    const mine = s.requisition.requestorId === user.id ? alone.has(s.id) : s.approverId ? s.approverId === user.id || covering.includes(s.approverId) : canActOnStep(s, user, s.requisition.requestorId);
     if (mine) seen.add(s.requisitionId);
     return mine;
   });

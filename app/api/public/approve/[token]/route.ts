@@ -24,9 +24,9 @@ async function load(token: string) {
   const seq = pending.length ? Math.min(...pending.map(s => s.sequence)) : null;
   const group = seq === null ? [] : pending.filter(s => s.sequence === seq);
   const delegators = await activeDelegators(user.id);
-  const mine = group.some(s => canActOnStep(s, user) || (s.approverId && delegators.includes(s.approverId)));
+  const own = req.requestorId === user.id, mine = !own && group.some(s => canActOnStep(s, user, req.requestorId) || (s.approverId && delegators.includes(s.approverId)));
   const open = seq !== null && seq === link.g && mine;
-  const reason = open ? null : seq === null ? `This request has already been ${req.status === "REJECTED" ? "rejected" : req.status === "CANCELLED" ? "cancelled" : "decided"}.` : seq !== link.g ? "This request has moved on to a later stage. Use the newer email, or open the app." : "You're no longer able to act on this step.";
+  const reason = open ? null : seq === null ? `This request has already been ${req.status === "REJECTED" ? "rejected" : req.status === "CANCELLED" ? "cancelled" : "decided"}.` : seq !== link.g ? "This request has moved on to a later stage. Use the newer email, or open the app." : own ? "You made this request, so someone else has to decide it." : "You're no longer able to act on this step.";
   return { link, user, req, open, reason };
 }
 

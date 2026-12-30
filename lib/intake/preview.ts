@@ -1,6 +1,6 @@
 import type { Organization, User } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { approvalRows, currentManager } from "@/lib/approval-matrix";
+import { approvalRows, currentManager, nobodyCanApprove, NOBODY_ELSE, SOLE_ADMIN } from "@/lib/approval-matrix";
 import { onboardingPromise, onboardingStart } from "@/lib/intake/onboarding";
 import type { Prepared } from "@/lib/intake/submission";
 import { OPEN_TO, STAGE } from "@/lib/requisition-journey";
@@ -15,8 +15,8 @@ export type Preview = {
 };
 
 /** What will really happen to this request, from the same decision that submitting it uses. */
-export async function previewOf(org: Organization, profile: Pick<User, "managerId">, r: Prepared): Promise<Preview> {
-  const { decision } = r.plan, rows = approvalRows(decision.steps, await currentManager(profile.managerId));
+export async function previewOf(org: Organization, profile: Pick<User, "id" | "managerId" | "role">, r: Prepared): Promise<Preview> {
+  const { decision } = r.plan, rows = approvalRows(decision.steps, await currentManager(profile.managerId), profile.id), stuck = await nobodyCanApprove(org.id, profile.id, rows);
   const people = await prisma.user.findMany({ where: { organizationId: org.id, id: { in: rows.flatMap(x => (x.approverId ? [x.approverId] : [])) } }, select: { id: true, name: true } });
   const name = new Map(people.map(p => [p.id, p.name] as const));
   const steps: Preview["steps"] = [];
@@ -34,7 +34,7 @@ export async function previewOf(org: Organization, profile: Pick<User, "managerI
   else if (!chosen) steps.push({ title: "Procurement picks a supplier", detail: "Then they send the order" });
   steps.push({ title: "Order goes to the supplier", detail: decision.requireSourcing || r.unpriced || !chosen ? undefined : "Sent by itself, and you're told" });
   return {
-    total: r.total, currency: r.data.currency, steps, warnings: [...r.similar.map(x => `${x.name} looks like ${x.onFile.join(" or ")}, who ${x.onFile.length > 1 ? "are" : "is"} already on file. Choose them instead if that's who you mean.`), ...decision.flags.map(f => f.message)],
+    total: r.total, currency: r.data.currency, steps, warnings: [...(stuck ? [profile.role === "ADMIN" ? SOLE_ADMIN : NOBODY_ELSE] : []), ...r.similar.map(x => `${x.name} looks like ${x.onFile.join(" or ")}, who ${x.onFile.length > 1 ? "are" : "is"} already on file. Choose them instead if that's who you mean.`), ...decision.flags.map(f => f.message)],
     notes: decision.notes.filter(n => /budget/i.test(n)),
     duplicate: r.duplicate && { id: r.duplicate.id, number: r.duplicate.requisitionNumber },
   };

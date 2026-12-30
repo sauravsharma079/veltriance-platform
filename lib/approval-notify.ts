@@ -50,7 +50,7 @@ export async function groupRecipients(req: { organizationId: string; requestor: 
   const found = new Map<string, Person>();
   const add = (u: (Person & { delegateId?: string | null; outOfOfficeUntil?: Date | null }) | null | undefined) => { if (u) found.set(u.id, { id: u.id, name: u.name, email: u.email }); };
   const org = req.organizationId;
-  const byRole = (roles: string[], take = 5) => prisma.user.findMany({ where: { organizationId: org, role: { in: roles as never }, ...signedIn }, select: { id: true, name: true, email: true, delegateId: true, outOfOfficeUntil: true }, take, orderBy: { name: "asc" } });
+  const byRole = (roles: string[], take = 5) => prisma.user.findMany({ where: { organizationId: org, id: { not: req.requestor.id }, role: { in: roles as never }, ...signedIn }, select: { id: true, name: true, email: true, delegateId: true, outOfOfficeUntil: true }, take, orderBy: { name: "asc" } });
 
   for (const s of steps) {
     if (s.approverId) { add(await prisma.user.findFirst({ where: { id: s.approverId, organizationId: org, ...signedIn }, select: { id: true, name: true, email: true, delegateId: true, outOfOfficeUntil: true } })); continue; }
@@ -62,6 +62,9 @@ export async function groupRecipients(req: { organizationId: string; requestor: 
       const ps = await byRole(["PROCUREMENT"]); (ps.length ? ps : await byRole(["ADMIN"])).forEach(add);
     } else (await byRole(["ADMIN"])).forEach(add);
   }
+  found.delete(req.requestor.id);
+  // The person named may not have signed in yet. An Admin can decide any step, so they hear about it instead.
+  if (found.size === 0) (await byRole(["ADMIN"])).forEach(add);
   // Out of office: the delegate hears about it too (and may decide it).
   const now = new Date();
   for (const id of [...found.keys()]) {
@@ -121,8 +124,8 @@ export async function runApprovalReminders(now = new Date(), origin?: string, or
     if (hours >= eH && !already.escalated) {
       const first = await groupRecipients(g.req, g.steps);
       const mgrIds = (await prisma.user.findMany({ where: { id: { in: first.map(p => p.id) } }, select: { managerId: true } })).map(u => u.managerId).filter((x): x is string => !!x);
-      let boss = mgrIds.length ? await prisma.user.findMany({ where: { id: { in: mgrIds }, ...signedIn }, select: { id: true, name: true, email: true } }) : [];
-      if (boss.length === 0) boss = await prisma.user.findMany({ where: { organizationId: g.req.organizationId, role: "ADMIN", id: { notIn: first.map(p => p.id) }, ...signedIn }, select: { id: true, name: true, email: true }, take: 3 });
+      let boss = mgrIds.length ? await prisma.user.findMany({ where: { id: { in: mgrIds, not: g.req.requestor.id }, ...signedIn }, select: { id: true, name: true, email: true } }) : [];
+      if (boss.length === 0) boss = await prisma.user.findMany({ where: { organizationId: g.req.organizationId, role: "ADMIN", id: { notIn: [g.req.requestor.id, ...first.map(p => p.id)] }, ...signedIn }, select: { id: true, name: true, email: true }, take: 3 });
       for (const b of boss) {
         await sendEmail({ to: b.email, subject: `Escalation: ${g.req.title} has waited ${Math.round(hours)} hours for approval`, text: `Hello ${b.name},\n\n"${g.req.title}" (${g.req.requisitionNumber}, ${money(g.req.totalAmount, g.req.currency)}) requested by ${g.req.requestor.name} has been waiting ${Math.round(hours)} hours for approval from ${first.map(p => p.name).join(", ") || "its approver"}.\n\nPlease follow up, or decide it yourself if you're able:\nhttps://${(process.env.NEXT_PUBLIC_ROOT_DOMAIN || "app.veltriance.com").replace(/^https?:\/\//, "")}/dashboard/approvals\n\n${g.req.organization.name}` }).catch(() => {});
       }

@@ -156,7 +156,7 @@ export async function submitRequest(org: Organization, profile: Profile, r: Prep
       policyException: d.policyException || plan.policyException, policyExceptionNote: [d.policyExceptionNote, plan.policyExceptionNote].filter(Boolean).join(" ") || undefined,
       requireSourcing: plan.decision.requireSourcing, chartOfAccountId: d.chartOfAccountId, glCoding: d.glCoding, customFieldAnswers: r.answers as Prisma.InputJsonValue | undefined, submittedAt: new Date(),
       lineItems: { create: r.lines.map(({ newSupplier, ...l }) => ({ ...l, category: l.category ?? d.category, costCenter: l.costCenter ?? d.costCenter, glCoaId: l.glCoaId ?? d.chartOfAccountId, glCoding: l.glCoding ?? d.glCoding, supplierId: l.supplierId ?? (newSupplier ? ids.get(nameKey(newSupplier.name)) : undefined) })) },
-      approvalSteps: { create: approvalRows(steps, managerId) },
+      approvalSteps: { create: approvalRows(steps, managerId, profile.id) },
     },
     include: { lineItems: true, approvalSteps: true },
   }));

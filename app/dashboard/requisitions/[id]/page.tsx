@@ -6,13 +6,14 @@ import { Heading, Panel, Progress } from "@/components/RecordPage";
 import { DecisionForm, SubmitDraft } from "@/components/RequisitionActions";
 import { RequisitionStatusPill } from "@/components/StatusPill";
 import { activeDelegators } from "@/lib/approval-delegation";
+import { nobodyCanApprove, soleAdminSteps } from "@/lib/approval-matrix";
 import { checkBudgets } from "@/lib/budget";
 import { ago, day, money, moneyShort } from "@/lib/format";
 import { isPrivateKey, newSupplierOn } from "@/lib/intake/answers";
 import { hasModule } from "@/lib/licensing";
 import { prisma } from "@/lib/prisma";
 import { requestBrief } from "@/lib/request-brief";
-import { canDecide, canSeeRequisition } from "@/lib/requisition-access";
+import { canDecide, canSeeRequisition, currentStage } from "@/lib/requisition-access";
 import { headline, journey } from "@/lib/requisition-journey";
 import { IN_APPROVAL } from "@/lib/requisition-status";
 import { getCurrentUser } from "@/lib/supabase/server";
@@ -39,7 +40,9 @@ export default async function RequisitionPage({ params }: { params: Promise<{ id
   const buyer = profile.role === "PROCUREMENT" || profile.role === "ADMIN";
   const own = req.requestorId === profile.id;
   const inApproval = (IN_APPROVAL as readonly string[]).includes(req.status);
-  const deciding = inApproval && canDecide(req.approvalSteps, profile, covering);
+  const alone = inApproval && (await soleAdminSteps(organization.id, profile, req.requestorId, currentStage(req.approvalSteps))).length > 0;
+  const deciding = inApproval && (alone || canDecide(req, profile, covering));
+  const stuck = own && inApproval && profile.role !== "ADMIN" && await nobodyCanApprove(organization.id, req.requestorId, req.approvalSteps.filter(s => s.status === "PENDING"));
   const total = Number(req.totalAmount);
 
   const coaIds = [...new Set(req.lineItems.map(l => l.glCoaId).filter((x): x is string => !!x))];
@@ -89,8 +92,14 @@ export default async function RequisitionPage({ params }: { params: Promise<{ id
         <div className="min-w-0 space-y-10">
           {deciding && (
             <Panel title="Your decision">
+              {alone && <p className="mt-1 text-sm text-gray-600">This is your own request. You can decide it only because nobody else here can, and it&apos;s recorded as self-approved. <Link href="/dashboard/admin?tab=people" className="font-medium text-brand underline-offset-2 hover:underline">Add someone</Link> to have a second person approve.</p>}
               {facts.length > 0 && <Facts facts={facts} />}
               <DecisionForm url={`/api/requisitions/${req.id}/approve`} />
+            </Panel>
+          )}
+          {stuck && (
+            <Panel title="Nobody else can approve this yet">
+              <p className="mt-1 text-sm text-gray-600">You can&apos;t approve your own request, so it waits here until an Admin joins the workspace. They can approve it as soon as they sign in.</p>
             </Panel>
           )}
           {!deciding && inApproval && buyer && req.policyException && <Panel title="Flagged when it was submitted"><Facts facts={facts.slice(0, 1)} /></Panel>}

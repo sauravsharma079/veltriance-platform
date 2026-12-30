@@ -61,7 +61,7 @@ export async function submitDraft(opts: {
     data: {
       requireSourcing: plan.decision.requireSourcing, ...(added && { customFieldAnswers: answers }),
       ...(plan.policyException && { policyException: true, policyExceptionNote: [requisition.policyExceptionNote, plan.policyExceptionNote].filter(Boolean).join(" ") }),
-      approvalSteps: { create: approvalRows(approvalSteps, managerId) },
+      approvalSteps: { create: approvalRows(approvalSteps, managerId, requisition.requestorId) },
     },
     include: { lineItems: true, approvalSteps: true },
   });

@@ -40,7 +40,7 @@ export function describe(row: LogRow): string {
       const method = req.details?.method as string | undefined;
       return `${who} sent${what}${method ? ` via ${method}` : ""}${req.details?.isChangeOrder ? ` (change order #${req.details?.changeOrderNumber})` : ""}`;
     }
-    case "APPROVED": return `${who} approved${what}${req.details?.step ? ` at ${req.details.step} step` : ""}${req.details?.bankDetailsEnteredBy ? `, including the bank details ${req.details.bankDetailsEnteredBy} entered` : ""}${req.details?.contactEmailChangedBy ? `${req.details?.bankDetailsEnteredBy ? " and" : ", including"} the contact email ${req.details.contactEmailChangedBy} changed` : ""}`;
+    case "APPROVED": return `${who} approved${what}${req.details?.selfApproved ? " themselves, because nobody else could" : ""}${req.details?.step ? ` at ${req.details.step} step` : ""}${req.details?.bankDetailsEnteredBy ? `, including the bank details ${req.details.bankDetailsEnteredBy} entered` : ""}${req.details?.contactEmailChangedBy ? `${req.details?.bankDetailsEnteredBy ? " and" : ", including"} the contact email ${req.details.contactEmailChangedBy} changed` : ""}`;
     case "REJECTED": return `${who} rejected${what}`;
     case "UPLOADED": return `${who} bulk-uploaded ${req.details?.total ?? ""} row(s) to ${entity.toLowerCase()}`;
     case "SUBMITTED": return `${who} submitted${what}`;

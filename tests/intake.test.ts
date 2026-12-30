@@ -93,8 +93,14 @@ test("nothing without a price is waved through", () => {
   assert.equal(run(false, ["s", "new:zeta"]).autoApproved, false, "nor anything from someone nobody has approved");
 });
 test("named approvers each get their own row, and the manager's step goes to the manager", () => {
-  const rows = approvalRows([{ stepType: "CUSTOM", stepLabel: null, sequence: 1, assignedUserId: null, approverUserIds: ["a", "b"], approverMode: "ALL" }, { stepType: "MANAGER", stepLabel: null, sequence: 2, assignedUserId: null, approverUserIds: [], approverMode: "ANY" }], "boss");
+  const rows = approvalRows([{ stepType: "CUSTOM", stepLabel: null, sequence: 1, assignedUserId: null, approverUserIds: ["a", "b"], approverMode: "ALL" }, { stepType: "MANAGER", stepLabel: null, sequence: 2, assignedUserId: null, approverUserIds: [], approverMode: "ANY" }], "boss", "me");
   assert.deepEqual(rows.map(r => [r.sequence, r.approverId, r.approverMode]), [[1, "a", "ALL"], [1, "b", "ALL"], [2, "boss", "ANY"]]);
+});
+test("whoever made the request is never asked to approve it", () => {
+  const s = (stepType: string, approverUserIds: string[], assignedUserId: string | null = null) => ({ stepType, stepLabel: null, sequence: 1, assignedUserId, approverUserIds, approverMode: "ALL" }) as never;
+  const who = (step: never, boss: string | null = "boss") => approvalRows([step], boss, "me").map(r => r.approverId);
+  assert.deepEqual(who(s("CUSTOM", ["me", "a"])), ["a"]); assert.deepEqual(who(s("CUSTOM", ["me"])), [null]); assert.deepEqual(who(s("FINANCE", [], "me")), [null]);
+  assert.deepEqual(who(s("MANAGER", [], "me")), ["boss"]); assert.deepEqual(who(s("MANAGER", []), "me"), [null]);
 });
 test("a reply to our question brings the first message with it", () => {
   const first = "10 laptops from Dell\nfor design", ours = `I still need the price.\n\n${carry(first)}`;

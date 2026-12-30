@@ -1,7 +1,7 @@
 import { Prisma, RequisitionStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
-import { canActOnStep, STATUS_FOR_STEP } from "@/lib/approval-matrix";
+import { canActOnStep, soleAdminSteps, STATUS_FOR_STEP } from "@/lib/approval-matrix";
 import { withNumber } from "@/lib/numbering";
 import { sendPurchaseOrder } from "@/lib/po-send";
 import { tellRequester, type Held } from "@/lib/requester-notify";
@@ -35,11 +35,14 @@ export async function decideStep(opts: {
   const currentSequence = Math.min(...pending.map(s => s.sequence));
   const currentGroup = pending.filter(s => s.sequence === currentSequence);
 
+  const alone = await soleAdminSteps(organizationId, actor, requisition.requestorId, currentGroup), selfApproved = alone.length > 0;
+  if (requisition.requestorId === actor.id && !selfApproved) return { status: 403, json: { error: "You made this request, so someone else has to decide it" } };
+
   // Someone may act on their own step — or on one belonging to a colleague who is out of office and named them.
   const delegators = await activeDelegators(actor.id);
-  const myStep = currentGroup.find(s => canActOnStep(s, actor)) ?? currentGroup.find(s => s.approverId && delegators.includes(s.approverId));
+  const myStep = alone[0] ?? currentGroup.find(s => canActOnStep(s, actor, requisition.requestorId)) ?? currentGroup.find(s => s.approverId && delegators.includes(s.approverId));
   if (!myStep) return { status: 403, json: { error: "You're not authorized to act on this approval step" } };
-  const onBehalfOf = myStep.approverId && myStep.approverId !== actor.id && delegators.includes(myStep.approverId) && !canActOnStep(myStep, actor) ? myStep.approverId : null;
+  const onBehalfOf = !selfApproved && myStep.approverId && myStep.approverId !== actor.id && delegators.includes(myStep.approverId) && !canActOnStep(myStep, actor, requisition.requestorId) ? myStep.approverId : null;
   const note = [opts.comment?.trim(), onBehalfOf ? "(decided as delegate while the approver was out of office)" : "", opts.via === "email" ? "(via email link)" : ""].filter(Boolean).join(" ");
 
   // Claim the decision first. If two people (or an email click and an app click) decide at the same
@@ -51,7 +54,7 @@ export async function decideStep(opts: {
   if (claimed.count === 0) return { status: 409, json: { error: "This approval was just decided by someone else." } };
 
   const audit = (action: "APPROVED" | "REJECTED", details: Record<string, unknown>) =>
-    logAudit({ organizationId, userId: actor.id, userName: actor.name, action, entity: "REQUISITION", entityId: id, entityLabel: requisition.requisitionNumber, details: { ...details, via: opts.via ?? "app", ...(onBehalfOf && { onBehalfOf }) } });
+    logAudit({ organizationId, userId: actor.id, userName: actor.name, action, entity: "REQUISITION", entityId: id, entityLabel: requisition.requisitionNumber, details: { ...details, via: opts.via ?? "app", ...(onBehalfOf && { onBehalfOf }), ...(selfApproved && { selfApproved: true }) } });
 
   if (decision === "REJECT") {
     // A single veto kills the requisition regardless of ANY/ALL mode.
