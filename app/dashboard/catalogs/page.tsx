@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { Search, ShoppingCart, ExternalLink, Package, Zap, X, Check, Layers, AlertCircle } from "lucide-react";
 import { errorMessage } from "@/lib/errors";
+import { money } from "@/lib/format";
 import { request } from "@/lib/request";
 import { CouldntLoad } from "@/components/LoadProblem";
 
@@ -107,62 +108,62 @@ export default function CatalogsPage() {
 
   return (
     <div className="min-h-page bg-canvas">
-      <div className="bg-white border-b border-gray-100 px-8 py-5">
+      <div className="px-4 pt-6 md:px-8 md:pt-8">
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-lg font-bold text-gray-900">Catalogs & Punchout</h1>
-            <p className="text-xs text-gray-400 mt-0.5">Browse hosted catalogs and launch punchout-enabled suppliers</p>
+            <h1 className="text-2xl font-semibold text-gray-900">Catalogs</h1>
+            <p className="mt-1 text-sm text-gray-600">Pick from your own catalogs, or shop on a supplier&apos;s site and bring the cart back</p>
           </div>
           {cart.length > 0 && (
-            <button onClick={() => setShowCart(true)} className="flex items-center gap-2 bg-moss text-white text-xs font-semibold px-4 py-2 rounded-xl hover:bg-moss-hover relative">
+            <button onClick={() => setShowCart(true)} className="flex items-center gap-2 bg-brand text-white text-xs font-semibold px-4 py-2 rounded-xl hover:bg-brand-hover relative">
               <ShoppingCart className="size-3.5"/>Cart
-              <span className="absolute -top-1.5 -right-1.5 size-5 bg-red-500 text-white text-[11px] font-bold rounded-full flex items-center justify-center">{cartCount}</span>
+              <span className="absolute -top-1.5 -right-1.5 size-5 bg-red-700 text-white text-[11px] font-semibold rounded-full flex items-center justify-center">{cartCount}</span>
             </button>
           )}
         </div>
       </div>
 
       {reqSuccess && (
-        <div className="mx-8 mt-4 flex items-center gap-2 bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs px-4 py-3 rounded-xl">
+        <div className="mx-4 mt-4 md:mx-8 flex items-center gap-2 bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs px-4 py-3 rounded-xl">
           <Check className="size-4 shrink-0"/>
           Requisition <strong>{reqSuccess}</strong> created successfully! <Link href="/dashboard/requisitions" className="underline ml-1">View it →</Link>
           <button onClick={() => setReqSuccess("")} className="ml-auto"><X className="size-3.5"/></button>
         </div>
       )}
       {error && (
-        <div className="mx-8 mt-4 flex items-center gap-2 bg-red-50 border border-red-200 text-red-700 text-xs px-4 py-3 rounded-xl">
+        <div className="mx-4 mt-4 md:mx-8 flex items-center gap-2 bg-red-50 border border-red-200 text-red-700 text-xs px-4 py-3 rounded-xl">
           <AlertCircle className="size-4 shrink-0"/>{error}
           <button onClick={() => setError("")} className="ml-auto"><X className="size-3.5"/></button>
         </div>
       )}
 
-      <div className="px-8 py-6">
-        <div className="grid grid-cols-4 gap-4 mb-6">
+      <div className="px-4 py-6 md:px-8">
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4 mb-6">
           {[
-            { label:"Hosted Catalogs", value:hosted.length, icon:Layers, color:"bg-brand" },
-            { label:"Punchout Suppliers", value:punchouts.length, icon:Zap, color:"bg-moss" },
-            { label:"Total Products", value:hosted.reduce((s,c)=>s+(c.items?.length||0),0), icon:Package, color:"bg-moss" },
-            { label:"Items in Cart", value:cartCount, icon:ShoppingCart, color:"bg-brand-light" },
+            { label:"Hosted catalogs", value:hosted.length, icon:Layers, color:"bg-brand" },
+            { label:"Punchout suppliers", value:punchouts.length, icon:Zap, color:"bg-brand" },
+            { label:"Products", value:hosted.reduce((s,c)=>s+(c.items?.length||0),0), icon:Package, color:"bg-brand" },
+            { label:"Items in cart", value:cartCount, icon:ShoppingCart, color:"bg-brand-light" },
           ].map(s => (
-            <div key={s.label} className="bg-white border border-gray-100 rounded-2xl p-5 shadow-sm flex items-center gap-3">
+            <div key={s.label} className="bg-white border border-gray-200 rounded-2xl p-5 flex items-center gap-3">
               <div className={`size-10 ${s.color} rounded-xl flex items-center justify-center`}><s.icon className="size-5 text-white"/></div>
-              <div><p className="text-xl font-bold text-gray-900">{s.value}</p><p className="text-[11px] text-gray-400">{s.label}</p></div>
+              <div><p className="font-display text-xl font-semibold text-gray-900">{s.value}</p><p className="text-xs text-gray-500">{s.label}</p></div>
             </div>
           ))}
         </div>
 
         {punchouts.length > 0 && (
           <div className="mb-6">
-            <p className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-3 flex items-center gap-2"><Zap className="size-3.5 text-moss"/>Punchout-Enabled Suppliers</p>
-            <div className="grid grid-cols-3 gap-3">
+            <h2 className="mb-3 flex items-center gap-2 text-base font-semibold text-gray-900"><Zap className="size-3.5 text-brand"/>Punchout suppliers</h2>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {punchouts.map(po => (
-                <div key={po.id} className="bg-white border border-gray-100 rounded-2xl p-4 shadow-sm flex items-center gap-3">
-                  <div className="size-10 bg-moss/10 rounded-xl flex items-center justify-center shrink-0">
-                    <span className="text-sm font-bold text-moss">{(po.supplier?.name || po.name).charAt(0)}</span>
+                <div key={po.id} className="bg-white border border-gray-200 rounded-2xl p-4 flex items-center gap-3">
+                  <div className="size-10 bg-brand-soft rounded-xl flex items-center justify-center shrink-0">
+                    <span className="text-sm font-semibold text-brand">{(po.supplier?.name || po.name).charAt(0)}</span>
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="text-xs font-semibold text-gray-900 truncate">{po.name}</p>
-                    <p className="text-[11px] text-gray-400">{po.supplier?.name || "—"} · cXML Punchout</p>
+                    <p className="truncate text-sm font-medium text-gray-900">{po.name}</p>
+                    <p className="text-xs text-gray-500">{po.supplier?.name || "—"} · cXML Punchout</p>
                   </div>
                   <button onClick={() => launchPunchout(po.id)} disabled={launching === po.id}
                     className="text-[11px] font-semibold text-brand flex items-center gap-1 hover:underline shrink-0 disabled:opacity-50">
@@ -174,8 +175,8 @@ export default function CatalogsPage() {
           </div>
         )}
 
-        <div className="flex items-center justify-between mb-3">
-          <p className="text-xs font-bold text-gray-500 uppercase tracking-wide flex items-center gap-2"><Layers className="size-3.5"/>Hosted Catalogs</p>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="flex items-center gap-2 text-base font-semibold text-gray-900"><Layers className="size-3.5"/>Hosted catalogs</h2>
           <div className="flex gap-2">
             <div className="relative"><Search className="absolute left-2.5 top-1/2 -translate-y-1/2 size-3 text-gray-400"/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search products..." className="pl-7 pr-3 py-1.5 text-xs border border-gray-200 rounded-lg outline-none focus:border-brand w-48"/></div>
             <select value={catFilter} onChange={e=>setCatFilter(e.target.value)} className="text-xs border border-gray-200 rounded-lg px-2 py-1.5 outline-none focus:border-brand">
@@ -187,9 +188,9 @@ export default function CatalogsPage() {
         {loading ? (
           <div className="flex items-center justify-center py-20"><div className="size-8 border-2 border-brand/20 border-t-brand rounded-full animate-spin"/></div>
         ) : broken && hosted.length === 0 ? (
-          <div className="bg-white border border-gray-100 rounded-2xl p-8"><CouldntLoad what="The catalogs" /></div>
+          <div className="bg-white border border-gray-200 rounded-2xl p-8"><CouldntLoad what="The catalogs" /></div>
         ) : hosted.length === 0 ? (
-          <div className="bg-white border border-gray-100 rounded-2xl p-16 text-center shadow-sm">
+          <div className="bg-white border border-gray-200 rounded-2xl p-16 text-center ">
             <Layers className="size-10 text-gray-200 mx-auto mb-3"/>
             <p className="text-sm text-gray-400 font-medium">No hosted catalogs yet</p>
             <p className="text-xs text-gray-400 mt-1">Ask an admin to add one under Admin → Catalogs</p>
@@ -201,33 +202,33 @@ export default function CatalogsPage() {
               if (!items.length && (search || catFilter !== "All")) return null;
               const displayItems = search || catFilter !== "All" ? items : (cat.items ?? []);
               return (
-                <div key={cat.id} className="bg-white border border-gray-100 rounded-2xl shadow-sm overflow-hidden">
+                <div key={cat.id} className="bg-white border border-gray-200 rounded-2xl overflow-hidden">
                   <div className="flex items-center justify-between px-5 py-3.5 border-b border-gray-50 bg-gray-50/50">
                     <div className="flex items-center gap-3">
                       <div className="size-9 bg-brand/8 rounded-xl flex items-center justify-center shrink-0">
-                        <span className="text-xs font-bold text-brand">{(cat.supplier?.name || cat.name).charAt(0)}</span>
+                        <span className="text-xs font-semibold text-brand">{(cat.supplier?.name || cat.name).charAt(0)}</span>
                       </div>
                       <div>
                         <p className="text-sm font-semibold text-gray-900">{cat.name}</p>
-                        <p className="text-[11px] text-gray-400">{cat.supplier?.name || cat.description || "—"} · {cat._count.items} products</p>
+                        <p className="text-xs text-gray-500">{cat.supplier?.name || cat.description || "—"} · {cat._count.items} products</p>
                       </div>
                     </div>
-                    <span className="text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-1 rounded-full">Active</span>
+                    <span className="text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-1 rounded-full">Active</span>
                   </div>
                   <div className="divide-y divide-gray-50">
                     {displayItems.slice(0, 10).map(item => (
-                      <div key={item.id} className="flex items-center gap-4 px-5 py-3 hover:bg-gray-50/40 transition-colors">
+                      <div key={item.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3 hover:bg-gray-50/40 transition-colors">
                         <div className="size-8 bg-gray-100 rounded-lg flex items-center justify-center shrink-0">
                           <Package className="size-4 text-gray-400"/>
                         </div>
-                        <div className="flex-1 min-w-0">
-                          <p className="text-xs font-semibold text-gray-900 truncate">{item.name}</p>
-                          <p className="text-[11px] text-gray-400">{item.sku}{item.category ? ` · ${item.category}` : ""}{item.supplier ? ` · ${item.supplier.name}` : ""}{item.leadDays != null ? ` · ${item.leadDays}d lead time` : ""}</p>
-                          {item.description && <p className="text-[11px] text-gray-400 truncate">{item.description}</p>}
+                        <div className="min-w-48 flex-1">
+                          <p className="truncate text-sm font-medium text-gray-900">{item.name}</p>
+                          <p className="text-xs text-gray-500">{item.sku}{item.category ? ` · ${item.category}` : ""}{item.supplier ? ` · ${item.supplier.name}` : ""}{item.leadDays != null ? ` · ${item.leadDays}d lead time` : ""}</p>
+                          {item.description && <p className="text-xs text-gray-500 truncate">{item.description}</p>}
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
                           {item.unit && <span className="text-[11px] font-medium text-gray-500">{item.unit}</span>}
-                          <p className="text-sm font-bold text-gray-900 w-28 text-right">{item.currency} {Number(item.unitPrice).toLocaleString()}</p>
+                          <p className="text-sm font-semibold text-gray-900 w-28 text-right">{money(Number(item.unitPrice), item.currency)}</p>
                           <div className="flex items-center border border-gray-200 rounded-lg overflow-hidden">
                             <button onClick={() => setQuantities(q=>({...q,[item.id]:Math.max(1,(q[item.id]||1)-1)}))} className="px-2 py-1 text-xs text-gray-500 hover:bg-gray-50 border-r border-gray-200">−</button>
                             <span className="px-2 py-1 text-xs font-semibold text-gray-900 w-8 text-center">{quantities[item.id]||1}</span>
@@ -249,9 +250,9 @@ export default function CatalogsPage() {
 
       {showCart && (
         <div className="fixed inset-0 z-50 flex" onClick={e=>{if(e.target===e.currentTarget)setShowCart(false)}}>
-          <div className="ml-auto w-[480px] bg-white shadow-2xl flex flex-col h-full">
+          <div className="ml-auto w-full max-w-[480px] bg-white shadow-2xl flex flex-col h-full">
             <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 bg-brand">
-              <div className="flex items-center gap-2"><ShoppingCart className="size-5 text-white"/><p className="text-sm font-bold text-white">Cart ({cartCount} items)</p></div>
+              <div className="flex items-center gap-2"><ShoppingCart className="size-5 text-white"/><p className="text-sm font-semibold text-white">Cart ({cartCount} items)</p></div>
               <button onClick={() => setShowCart(false)} className="text-white/60 hover:text-white"><X className="size-5"/></button>
             </div>
             <div className="flex-1 overflow-y-auto px-6 py-4 space-y-3">
@@ -259,8 +260,8 @@ export default function CatalogsPage() {
                 <div key={item.id} className="flex items-start gap-3 p-3 bg-gray-50 rounded-xl">
                   <div className="flex-1 min-w-0">
                     <p className="text-xs font-semibold text-gray-900">{item.name}</p>
-                    <p className="text-[11px] text-gray-400">{item.sku} · {item.catalogName}</p>
-                    {item.supplier && <p className="text-[11px] text-gray-400">{item.supplier.name}{item.category ? ` · ${item.category}` : ""}</p>}
+                    <p className="text-xs text-gray-500">{item.sku} · {item.catalogName}</p>
+                    {item.supplier && <p className="text-xs text-gray-500">{item.supplier.name}{item.category ? ` · ${item.category}` : ""}</p>}
                   </div>
                   <div className="flex items-center gap-2">
                     <div className="flex items-center border border-gray-200 rounded-lg overflow-hidden bg-white">
@@ -268,18 +269,18 @@ export default function CatalogsPage() {
                       <span className="px-2 py-1 text-xs font-semibold w-6 text-center">{quantities[item.id]||1}</span>
                       <button onClick={() => setQuantities(q=>({...q,[item.id]:(q[item.id]||1)+1}))} className="px-2 py-1 text-xs hover:bg-gray-50">+</button>
                     </div>
-                    <p className="text-xs font-bold text-gray-900 w-20 text-right">{item.currency} {(Number(item.unitPrice)*(quantities[item.id]||1)).toLocaleString()}</p>
+                    <p className="text-xs font-semibold text-gray-900 w-20 text-right">{money(Number(item.unitPrice) * (quantities[item.id] || 1), item.currency)}</p>
                     <button onClick={() => setCart(c=>c.filter(i=>i.id!==item.id))} className="text-gray-300 hover:text-red-400"><X className="size-3.5"/></button>
                   </div>
                 </div>
               ))}
             </div>
             <div className="border-t border-gray-100 px-6 py-5">
-              <div className="flex justify-between mb-4 text-sm font-bold text-gray-900"><span>Total</span><span>{cart[0]?.currency || "INR"} {totalCart.toLocaleString()}</span></div>
+              <div className="flex justify-between mb-4 text-sm font-semibold text-gray-900"><span>Total</span><span>{money(totalCart, cart[0]?.currency || "INR")}</span></div>
               <button onClick={createRequisition} disabled={submitting || !cart.length} className="w-full bg-brand text-white text-sm font-semibold py-3 rounded-xl hover:bg-brand-hover disabled:opacity-50">
                 {submitting ? "Creating Requisition..." : "Create Requisition →"}
               </button>
-              <p className="text-[11px] text-gray-400 text-center mt-2">Items will be submitted as a draft requisition</p>
+              <p className="text-xs text-gray-500 text-center mt-2">Items will be submitted as a draft requisition</p>
             </div>
           </div>
         </div>

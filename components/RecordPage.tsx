@@ -34,7 +34,7 @@ export function Facts({ facts }: { facts: { text: string; warn: boolean }[] }) {
     <ul className="mt-3 space-y-2">
       {facts.map((f, i) => (
         <li key={i} className="flex gap-2.5 text-sm">
-          {f.warn ? <AlertTriangle aria-label="Warning" className="mt-0.5 size-4 shrink-0 text-amber-600" /> : <Check aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-moss" />}
+          {f.warn ? <AlertTriangle aria-label="Warning" className="mt-0.5 size-4 shrink-0 text-amber-600" /> : <Check aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-good" />}
           <span className={f.warn ? "text-gray-900" : "text-gray-600"}>{f.text}</span>
         </li>
       ))}

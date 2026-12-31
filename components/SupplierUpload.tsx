@@ -11,7 +11,7 @@ import { request } from "@/lib/request";
 
 type Row = { line: number; name: string; result: "new" | "duplicate" | "mistake"; why?: string };
 type Report = { ignored: string[]; bank: boolean; rows: Row[] };
-const GROUPS = [{ key: "new", label: "New", tone: "text-moss" }, { key: "mistake", label: "To correct", tone: "text-red-700" }, { key: "duplicate", label: "Already have", tone: "text-gray-900" }] as const;
+const GROUPS = [{ key: "new", label: "New", tone: "text-good" }, { key: "mistake", label: "To correct", tone: "text-red-700" }, { key: "duplicate", label: "Already have", tone: "text-gray-900" }] as const;
 const SHOWN = 200, MAX = 2000;
 const them = (n: number) => `${n} supplier${n === 1 ? "" : "s"}`;
 

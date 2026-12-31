@@ -44,8 +44,8 @@ export default function SignupPage() {
 
   if (submitted) {
     return (
-      <div className="text-center">
-        <h1 className="text-lg font-semibold text-gray-900 mb-2">Check your email</h1>
+      <div>
+        <h1 className="text-2xl font-semibold text-gray-900 mb-2">Check your email</h1>
         <p className="text-sm text-gray-500">
           We&apos;ve sent a confirmation link to <strong>{email}</strong>. Click it to activate your account.
         </p>
@@ -55,7 +55,7 @@ export default function SignupPage() {
 
   return (
     <div>
-      <h1 className="text-lg font-semibold text-gray-900 mb-1">Create your account</h1>
+      <h1 className="text-2xl font-semibold text-gray-900 mb-1">Create your account</h1>
       <p className="text-sm text-gray-500 mb-6">Get started with Ocriwa Procurement.</p>
 
       <button
@@ -103,17 +103,17 @@ export default function SignupPage() {
           onChange={(e) => setPassword(e.target.value)}
           className="w-full border border-gray-300 rounded-lg px-3.5 py-2.5 text-sm outline-none focus:border-brand focus:ring-1 focus:ring-brand"
         />
-        {error && <p className="text-xs text-red-600">{error}</p>}
+        {error && <p className="text-sm text-red-700">{error}</p>}
         <button
           type="submit"
           disabled={loading}
-          className="w-full bg-brand text-white rounded-lg py-2.5 text-sm font-medium hover:bg-brand-hover transition-colors disabled:opacity-50"
+          className="w-full bg-brand text-white rounded-lg py-2.5 text-sm font-semibold hover:bg-brand-hover transition-colors disabled:opacity-50"
         >
           {loading ? "Creating account…" : "Create account"}
         </button>
       </form>
 
-      <p className="text-center text-xs text-gray-500 mt-6">
+      <p className="text-center text-sm text-gray-500 mt-6">
         Already have an account?{" "}
         <Link href="/login" className="text-brand font-medium hover:underline">
           Sign in

@@ -79,7 +79,7 @@ export default async function SupplierPage({ params }: { params: Promise<{ id: s
     <div className="max-w-6xl px-4 py-8 md:px-8">
       <header className="flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
         <div className="min-w-0 max-w-2xl">
-          <div className="flex flex-wrap items-center gap-2"><SupplierStatusPill status={s.status} />{insight && s.riskLevel && <RiskPill level={s.riskLevel} />}{s.preferred && <span className="text-xs font-medium text-moss">Preferred</span>}</div>
+          <div className="flex flex-wrap items-center gap-2"><SupplierStatusPill status={s.status} />{insight && s.riskLevel && <RiskPill level={s.riskLevel} />}{s.preferred && <span className="text-xs font-medium text-good">Preferred</span>}</div>
           <h1 className="mt-2 break-words text-2xl font-semibold text-gray-900">{s.name}</h1>
           <p className="mt-1 break-words text-sm text-gray-600">{supplierHeadline(s, state)}</p>
         </div>

@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
-import { IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
+import { Hanken_Grotesk, IBM_Plex_Mono, Mona_Sans } from "next/font/google";
 import { KeepRefreshing } from "@/components/KeepRefreshing";
 import { LoadProblem } from "@/components/LoadProblem";
 import "./globals.css";
 
-const plexSans = IBM_Plex_Sans({ subsets: ["latin", "latin-ext"], variable: "--font-plex-sans", display: "swap" });
+const hanken = Hanken_Grotesk({ subsets: ["latin", "latin-ext"], variable: "--font-hanken", display: "swap" });
+const mona = Mona_Sans({ subsets: ["latin", "latin-ext"], axes: ["wdth"], variable: "--font-mona", display: "swap" });
 const plexMono = IBM_Plex_Mono({ subsets: ["latin"], weight: ["400", "500", "600"], variable: "--font-plex-mono", display: "swap" });
 
 export const metadata: Metadata = {
@@ -18,7 +19,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`h-full antialiased ${plexSans.variable} ${plexMono.variable}`}>
+    <html lang="en" className={`h-full antialiased ${hanken.variable} ${mona.variable} ${plexMono.variable}`}>
       <body className="min-h-full flex flex-col">{children}<LoadProblem /><KeepRefreshing /></body>
     </html>
   );

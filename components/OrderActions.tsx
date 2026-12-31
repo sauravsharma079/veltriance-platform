@@ -43,7 +43,7 @@ export function SendOrder({ po, suppliers, fixedSupplier }: { po: Draft; supplie
       <div className="mt-4 flex flex-wrap items-center gap-2.5">
         <button disabled={busy || !!missing} onClick={() => run("send", save, { url: `/api/purchase-orders/${po.id}/send`, body: { method, ...(method === "EMAIL" && { supplierEmail: f.email.trim() }) } })} className={primary}>{sending === "send" ? "Sending…" : method === "MANUAL" ? "Mark as sent" : chosen ? `Send to ${chosen.name}` : "Send order"}</button>
         <button disabled={busy} onClick={async () => setSaved(!!(await run("save", save)))} className={secondary}>{sending === "save" ? "Saving…" : "Save for later"}</button>
-        {saved && !error && <span role="status" className="text-sm text-moss">Saved</span>}
+        {saved && !error && <span role="status" className="text-sm text-good">Saved</span>}
       </div>
     </div>
   );

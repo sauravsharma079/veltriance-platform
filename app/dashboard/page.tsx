@@ -61,7 +61,7 @@ const Card = ({ title, note, children, className = "" }: { title: string; note?:
 function Hero({ t, buyer }: { t: Today; buyer: boolean }) {
   const n = t.needs.length, f = t.figures, cur = t.currency;
   return (
-    <header className="overflow-hidden rounded-2xl bg-brand-deep text-white">
+    <header className="overflow-hidden rounded-2xl bg-brand text-white">
       <div className="px-5 pb-6 pt-6 md:px-7">
         <p className="text-sm text-white/70">{new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}</p>
         <h1 className="mt-1 text-2xl font-semibold md:text-3xl">{n === 0 ? "Nothing needs you right now" : n === 1 ? "1 thing needs you" : `${n} things need you`}</h1>
@@ -88,8 +88,8 @@ const Trend = ({ up }: { up: boolean }) => { const Icon = up ? TrendingUp : Tren
 function Figure({ label, value, note, href }: { label: string; value: string; note: ReactNode; href?: string }) {
   return (
     <div className="relative border-white/15 min-w-0 px-5 py-4 transition-colors even:border-l nth-[n+3]:border-t has-[a:hover]:bg-white/5 md:px-7 lg:border-t-0! lg:not-first:border-l">
-      <dt className="text-sm text-white/75">{href ? <Link href={href} className="outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-celadon">{label}</Link> : label}</dt>
-      <dd className="mt-1 text-2xl font-semibold text-celadon md:text-3xl">{value}</dd>
+      <dt className="text-sm text-white/75">{href ? <Link href={href} className="outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-copper">{label}</Link> : label}</dt>
+      <dd className="mt-1 font-display text-2xl font-semibold tracking-tight text-white md:text-3xl">{value}</dd>
       <dd className="mt-1 text-xs text-white/75">{note}</dd>
     </div>
   );
@@ -220,7 +220,7 @@ function HandledList({ items, count }: { items: Handled[]; count: number }) {
         <ul className="mt-4 space-y-3.5">
           {items.map(i => (
             <li key={i.id} className="flex gap-2.5 text-sm">
-              <Check className="mt-0.5 size-4 shrink-0 text-moss" aria-hidden="true" />
+              <Check className="mt-0.5 size-4 shrink-0 text-good" aria-hidden="true" />
               <span className="min-w-0 break-words text-gray-700">{i.href ? <Link href={i.href} className="hover:text-brand hover:underline">{i.text}</Link> : i.text}<span className="block text-xs text-gray-500">{ago(i.at)}</span></span>
             </li>
           ))}
@@ -247,7 +247,7 @@ function Setup({ suppliers, rules, people, admin }: { suppliers: number; rules: 
         {steps.map((s, i) => (
           <li key={s.title}>
             <Link href={s.href} className="-mx-2 flex items-center gap-4 rounded-lg px-2 py-3.5 transition-colors hover:bg-brand-soft">
-              <span aria-hidden="true" className={`flex size-8 shrink-0 items-center justify-center rounded-full text-sm font-semibold ${s.done ? "bg-moss text-white" : "bg-brand-soft text-brand"}`}>{s.done ? <Check className="size-4" /> : i + 1}</span>
+              <span aria-hidden="true" className={`flex size-8 shrink-0 items-center justify-center rounded-full text-sm font-semibold ${s.done ? "bg-good text-white" : "bg-brand-soft text-brand"}`}>{s.done ? <Check className="size-4" /> : i + 1}</span>
               <span className="min-w-0 flex-1"><span className="block text-sm font-medium text-gray-900">{s.title}{s.done && <span className="sr-only"> (done)</span>}</span><span className="block text-sm text-gray-500">{s.detail}</span></span>
               <ArrowRight aria-hidden="true" className="size-4 shrink-0 text-gray-400" />
             </Link>

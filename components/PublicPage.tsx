@@ -7,7 +7,7 @@ import { Field, danger, field, primary, secondary } from "@/components/FormParts
 // What the pages suppliers open from an email are built from.
 
 export const Shell = ({ children }: { children: ReactNode }) => <main className="min-h-screen bg-canvas"><div className="mx-auto max-w-3xl px-5 py-10">{children}<p className="mt-12 text-xs text-gray-500 print:hidden">Sent with Ocriwa</p></div></main>;
-export const Gone = ({ what }: { what: string }) => <Shell><h1 className="text-xl font-semibold text-gray-900">This link isn&apos;t valid any more</h1><p className="mt-2 text-sm text-gray-600">It may have been replaced by a newer one, or {what} is no longer open. Ask whoever sent it for a new link.</p></Shell>;
+export const Gone = ({ what }: { what: string }) => <Shell><h1 className="text-2xl font-semibold text-gray-900">This link isn&apos;t valid any more</h1><p className="mt-2 text-sm text-gray-600">It may have been replaced by a newer one, or {what} is no longer open. Ask whoever sent it for a new link.</p></Shell>;
 export const Waiting = ({ broken }: { broken: boolean }) => <Shell>{broken ? <CouldntLoad /> : <p role="status" className="text-sm text-gray-600">Loading…</p>}</Shell>;
 
 const TONES = { good: "border-emerald-200 bg-emerald-50 text-emerald-950", bad: "border-red-200 bg-red-50 text-red-900", note: "border-gray-200 bg-white text-gray-700", hold: "border-amber-200 bg-amber-50 text-amber-950" };

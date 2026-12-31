@@ -1,6 +1,6 @@
 "use client";
 
-import { BrandMark } from "@/components/BrandMark";
+import { Entrance } from "@/components/Entrance";
 import { useState, useEffect } from "react";
 import { request } from "@/lib/request";
 
@@ -67,28 +67,22 @@ export default function CreateOrganizationPage() {
 
   if (pendingConfirmation) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-ink px-4">
-        <div className="w-full max-w-sm text-center bg-white rounded-2xl shadow-2xl p-8">
-          <h1 className="text-lg font-semibold text-gray-900 mb-2">Check your email</h1>
+      <Entrance>
+          <h1 className="text-2xl font-semibold text-gray-900 mb-2">Check your email</h1>
           <p className="text-sm text-gray-500">
             We&apos;ve sent a confirmation link to <strong>{email}</strong>. Click it to finish setting up your workspace at{" "}
             <strong>{slug}.{rootDomain.replace(/:\d+$/, "")}</strong>.
           </p>
-        </div>
-      </div>
+      </Entrance>
     );
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-ink px-4 py-10">
-      <div className="w-full max-w-sm">
-        <div className="text-center mb-8">
-          <BrandMark className="size-8 mx-auto mb-3" />
-          <h1 className="text-xl font-semibold text-white">Create your workspace</h1>
-          <p className="text-sm text-white/40 mt-1">Set up Ocriwa Procurement for your company.</p>
-        </div>
+    <Entrance>
+        <h1 className="text-2xl font-semibold text-gray-900">Create your workspace</h1>
+        <p className="mb-6 mt-1 text-sm text-gray-500">Set up Ocriwa for your company.</p>
 
-        <form onSubmit={handleSubmit} className="bg-white rounded-2xl shadow-2xl p-8 space-y-3">
+        <form onSubmit={handleSubmit} className="space-y-3">
           <Field label="Company name">
             <input
               required
@@ -124,7 +118,7 @@ export default function CreateOrganizationPage() {
             <input required type="password" minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} className="input" placeholder="Min 8 characters" />
           </Field>
 
-          {error && <p className="text-xs text-red-600">{error}</p>}
+          {error && <p className="text-sm text-red-700">{error}</p>}
 
           <button
             type="submit"
@@ -137,12 +131,11 @@ export default function CreateOrganizationPage() {
             Starts a free 14-day trial. You&apos;ll be the workspace&apos;s first Admin.
           </p>
         </form>
-      </div>
       <style jsx global>{`
         .input { width: 100%; border: 1px solid var(--color-gray-300); border-radius: 0.5rem; padding: 0.625rem 0.875rem; font-size: 0.875rem; outline: none; }
         .input:focus { border-color: var(--color-brand); box-shadow: 0 0 0 1px var(--color-brand); }
       `}</style>
-    </div>
+    </Entrance>
   );
 }
 

@@ -18,7 +18,7 @@ export function WorkspaceForm({ name, reminderDays, escalationDays }: { name: st
       </div>
       <p className="mt-3 text-sm text-gray-600">The name appears on emails and to your suppliers. If the approver has no manager, your Admins are told.</p>
       <Err>{error}</Err>
-      <div className="mt-4 flex items-center gap-4"><button disabled={busy} className={primary}>{busy ? "Saving…" : "Save"}</button>{saved && !busy && <p role="status" className="text-sm text-moss">Saved</p>}</div>
+      <div className="mt-4 flex items-center gap-4"><button disabled={busy} className={primary}>{busy ? "Saving…" : "Save"}</button>{saved && !busy && <p role="status" className="text-sm text-good">Saved</p>}</div>
     </form>
   );
 }

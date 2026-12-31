@@ -56,7 +56,7 @@ function AddEntry({ list, parents, onClose }: { list: string; parents: Entry[]; 
         {list === "COMMODITY" && <Field label="Belongs under" wide><select value={f.parentCode} onChange={set("parentCode")} className={field}><option value="">Nothing, it&apos;s a top level</option>{parents.map(p => <option key={p.id} value={p.code}>{p.label} ({p.code})</option>)}</select></Field>}
       </div>
       <Err>{error}</Err>
-      <div className="mt-4 flex flex-wrap items-center gap-2.5"><button disabled={busy} className={primary}>{busy ? "Adding…" : "Add"}</button><button type="button" disabled={busy} onClick={onClose} className={secondary}>Close</button>{added && !busy && <p role="status" className="text-sm text-moss">Added {added}</p>}</div>
+      <div className="mt-4 flex flex-wrap items-center gap-2.5"><button disabled={busy} className={primary}>{busy ? "Adding…" : "Add"}</button><button type="button" disabled={busy} onClick={onClose} className={secondary}>Close</button>{added && !busy && <p role="status" className="text-sm text-good">Added {added}</p>}</div>
     </form>
   );
 }

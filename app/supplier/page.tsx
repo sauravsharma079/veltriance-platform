@@ -28,14 +28,14 @@ function Login({ expired }: { expired: boolean }) {
   return (
     <div className="min-h-screen bg-canvas flex items-center justify-center px-5">
       <div className="bg-white border border-gray-300 rounded-2xl p-8 w-full max-w-sm">
-        <h1 className="text-lg font-semibold text-gray-900">Supplier portal</h1>
+        <h1 className="text-2xl font-semibold text-gray-900">Supplier portal</h1>
         <p className="text-sm text-gray-500 mt-1 mb-5">See your purchase orders, confirm them and send invoices.</p>
         {expired && <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-4">That link has expired. Request a new one below.</p>}
         {sent ? <p className="text-sm text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-3">If that address is on file with one of our buyers, a sign-in link is on its way. It works for 24 hours.</p> : (
           <div className="space-y-3">
             <input className={input} type="email" placeholder="Your email address" value={email} onChange={e => setEmail(e.target.value)} onKeyDown={e => e.key === "Enter" && go()} />
             {err && <p className="text-sm text-red-600">{err}</p>}
-            <button disabled={busy || !email} onClick={go} className="w-full text-sm px-4 py-2.5 rounded-lg bg-gray-900 text-white disabled:opacity-50">{busy ? "Sending…" : "Email me a sign-in link"}</button>
+            <button disabled={busy || !email} onClick={go} className="w-full text-sm px-4 py-2.5 rounded-lg bg-brand text-white disabled:opacity-50">{busy ? "Sending…" : "Email me a sign-in link"}</button>
             <p className="text-xs text-gray-400">No password needed. Use the address your buyer has on file for you.</p>
           </div>)}
       </div>
@@ -73,7 +73,7 @@ function Portal() {
   return (
     <div className="min-h-screen bg-canvas"><div className="max-w-3xl mx-auto px-5 py-8">
       <div className="flex justify-between items-start mb-6">
-        <div><p className="text-xs text-gray-400">Supplier portal · {d.buyer}</p><h1 className="text-xl font-semibold text-gray-900">{d.supplier}</h1></div>
+        <div><p className="text-xs text-gray-400">Supplier portal · {d.buyer}</p><h1 className="text-2xl font-semibold text-gray-900">{d.supplier}</h1></div>
         <button onClick={logout} className="text-xs text-gray-500 underline">Sign out</button>
       </div>
       {todo.length > 0 && <div className="bg-amber-50 border border-amber-200 text-amber-900 text-sm rounded-xl px-4 py-3 mb-6">{todo.length} order{todo.length > 1 ? "s" : ""} waiting for your confirmation.</div>}

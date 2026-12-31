@@ -60,9 +60,9 @@ export function TopNav({ role, name, email, organizationName, modules, planName 
     <header className="sticky top-0 z-40 shrink-0 print:hidden">
       <div className="bg-ink text-white">
         <div className="flex flex-wrap items-center gap-x-3 px-4 md:gap-x-5 md:px-8">
-          <Link href="/dashboard" className="flex h-14 min-w-0 items-center gap-2.5 rounded outline-offset-2 focus-visible:outline-2 focus-visible:outline-celadon">
+          <Link href="/dashboard" className="flex h-14 min-w-0 items-center gap-2.5 rounded outline-offset-2 focus-visible:outline-2 focus-visible:outline-copper">
             <BrandMark />
-            <span className="max-w-24 truncate sm:max-w-40 text-sm font-semibold" title={`${organizationName}, ${planName}`}>{organizationName}</span>
+            <span className="max-w-24 truncate sm:max-w-40 font-display text-[15px] font-semibold" title={`${organizationName}, ${planName}`}>{organizationName}</span>
           </Link>
 
           <nav aria-label="Main" className="order-last flex w-full gap-5 overflow-x-auto md:order-none md:w-auto">
@@ -70,7 +70,7 @@ export function TopNav({ role, name, email, organizationName, modules, planName 
               const on = a === active;
               return (
                 <Link key={a.label} href={a.pages[0].href} aria-current={on ? "true" : undefined}
-                  className={`flex h-10 shrink-0 items-center border-b-[3px] pt-[3px] text-sm outline-offset-[-3px] transition-colors focus-visible:outline-2 focus-visible:outline-celadon md:h-14 ${on ? "border-celadon font-medium text-white" : "border-transparent text-white/65 hover:text-white"}`}>
+                  className={`flex h-10 shrink-0 items-center border-b-[3px] pt-[3px] font-display text-sm font-medium outline-offset-[-3px] transition-colors focus-visible:outline-2 focus-visible:outline-copper md:h-14 ${on ? "border-copper text-white" : "border-transparent text-white/75 hover:text-white"}`}>
                   {a.label}
                 </Link>
               );
@@ -79,13 +79,13 @@ export function TopNav({ role, name, email, organizationName, modules, planName 
 
           <div className="ml-auto flex h-14 items-center gap-1.5">
             <button onClick={() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, bubbles: true }))} aria-label="Search (Command K)" title="Search (⌘K)"
-              className="flex size-9 items-center justify-center rounded-lg text-white/65 transition-colors hover:bg-white/10 hover:text-white">
+              className="flex size-9 items-center justify-center rounded-lg text-white/75 transition-colors hover:bg-white/10 hover:text-white">
               <Search className="size-4.5" />
             </button>
             <NotificationCenter />
             <AccountMenu name={name} email={email} role={role} />
             {modules.includes("INTAKE_TO_PO") && (
-              <Link href="/dashboard/intake" aria-label="New request" className="ml-1.5 flex h-9 items-center gap-1.5 rounded-lg bg-celadon px-3 text-sm font-semibold text-ink transition-colors hover:bg-celadon-hover">
+              <Link href="/dashboard/intake" aria-label="New request" className="ml-1.5 flex h-9 items-center gap-1.5 rounded-lg bg-copper px-3 text-sm font-semibold text-ink transition-colors hover:bg-copper-hover">
                 <Plus className="size-4" /><span className="hidden lg:inline">New request</span>
               </Link>
             )}
@@ -99,7 +99,7 @@ export function TopNav({ role, name, email, organizationName, modules, planName 
             const on = within(pathname, p.href);
             return (
               <Link key={p.href} href={p.href} aria-current={on ? "page" : undefined}
-                className={`flex shrink-0 items-center border-b-2 pt-0.5 text-sm outline-offset-[-2px] transition-colors focus-visible:outline-2 focus-visible:outline-brand ${on ? "border-brand font-medium text-brand" : "border-transparent text-gray-500 hover:text-gray-900"}`}>
+                className={`flex shrink-0 items-center border-b-2 pt-0.5 font-display text-sm font-medium outline-offset-[-2px] transition-colors focus-visible:outline-2 focus-visible:outline-brand ${on ? "border-brand text-brand" : "border-transparent text-gray-500 hover:text-gray-900"}`}>
                 {p.label}
               </Link>
             );

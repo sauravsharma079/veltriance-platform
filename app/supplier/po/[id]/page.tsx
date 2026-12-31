@@ -59,7 +59,7 @@ export default function SupplierPo() {
   return (
     <div className="min-h-screen bg-canvas"><div className="max-w-3xl mx-auto px-5 py-8">
       <Link href="/supplier" className="text-xs text-gray-500 underline">← All orders</Link>
-      <h1 className="text-xl font-semibold text-gray-900 mt-2">{d.po.poNumber}</h1>
+      <h1 className="text-2xl font-semibold text-gray-900 mt-2">{d.po.poNumber}</h1>
       <p className="text-sm text-gray-500">{d.buyer} · {d.po.currency} {Number(d.po.totalAmount).toLocaleString()}{d.po.paymentTerms ? ` · ${d.po.paymentTerms}` : ""}</p>
       {msg && <div className={`mt-4 text-sm px-4 py-3 rounded-lg border ${msg.ok ? "bg-emerald-50 border-emerald-200 text-emerald-800" : "bg-red-50 border-red-200 text-red-700"}`}>{msg.text}</div>}
 
@@ -70,7 +70,7 @@ export default function SupplierPo() {
       {["SENT", "ACKNOWLEDGED", "PARTIALLY_RECEIVED"].includes(d.po.status) && (
         <div className="bg-white border border-gray-300 rounded-xl p-5 mt-5">
           <p className="text-sm font-medium text-gray-900">{d.po.status === "SENT" ? "Confirm this order" : onlyWork ? "Finish date" : "Delivery date"}</p>
-          <div className="flex gap-3 mt-3"><input type="date" className={input} min={today()} value={date} onChange={e => setDate(e.target.value)} /><button onClick={ack} className="text-sm px-4 py-2 rounded-lg bg-gray-900 text-white shrink-0">{d.po.status === "SENT" ? "Confirm order" : "Update date"}</button></div>
+          <div className="flex gap-3 mt-3"><input type="date" className={input} min={today()} value={date} onChange={e => setDate(e.target.value)} /><button onClick={ack} className="text-sm px-4 py-2 rounded-lg bg-brand text-white shrink-0">{d.po.status === "SENT" ? "Confirm order" : "Update date"}</button></div>
           <p className="text-xs text-gray-400 mt-2">{d.po.expectedDelivery ? `Now expected ${day(new Date(d.po.expectedDelivery))}. ` : ""}{onlyWork ? "Tell us when the work will be finished, and we'll ask the buyer to confirm it then." : "Tell us when you'll deliver, and we'll ask the buyer to confirm it arrived then."}</p>
         </div>)}
 
@@ -87,7 +87,7 @@ export default function SupplierPo() {
           <div className="space-y-2">{d.lines.map(l => (
             <div key={l.id} className="grid grid-cols-[1fr_90px_100px] gap-2 items-center text-sm"><span className="text-gray-700 truncate">{l.description}</span><input className={input} placeholder="Qty" inputMode="decimal" value={qty[l.id] ?? ""} onChange={e => setQty({ ...qty, [l.id]: e.target.value })} /><input className={input} placeholder="Unit price" inputMode="decimal" value={price[l.id] ?? ""} onChange={e => setPrice({ ...price, [l.id]: e.target.value })} /></div>))}</div>
           <label className="block text-xs text-gray-500 mt-4">Your invoice as a file ({FILE_HELP})<input key={fileKey} type="file" accept={ACCEPT} className={input} onChange={e => setFile(e.target.files?.[0] ?? null)} /></label>
-          <button onClick={submit} disabled={!inv.number || sending} className="mt-4 text-sm px-4 py-2 rounded-lg bg-emerald-700 text-white disabled:opacity-50">{sending ? "Sending…" : "Submit invoice"}</button>
+          <button onClick={submit} disabled={!inv.number || sending} className="mt-4 text-sm px-4 py-2 rounded-lg bg-brand text-white disabled:opacity-50">{sending ? "Sending…" : "Submit invoice"}</button>
         </div>)}
     </div></div>
   );

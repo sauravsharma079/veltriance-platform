@@ -54,16 +54,16 @@ function CredentialBox({ label, value }: { label: string; value: string }) {
 
   return (
     <div className="bg-gray-900 rounded-xl px-4 py-3">
-      <p className="text-[11px] text-gray-500 mb-1 uppercase tracking-wide">{label}</p>
+      <p className="text-[11px] text-gray-500 mb-1">{label}</p>
       <div className="flex items-center gap-2">
-        <code className="flex-1 text-xs text-green-400 font-mono break-all">
+        <code className="flex-1 text-xs text-emerald-400 font-mono break-all">
           {visible ? value : value.slice(0, 12) + "•".repeat(24)}
         </code>
         <button onClick={() => setVisible(v => !v)} className="text-gray-500 hover:text-gray-300 shrink-0">
           {visible ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
         </button>
         <button onClick={copy} className="text-gray-500 hover:text-gray-300 shrink-0">
-          {copied ? <CheckCircle2 className="size-3.5 text-green-400" /> : <Copy className="size-3.5" />}
+          {copied ? <CheckCircle2 className="size-3.5 text-emerald-400" /> : <Copy className="size-3.5" />}
         </button>
       </div>
     </div>
@@ -162,7 +162,7 @@ export function ApiClientsTab() {
       {newCredentials && (
         <div className="bg-gray-950 border border-gray-700 rounded-2xl p-5 space-y-3">
           <div className="flex items-center gap-2 mb-1">
-            <Key className="size-4 text-green-400" />
+            <Key className="size-4 text-emerald-400" />
             <p className="text-sm font-semibold text-white">Client created — save these credentials now</p>
           </div>
           <div className="flex items-center gap-2 text-xs text-amber-400 bg-amber-900/30 rounded-lg px-3 py-2">
@@ -190,7 +190,7 @@ export function ApiClientsTab() {
 
       {/* Create form */}
       {creating && (
-        <div className="bg-white border border-moss/30 rounded-2xl p-6 shadow-sm space-y-4">
+        <div className="bg-white border border-brand/25 rounded-2xl p-6 shadow-sm space-y-4">
           <p className="text-sm font-semibold text-gray-900">New API client</p>
 
           <div className="grid sm:grid-cols-2 gap-3">
@@ -214,7 +214,7 @@ export function ApiClientsTab() {
             <div className="space-y-3">
               {SCOPE_GROUPS.map(group => (
                 <div key={group.label}>
-                  <p className="text-[11px] font-semibold text-gray-400 uppercase tracking-wide mb-1.5">{group.label}</p>
+                  <p className="text-xs font-semibold text-gray-600 mb-1.5">{group.label}</p>
                   <div className="grid sm:grid-cols-2 gap-1.5">
                     {group.scopes.map(scope => {
                       const selected = form.scopes.includes(scope);
@@ -259,13 +259,13 @@ export function ApiClientsTab() {
             <div key={client.id} className="bg-white border border-gray-100 rounded-2xl shadow-sm overflow-hidden">
               <div className="flex items-center gap-4 px-5 py-4">
                 {/* Status dot */}
-                <div className={`size-2.5 rounded-full shrink-0 ${client.active ? "bg-green-500" : "bg-gray-300"}`} />
+                <div className={`size-2.5 rounded-full shrink-0 ${client.active ? "bg-emerald-500" : "bg-gray-300"}`} />
 
                 {/* Info */}
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
                     <p className="text-sm font-semibold text-gray-900">{client.name}</p>
-                    <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${client.active ? "bg-green-50 text-green-700" : "bg-gray-100 text-gray-500"}`}>
+                    <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${client.active ? "bg-emerald-50 text-emerald-700" : "bg-gray-100 text-gray-500"}`}>
                       {client.active ? "Active" : "Inactive"}
                     </span>
                     <span className="text-[11px] text-gray-400">{client.scopes.length} scope{client.scopes.length !== 1 ? "s" : ""}</span>
@@ -283,7 +283,7 @@ export function ApiClientsTab() {
                   </button>
                   <button onClick={() => toggleActive(client)} title={client.active ? "Deactivate" : "Activate"}
                     className="text-gray-400 hover:text-brand">
-                    {client.active ? <ToggleRight className="size-5 text-green-500" /> : <ToggleLeft className="size-5" />}
+                    {client.active ? <ToggleRight className="size-5 text-emerald-500" /> : <ToggleLeft className="size-5" />}
                   </button>
                   <button onClick={() => rotateSecret(client)} title="Rotate secret"
                     className="text-gray-400 hover:text-amber-600 transition-colors">
@@ -300,7 +300,7 @@ export function ApiClientsTab() {
               {expandedId === client.id && (
                 <div className="border-t border-gray-100 px-5 py-4 bg-gray-50/40">
                   {/* Scopes */}
-                  <p className="text-[11px] font-semibold text-gray-400 uppercase tracking-wide mb-2">Granted scopes</p>
+                  <p className="text-xs font-semibold text-gray-600 mb-2">Granted scopes</p>
                   <div className="flex flex-wrap gap-1.5 mb-4">
                     {client.scopes.map(s => (
                       <span key={s} className="flex items-center gap-1 text-[11px] font-mono bg-brand/8 text-brand px-2 py-1 rounded-full">
@@ -310,11 +310,11 @@ export function ApiClientsTab() {
                   </div>
 
                   {/* Usage snippet */}
-                  <p className="text-[11px] font-semibold text-gray-400 uppercase tracking-wide mb-2">Usage</p>
+                  <p className="text-xs font-semibold text-gray-600 mb-2">Usage</p>
                   <div className="bg-gray-900 rounded-xl p-4 space-y-3">
                     <div>
                       <p className="text-[11px] text-gray-500 mb-1">1. Get access token</p>
-                      <code className="text-[11px] text-green-400 font-mono whitespace-pre-wrap block">
+                      <code className="text-[11px] text-emerald-400 font-mono whitespace-pre-wrap block">
 {`curl -X POST https://yourworkspace.veltriance.com/api/oauth2/token \\
   -H "Content-Type: application/x-www-form-urlencoded" \\
   -d "grant_type=client_credentials&client_id=${client.clientId}&client_secret=<SECRET>&scope=${client.scopes.slice(0,2).join(' ')}"`}
@@ -322,7 +322,7 @@ export function ApiClientsTab() {
                     </div>
                     <div>
                       <p className="text-[11px] text-gray-500 mb-1">2. Call the API</p>
-                      <code className="text-[11px] text-green-400 font-mono whitespace-pre-wrap block">
+                      <code className="text-[11px] text-emerald-400 font-mono whitespace-pre-wrap block">
 {`curl https://yourworkspace.veltriance.com/api/v1/requisitions \\
   -H "Authorization: Bearer <access_token>"`}
                       </code>

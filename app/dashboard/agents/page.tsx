@@ -55,14 +55,14 @@ export default function AgentsPage() {
     setError(problem ?? ""); setBusy("");
   }
 
-  if (blocked) return <div className="max-w-xl p-8"><h1 className="text-xl font-semibold text-gray-900">Agents</h1><p className="mt-2 text-sm text-gray-500">{blocked}</p></div>;
+  if (blocked) return <div className="max-w-xl p-8"><h1 className="text-2xl font-semibold text-gray-900">Agents</h1><p className="mt-2 text-sm text-gray-500">{blocked}</p></div>;
   if (!page) return <div className="p-8 text-sm text-gray-500">Loading…</div>;
   const name = (key: string) => page.agents.find(a => a.key === key)?.title ?? "An agent";
 
   return (
     <div className="max-w-5xl space-y-10 p-4 sm:p-8">
       <header>
-        <h1 className="text-xl font-semibold text-gray-900">Agents</h1>
+        <h1 className="text-2xl font-semibold text-gray-900">Agents</h1>
         <p className="mt-1 text-sm text-gray-600">
           {waiting.length ? `${waiting.length} ${waiting.length === 1 ? "decision is" : "decisions are"} waiting for you.` : "Nothing is waiting for you."} {done.length > 0 && `${done.length === 50 ? "50 or more things" : done.length === 1 ? "1 thing" : `${done.length} things`} done in the last 7 days.`}
         </p>

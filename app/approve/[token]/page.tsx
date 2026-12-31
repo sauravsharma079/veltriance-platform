@@ -36,7 +36,7 @@ export default function ApprovePage() {
     await load();
   }
 
-  if (gone) return <Shell><h1 className="text-lg font-semibold text-gray-900">This link isn&apos;t valid any more</h1><p className="text-sm text-gray-500 mt-2">It may have expired (links last 5 days) or been tampered with. Open the app to find the request under &ldquo;My approvals&rdquo;.</p></Shell>;
+  if (gone) return <Shell><h1 className="text-2xl font-semibold text-gray-900">This link isn&apos;t valid any more</h1><p className="text-sm text-gray-500 mt-2">It may have expired (links last 5 days) or been tampered with. Open the app to find the request under &ldquo;My approvals&rdquo;.</p></Shell>;
   if (!d && broken) return <Shell><CouldntLoad /></Shell>;
   if (!d) return <Shell><p className="text-sm text-gray-400">Loading…</p></Shell>;
   const r = d.requisition;
@@ -44,7 +44,7 @@ export default function ApprovePage() {
   return (
     <Shell>
       <p className="text-xs text-gray-400">{d.organization} · approval for {d.approver}</p>
-      <h1 className="text-xl font-semibold text-gray-900">{r.title}</h1>
+      <h1 className="text-2xl font-semibold text-gray-900">{r.title}</h1>
       <p className="text-xs text-gray-400 mt-1">{r.number} · requested by {r.requestor}</p>
 
       {done && <div className={`mt-4 text-sm px-4 py-3 rounded-lg border ${done.ok ? "bg-emerald-50 border-emerald-200 text-emerald-800" : "bg-red-50 border-red-200 text-red-700"}`}>{done.text}</div>}
@@ -69,7 +69,7 @@ export default function ApprovePage() {
           {rejecting && <textarea value={comment} onChange={e => setComment(e.target.value)} rows={3} placeholder="Why are you rejecting this? (the requester will see it)" className="w-full text-sm border border-gray-300 rounded-lg px-3 py-2 bg-white" />}
           {!rejecting && <input value={comment} onChange={e => setComment(e.target.value)} placeholder="Optional comment" className="w-full text-sm border border-gray-300 rounded-lg px-3 py-2 bg-white" />}
           <div className="flex gap-3">
-            {!rejecting && <button disabled={busy} onClick={() => decide("APPROVE")} className={`${btn} bg-emerald-700 text-white hover:bg-emerald-800`}>Approve</button>}
+            {!rejecting && <button disabled={busy} onClick={() => decide("APPROVE")} className={`${btn} bg-brand text-white hover:bg-brand-hover`}>Approve</button>}
             {!rejecting ? <button disabled={busy} onClick={() => setRejecting(true)} className={`${btn} border border-gray-300 text-gray-700 bg-white`}>Reject…</button>
               : <><button disabled={busy || comment.trim().length < 3} onClick={() => decide("REJECT")} className={`${btn} bg-red-700 text-white`}>Confirm rejection</button><button onClick={() => { setRejecting(false); setComment(""); }} className={`${btn} border border-gray-300 text-gray-700 bg-white`}>Back</button></>}
           </div>

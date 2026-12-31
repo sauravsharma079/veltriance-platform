@@ -1,13 +1,11 @@
-import { BrandMark } from "@/components/BrandMark";
+import { Entrance } from "@/components/Entrance";
 import Link from "next/link";
 
 export default function WorkspaceNotFound() {
   return (
-    <div className="min-h-screen flex items-center justify-center bg-ink px-4">
-      <div className="text-center max-w-sm">
-        <BrandMark className="size-10 mx-auto mb-5" />
-        <h1 className="text-white text-lg font-semibold mb-2">This workspace doesn&apos;t exist</h1>
-        <p className="text-white/50 text-sm mb-6">
+    <Entrance>
+        <h1 className="text-2xl font-semibold text-gray-900 mb-2">This workspace doesn&apos;t exist</h1>
+        <p className="text-gray-500 text-sm mb-6">
           We couldn&apos;t find an Ocriwa workspace at this address. Double-check the link you were given, or create a new workspace for your company.
         </p>
         <Link
@@ -16,7 +14,6 @@ export default function WorkspaceNotFound() {
         >
           Create a workspace
         </Link>
-      </div>
-    </div>
+    </Entrance>
   );
 }

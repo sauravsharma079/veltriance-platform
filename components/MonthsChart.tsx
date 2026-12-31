@@ -28,8 +28,8 @@ export function MonthsChart({ months, ticks }: { months: Bar[]; ticks: { value: 
                   {on === i && (
                     <span role="presentation" className={`pointer-events-none absolute top-0 z-10 w-max rounded-lg bg-ink px-3 py-2 text-left text-xs text-white shadow-lg ${i < months.length / 2 ? "left-full ml-1" : "right-full mr-1"}`}>
                       <span className="block text-white/70">{m.label} {m.year}</span>
-                      <span className="mt-1 flex items-center gap-2"><span className="h-0.5 w-3 bg-[#a9cc72]" /><b className="font-semibold">{m.askedText}</b> <span className="text-white/75">requested</span></span>
-                      <span className="mt-0.5 flex items-center gap-2"><span className="h-0.5 w-3 bg-[#cf8fc5]" /><b className="font-semibold">{m.orderedText}</b> <span className="text-white/75">ordered</span></span>
+                      <span className="mt-1 flex items-center gap-2"><span className="h-0.5 w-3 bg-asked-light" /><b className="font-semibold">{m.askedText}</b> <span className="text-white/75">requested</span></span>
+                      <span className="mt-0.5 flex items-center gap-2"><span className="h-0.5 w-3 bg-ordered-light" /><b className="font-semibold">{m.orderedText}</b> <span className="text-white/75">ordered</span></span>
                     </span>
                   )}
                 </li>

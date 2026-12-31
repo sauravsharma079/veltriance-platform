@@ -13,7 +13,7 @@ export function ConnectSystem({ id, itemKey, name, fields }: { id: string | null
   const [test, setTest] = useState<{ ok: boolean; message: string } | null>(null);
   const reset = () => { setOpen(false); setConfig({}); setTest(null); setError(null); };
   const check = async () => { setTest(null); const r = await run("test", { url: "/api/integrations/test", body: { key: itemKey, config } }); if (r) setTest(r as never); };
-  const tested = test && <p role={test.ok ? "status" : "alert"} className={`mt-3 text-sm ${test.ok ? "text-moss" : "text-red-700"}`}>{test.message}</p>;
+  const tested = test && <p role={test.ok ? "status" : "alert"} className={`mt-3 text-sm ${test.ok ? "text-good" : "text-red-700"}`}>{test.message}</p>;
 
   if (!open) return (
     <div className="mt-2">

@@ -1,68 +1,96 @@
 @import "tailwindcss";
 
-/* The whole look lives here. Use the names (bg-brand, text-moss, bg-canvas …), never a raw hex in a component. */
+/* The whole look lives here. Use the names (bg-brand, text-good, bg-canvas …), never a raw hex in a component. */
 @theme static {
-  /* Damson: primary actions, links, active states */
-  --color-brand: #4a2545;
-  --color-brand-hover: #63385d;
-  --color-brand-deep: #351a31;
-  --color-brand-light: #7b4c72;
-  --color-brand-soft: #f5eff4;
+  /* Petrol: primary actions, links, active states */
+  --color-brand: #0c4a5f;
+  --color-brand-hover: #13627c;
+  --color-brand-deep: #0a3443;
+  --color-brand-light: #2b7892;
+  --color-brand-soft: #ecf4f7;
 
-  /* Celadon: the accent. `celadon` is for dark surfaces; `moss` is the same hue, dark enough to read on white. */
-  --color-celadon: #b9cfa4;
-  --color-celadon-hover: #c9dbb7;
-  --color-moss: #55703f;
-  --color-moss-hover: #455c33;
+  /* Copper: the accent, kept for the logo, the main action and what is active on dark surfaces. `copper-deep` reads on white. */
+  --color-copper: #e6a981;
+  --color-copper-hover: #f0be9d;
+  --color-copper-deep: #96522a;
+
+  /* Done, saved, passed. Greener than the brand so the two are never confused. */
+  --color-good: #1c7350;
 
   /* Surfaces */
-  --color-ink: #221320;
-  --color-ink-raised: #32202f;
-  --color-canvas: #f8f6f8;
+  --color-ink: #071d26;
+  --color-ink-raised: #10303c;
+  --color-canvas: #f5f8f9;
 
   /* Neutrals carry a trace of the brand hue. 400 is dark enough for small secondary text on white. */
-  --color-gray-50: #faf8fa;
-  --color-gray-100: #f2eff2;
-  --color-gray-200: #e5e0e5;
-  --color-gray-300: #cfc8ce;
-  --color-gray-400: #7f757e;
-  --color-gray-500: #675e66;
-  --color-gray-600: #524a51;
-  --color-gray-700: #3d363c;
-  --color-gray-800: #2a242a;
-  --color-gray-900: #1c171b;
+  --color-gray-50: #f7f9fa;
+  --color-gray-100: #edf1f3;
+  --color-gray-200: #dce3e6;
+  --color-gray-300: #c2ccd1;
+  --color-gray-400: #606f76;
+  --color-gray-500: #526168;
+  --color-gray-600: #435158;
+  --color-gray-700: #303d43;
+  --color-gray-800: #1e2a30;
+  --color-gray-900: #101b20;
+
+  /* The one green for good news, at every strength */
+  --color-emerald-50: #eef7f2;
+  --color-emerald-100: #d9eee2;
+  --color-emerald-200: #b5dcc7;
+  --color-emerald-300: #86c4a5;
+  --color-emerald-400: #52a57e;
+  --color-emerald-500: #2f8a63;
+  --color-emerald-600: #1c7350;
+  --color-emerald-700: #165e42;
+  --color-emerald-800: #124b36;
+  --color-emerald-900: #0e3a2b;
+  --color-emerald-950: #08251b;
+
+  /* Corners a little tighter than the default */
+  --radius-xl: 0.625rem;
+  --radius-2xl: 0.875rem;
 
   /* What is left of the window under the two navigation rows, for pages that fill the height */
   --spacing-page: calc(100vh - 6.25rem);
 
-  /* Charts: ordered so neighbours differ in lightness as well as hue */
-  --color-chart-1: #4a2545;
-  --color-chart-2: #8fae78;
-  --color-chart-3: #c08457;
-  --color-chart-4: #4f7482;
-  --color-chart-5: #b893af;
-  --color-chart-6: #d3b45a;
-  /* The one pair compared side by side. Checked to stay apart for colour-blind readers, and 3:1 on white. */
-  --color-ordered: #7f3a75;
-  --color-asked: #7a9f3f;
+  /* Charts. The one pair compared side by side, checked to stay apart for colour-blind readers and 3:1 on white. */
+  --color-ordered: #006b94;
+  --color-asked: #c97a45;
+  /* The same pair on the dark tooltip */
+  --color-ordered-light: #63b6d8;
+  --color-asked-light: #e6a981;
+  /* The lighter part of a bar, for what isn't certain yet */
+  --color-ordered-pale: #8fbfd2;
 }
 
 @theme inline {
-  --font-sans: var(--font-plex-sans), ui-sans-serif, system-ui, "Segoe UI", Arial, sans-serif;
+  --font-sans: var(--font-hanken), ui-sans-serif, system-ui, "Segoe UI", Arial, sans-serif;
+  /* Module names, headings and headline figures */
+  --font-display: var(--font-mona), var(--font-hanken), ui-sans-serif, system-ui, "Segoe UI", Arial, sans-serif;
+  --font-display--font-variation-settings: "wdth" 108;
   --font-mono: var(--font-plex-mono), ui-monospace, Menlo, Consolas, monospace;
 }
 
-body {
-  background: #ffffff;
-  color: var(--color-gray-900);
-  font-family: var(--font-plex-sans), ui-sans-serif, system-ui, "Segoe UI", Arial, sans-serif;
-}
+@layer base {
+  body {
+    background: #ffffff;
+    color: var(--color-gray-900);
+    font-family: var(--font-hanken), ui-sans-serif, system-ui, "Segoe UI", Arial, sans-serif;
+  }
 
-h1, h2 {
-  letter-spacing: -0.012em;
-}
+  h1, h2, h3 {
+    font-family: var(--font-mona), var(--font-hanken), ui-sans-serif, system-ui, "Segoe UI", Arial, sans-serif;
+    font-variation-settings: "wdth" 108;
+    letter-spacing: -0.014em;
+  }
+  h1 { letter-spacing: -0.022em; }
 
-::selection {
-  background: var(--color-celadon);
-  color: var(--color-ink);
+  /* Amounts line up digit under digit */
+  table { font-variant-numeric: tabular-nums; }
+
+  ::selection {
+    background: var(--color-copper);
+    color: var(--color-ink);
+  }
 }

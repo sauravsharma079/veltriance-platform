@@ -15,11 +15,11 @@ type Result = { id: string; type: string; title: string; sub: string; status: st
 
 const TYPE_ICON: Record<string, React.ReactNode> = {
   requisition: <FileText className="size-4 text-brand" />,
-  supplier: <Building2 className="size-4 text-moss" />,
-  po: <ShoppingCart className="size-4 text-moss" />,
-  invoice: <Receipt className="size-4 text-moss" />,
-  sourcing: <Scale className="size-4 text-moss" />,
-  contract: <FileSignature className="size-4 text-moss" />,
+  supplier: <Building2 className="size-4 text-brand" />,
+  po: <ShoppingCart className="size-4 text-brand" />,
+  invoice: <Receipt className="size-4 text-brand" />,
+  sourcing: <Scale className="size-4 text-brand" />,
+  contract: <FileSignature className="size-4 text-brand" />,
 };
 
 const TYPE_LABEL: Record<string, string> = {
@@ -29,10 +29,10 @@ const TYPE_LABEL: Record<string, string> = {
 const WORDS: Record<string, Record<string, { label: string }>> = { requisition: REQUISITION_STATUS, supplier: SUPPLIER_STATUS, po: ORDER_STATUS, invoice: INVOICE_STATUS, sourcing: SOURCING_STATUS, contract: CONTRACT_STATUS };
 
 const STATUS_COLOR: Record<string, string> = {
-  ACTIVE: "text-green-600", APPROVED: "text-green-600",
+  ACTIVE: "text-emerald-700", APPROVED: "text-emerald-700",
   PENDING_APPROVAL: "text-amber-600", MANAGER_APPROVAL: "text-amber-600",
   REJECTED: "text-red-500", DRAFT: "text-gray-400",
-  SENT: "text-blue-600", BLOCKED: "text-red-500",
+  SENT: "text-brand", BLOCKED: "text-red-500",
 };
 
 export function GlobalSearch() {
@@ -124,7 +124,7 @@ export function GlobalSearch() {
             ) : (
               Object.entries(grouped).map(([type, items]) => (
                 <div key={type} className="mb-1">
-                  <p className="text-[11px] text-gray-400 uppercase tracking-wider px-4 py-1.5 font-medium">{TYPE_LABEL[type]}</p>
+                  <p className="text-xs text-gray-500 px-4 py-1.5 font-medium">{TYPE_LABEL[type]}</p>
                   {items.map(item => {
                     const idx = results.indexOf(item);
                     return (

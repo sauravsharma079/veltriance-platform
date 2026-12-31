@@ -24,10 +24,10 @@ const ACTION_ICON: Record<string, typeof Clock> = {
 };
 
 const ACTION_COLOR: Record<string, string> = {
-  CREATED: "text-emerald-600 bg-emerald-50", UPDATED: "text-blue-600 bg-blue-50",
+  CREATED: "text-emerald-600 bg-emerald-50", UPDATED: "text-brand bg-brand-soft",
   DELETED: "text-red-600 bg-red-50", SENT: "text-brand bg-brand/8",
   APPROVED: "text-emerald-600 bg-emerald-50", REJECTED: "text-red-600 bg-red-50",
-  UPLOADED: "text-amber-600 bg-amber-50", SUBMITTED: "text-blue-600 bg-blue-50",
+  UPLOADED: "text-amber-600 bg-amber-50", SUBMITTED: "text-brand bg-brand-soft",
   CANCELLED: "text-gray-500 bg-gray-100",
 };
 
@@ -68,7 +68,7 @@ export function ActivityLog({ entity, entityId, limit = 20, title = "Activity" }
     <div className="bg-white border border-gray-200 rounded-xl overflow-hidden">
       <div className="px-4 py-3 border-b border-gray-100 flex items-center gap-2">
         <Clock className="size-3.5 text-gray-400" />
-        <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">{title}</p>
+        <p className="text-sm font-semibold text-gray-900">{title}</p>
       </div>
       {loading ? (
         <p className="text-xs text-gray-400 px-4 py-4">Loading…</p>

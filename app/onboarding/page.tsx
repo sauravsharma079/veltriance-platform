@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Entrance } from "@/components/Entrance";
 import { useRouter } from "next/navigation";
 import { request } from "@/lib/request";
 
@@ -42,9 +43,8 @@ export default function OnboardingPage() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-ink px-4 py-10">
-      <div className="w-full max-w-lg bg-white rounded-2xl shadow-2xl p-8">
-        <h1 className="text-lg font-semibold text-gray-900 mb-1">Complete your profile</h1>
+    <Entrance wide>
+        <h1 className="text-2xl font-semibold text-gray-900 mb-1">Complete your profile</h1>
         <p className="text-sm text-gray-500 mb-6">
           This information is used to route your requests to the right approver and cost center.
         </p>
@@ -113,7 +113,7 @@ export default function OnboardingPage() {
             </select>
           </Field>
 
-          {error && <p className="text-xs text-red-600">{error}</p>}
+          {error && <p className="text-sm text-red-700">{error}</p>}
 
           <button
             type="submit"
@@ -123,11 +123,10 @@ export default function OnboardingPage() {
             {loading ? "Saving…" : "Continue to dashboard"}
           </button>
         </form>
-      </div>
       <style jsx global>{`
         .input {
           width: 100%;
-          border: 1px solid #d1d5db;
+          border: 1px solid var(--color-gray-300);
           border-radius: 0.5rem;
           padding: 0.625rem 0.875rem;
           font-size: 0.875rem;
@@ -138,7 +137,7 @@ export default function OnboardingPage() {
           box-shadow: 0 0 0 1px var(--color-brand);
         }
       `}</style>
-    </div>
+    </Entrance>
   );
 }
 

@@ -58,7 +58,7 @@ export function OnboardingForm({ url, upload: uploadUrl, own, gone }: { url: str
 
   const edit = d.supplier.canEdit, { checklist: cl, requirements: rq } = d, str = (k: string) => String(form[k] ?? "");
   const set = (k: string, v: string | boolean) => setForm(f => ({ ...f, [k]: v }));
-  const Told = (at: string) => (msg?.at === at ? msg.ok ? <p role="status" className="mt-3 flex items-center gap-1.5 text-sm text-moss"><Check className="size-4" />{msg.text}</p> : <Err>{msg.text}</Err> : null);
+  const Told = (at: string) => (msg?.at === at ? msg.ok ? <p role="status" className="mt-3 flex items-center gap-1.5 text-sm text-good"><Check className="size-4" />{msg.text}</p> : <Err>{msg.text}</Err> : null);
   // Plain functions returning JSX, not components: a component defined here would be made anew on every keystroke and lose focus.
   const box = (f: { key: string; label: string; placeholder?: string; helpText?: string }) => <Field key={f.key} label={f.label}><input disabled={!edit} value={str(f.key)} placeholder={f.placeholder} onChange={e => set(f.key, e.target.value)} className={off} />{f.helpText && <span className="mt-1 block text-xs text-gray-500">{f.helpText}</span>}</Field>;
   const section = (title: string, body: ReactNode, note?: string) => <section className="rounded-xl border border-gray-200 bg-white p-5 sm:p-6"><h2 className="text-base font-semibold text-gray-900">{title}</h2>{note && <p className="mt-1 text-sm text-gray-600">{note}</p>}{body}</section>;
@@ -71,7 +71,7 @@ export function OnboardingForm({ url, upload: uploadUrl, own, gone }: { url: str
       {edit && (
         <section className="rounded-xl border border-gray-200 bg-white p-5 sm:p-6">
           <p className="text-base font-semibold text-gray-900">{d.supplier.submittedAt && own ? `Sent to ${d.organization} on ${day(new Date(d.supplier.submittedAt))}` : cl.missing.length === 0 ? "Everything needed is here" : `${cl.missing.length} thing${cl.missing.length === 1 ? "" : "s"} still needed`}</p>
-          <div role="progressbar" aria-label="How much is filled in" aria-valuenow={cl.percent} aria-valuemin={0} aria-valuemax={100} className="mt-3 h-1.5 overflow-hidden rounded-full bg-gray-200"><div className="h-full rounded-full bg-moss transition-all" style={{ width: `${cl.percent}%` }} /></div>
+          <div role="progressbar" aria-label="How much is filled in" aria-valuenow={cl.percent} aria-valuemin={0} aria-valuemax={100} className="mt-3 h-1.5 overflow-hidden rounded-full bg-gray-200"><div className="h-full rounded-full bg-good transition-all" style={{ width: `${cl.percent}%` }} /></div>
           {d.supplier.submittedAt && own && <p className="mt-3 text-sm text-gray-600">They&apos;re reviewing it. You can still change something if they ask you to.</p>}
           {groups.length > 0 && <dl className="mt-4 grid gap-x-8 gap-y-3 text-sm sm:grid-cols-2">{groups.map(g => <div key={g}><dt className="font-medium text-gray-900">{g === "Risk declarations" ? "Statements" : g}</dt><dd className="mt-0.5 text-gray-600">{g === "Risk declarations" ? `${cl.missing.filter(m => m.group === g).length} to answer` : cl.missing.filter(m => m.group === g).map(m => (m.detail ? `${m.label} (${m.detail})` : m.label)).join(", ")}</dd></div>)}</dl>}
         </section>

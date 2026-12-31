@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { BrandMark } from "@/components/BrandMark";
+import { Entrance } from "@/components/Entrance";
 import { Err, Field, field, primary, secondary } from "@/components/FormParts";
 import { useAction } from "@/components/useAction";
 import { ALL_MODULES, MODULE_CATALOG, PLANS, type LicenseModuleKey } from "@/lib/license-catalog";
@@ -10,10 +10,9 @@ export function OperatorSignIn({ ready }: { ready: boolean }) {
   const { run, error, busy } = useAction();
   const [code, setCode] = useState("");
   return (
-    <main className="flex min-h-screen items-center justify-center bg-ink px-4">
-      <form onSubmit={e => { e.preventDefault(); run("in", { url: "/api/platform/session", body: { code } }); }} className="w-full max-w-sm rounded-2xl bg-white p-8">
-        <BrandMark className="size-8" />
-        <h1 className="mt-4 text-lg font-semibold text-gray-900">Manage workspaces</h1>
+    <Entrance>
+      <form onSubmit={e => { e.preventDefault(); run("in", { url: "/api/platform/session", body: { code } }); }}>
+        <h1 className="text-2xl font-semibold text-gray-900">Manage workspaces</h1>
         {ready ? (
           <>
             <p className="mt-1 text-sm text-gray-600">For the Ocriwa team only.</p>
@@ -23,7 +22,7 @@ export function OperatorSignIn({ ready }: { ready: boolean }) {
           </>
         ) : <p className="mt-2 text-sm text-gray-600">This page isn&apos;t set up yet. Add PLATFORM_ADMIN_SECRET, at least 24 characters long, to the server&apos;s settings and redeploy.</p>}
       </form>
-    </main>
+    </Entrance>
   );
 }
 

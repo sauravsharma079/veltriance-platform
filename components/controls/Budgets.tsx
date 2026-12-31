@@ -54,12 +54,12 @@ function Row({ b, canEdit, open, toggle, ...shared }: Shared & { b: BudgetRow; c
         <p className={`text-sm font-medium ${over ? "text-red-700" : "text-gray-900"}`}>{over ? `${money(-b.remaining, b.currency)} over` : `${money(b.remaining, b.currency)} left`}</p>
       </div>
       <div role="img" aria-label={`${Math.round(b.pct)}% used`} className="relative mt-2 h-2.5 rounded-full bg-gray-100">
-        <div className="flex h-full overflow-hidden rounded-full"><span className={over ? "bg-red-600" : "bg-brand"} style={{ width: `${b.committed > 0 ? (b.ordered / Math.max(b.amount, b.committed)) * 100 : 0}%` }} /><span className={over ? "bg-red-300" : "bg-chart-5"} style={{ width: `${b.committed > 0 ? (b.requested / Math.max(b.amount, b.committed)) * 100 : 0}%` }} /></div>
+        <div className="flex h-full overflow-hidden rounded-full"><span className={over ? "bg-red-600" : "bg-brand"} style={{ width: `${b.committed > 0 ? (b.ordered / Math.max(b.amount, b.committed)) * 100 : 0}%` }} /><span className={over ? "bg-red-300" : "bg-ordered-pale"} style={{ width: `${b.committed > 0 ? (b.requested / Math.max(b.amount, b.committed)) * 100 : 0}%` }} /></div>
         {!over && b.warnPct < 100 && <span aria-hidden="true" className="absolute -inset-y-1 w-0.5 bg-gray-700" style={{ left: `${b.warnPct}%` }} />}
       </div>
       <p className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-gray-600">
         <span className="flex items-center gap-1.5"><span aria-hidden="true" className={`size-2 rounded-full ${over ? "bg-red-600" : "bg-brand"}`} />{money(b.ordered, b.currency)} ordered</span>
-        <span className="flex items-center gap-1.5"><span aria-hidden="true" className={`size-2 rounded-full ${over ? "bg-red-300" : "bg-chart-5"}`} />{money(b.requested, b.currency)} requested</span>
+        <span className="flex items-center gap-1.5"><span aria-hidden="true" className={`size-2 rounded-full ${over ? "bg-red-300" : "bg-ordered-pale"}`} />{money(b.requested, b.currency)} requested</span>
         <span>Warns at {b.warnPct}%</span><span>{b.hardStop ? "Requests that would go over are refused" : "Requests that would go over need an Admin"}</span>
       </p>
       {open && <div className="mt-4 border-t border-gray-100 pt-1"><BudgetForm budget={b} {...shared} onClose={toggle} /><Err>{error}</Err>

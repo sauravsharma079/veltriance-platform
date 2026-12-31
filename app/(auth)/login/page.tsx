@@ -8,7 +8,7 @@ import { errorMessage } from "@/lib/errors";
 
 /** Someone sent back here because a sign-in link or Google sign-in didn't work. */
 function LinkProblem() {
-  return useSearchParams().get("error") ? <p role="alert" className="mb-4 text-xs text-red-600">That sign-in didn&apos;t work. The link may have expired or been used already. Try again below.</p> : null;
+  return useSearchParams().get("error") ? <p role="alert" className="mb-4 text-sm text-red-700">That sign-in didn&apos;t work. The link may have expired or been used already. Try again below.</p> : null;
 }
 
 export default function LoginPage() {
@@ -43,7 +43,7 @@ export default function LoginPage() {
 
   return (
     <div>
-      <h1 className="text-lg font-semibold text-gray-900 mb-1">Welcome back</h1>
+      <h1 className="text-2xl font-semibold text-gray-900 mb-1">Welcome back</h1>
       <p className="text-sm text-gray-500 mb-6">Sign in to your Ocriwa account.</p>
       <Suspense><LinkProblem /></Suspense>
 
@@ -83,18 +83,18 @@ export default function LoginPage() {
           onChange={(e) => setPassword(e.target.value)}
           className="w-full border border-gray-300 rounded-lg px-3.5 py-2.5 text-sm outline-none focus:border-brand focus:ring-1 focus:ring-brand"
         />
-        <div className="text-right -mt-1"><Link href="/forgot-password" className="text-xs text-brand hover:underline">Forgot password?</Link></div>
-        {error && <p className="text-xs text-red-600">{error}</p>}
+        <div className="text-right -mt-1"><Link href="/forgot-password" className="text-sm text-brand hover:underline">Forgot password?</Link></div>
+        {error && <p className="text-sm text-red-700">{error}</p>}
         <button
           type="submit"
           disabled={loading}
-          className="w-full bg-brand text-white rounded-lg py-2.5 text-sm font-medium hover:bg-brand-hover transition-colors disabled:opacity-50"
+          className="w-full bg-brand text-white rounded-lg py-2.5 text-sm font-semibold hover:bg-brand-hover transition-colors disabled:opacity-50"
         >
           {loading ? "Signing in…" : "Sign in"}
         </button>
       </form>
 
-      <p className="text-center text-xs text-gray-500 mt-6">
+      <p className="text-center text-sm text-gray-500 mt-6">
         Don&apos;t have an account?{" "}
         <Link href="/signup" className="text-brand font-medium hover:underline">
           Create one

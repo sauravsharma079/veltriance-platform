@@ -136,7 +136,7 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
                 {decided.map(d => (
                   <li key={d.id} className="text-sm">
                     <Link href={`/dashboard/requisitions/${d.requisition.id}`} className="block truncate font-medium text-gray-900 underline-offset-2 hover:underline">{d.requisition.title}</Link>
-                    <span className="text-gray-500"><span className={d.status === "REJECTED" ? "text-red-700" : "text-moss"}>{d.status === "REJECTED" ? "Rejected" : "Approved"}</span> {ago(d.decidedAt!, now)}, {money(Number(d.requisition.totalAmount), d.requisition.currency)}</span>
+                    <span className="text-gray-500"><span className={d.status === "REJECTED" ? "text-red-700" : "text-good"}>{d.status === "REJECTED" ? "Rejected" : "Approved"}</span> {ago(d.decidedAt!, now)}, {money(Number(d.requisition.totalAmount), d.requisition.currency)}</span>
                   </li>
                 ))}
               </ul>

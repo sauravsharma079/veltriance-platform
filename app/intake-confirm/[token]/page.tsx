@@ -22,13 +22,13 @@ export default function IntakeConfirm() {
     if (!r.ok) { setMsg({ ok: false, text: j?.error ?? "That didn't work" }); return; }
     setMsg({ ok: true, text: j.autoApproved ? "Submitted and approved. The order is being placed." : j.requireSourcing ? "Submitted. It will go out for competitive quotes." : "Submitted. Your approvers have been told." }); load();
   }
-  if (gone) return <Shell><h1 className="text-lg font-semibold text-gray-900">This link isn&apos;t valid any more</h1><p className="text-sm text-gray-500 mt-2">It may have expired (links last 3 days). Your request is saved as a draft in the app.</p></Shell>;
+  if (gone) return <Shell><h1 className="text-2xl font-semibold text-gray-900">This link isn&apos;t valid any more</h1><p className="text-sm text-gray-500 mt-2">It may have expired (links last 3 days). Your request is saved as a draft in the app.</p></Shell>;
   if (!d && broken) return <Shell><CouldntLoad /></Shell>;
   if (!d) return <Shell><p className="text-sm text-gray-400">Loading…</p></Shell>;
   return (
     <Shell>
       <p className="text-xs text-gray-400">{d.organization}</p>
-      <h1 className="text-xl font-semibold text-gray-900">Confirm {d.number}</h1>
+      <h1 className="text-2xl font-semibold text-gray-900">Confirm {d.number}</h1>
       <p className="text-sm text-gray-500 mt-1">{d.title}{d.category ? `, ${d.category}` : ""}</p>
       <div className="bg-white border border-gray-300 rounded-xl divide-y divide-gray-100 mt-5">{d.lines.map((l, i) => <div key={i} className="px-4 py-3 flex justify-between text-sm gap-4"><span className="text-gray-800">{l.description}</span><span className="text-gray-500 shrink-0">{l.quantity}{l.unit ? ` ${l.unit}` : ""}{l.unitPrice > 0 ? ` × ${money(l.unitPrice, d.currency)}` : ", price to be confirmed"}</span></div>)}<div className="px-4 py-3 flex justify-between text-sm font-medium"><span>Total</span><span>{money(d.total, d.currency)}</span></div></div>
       {d.newSupplier && d.status === "DRAFT" && <p className="mt-4 text-sm text-gray-600">{d.newSupplier} is new, so setting them up as a supplier starts when you submit. The order goes to them once they&apos;re approved.</p>}

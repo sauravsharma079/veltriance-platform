@@ -26,7 +26,7 @@ type LookupValue = { code: string; label: string };
 const CURRENCIES = ["INR", "USD", "EUR", "GBP", "AUD", "CAD", "SGD", "AED"];
 const PRIORITIES = [
   { value: "LOW", label: "Low", color: "bg-gray-100 text-gray-600" },
-  { value: "MEDIUM", label: "Medium", color: "bg-blue-50 text-blue-700" },
+  { value: "MEDIUM", label: "Medium", color: "bg-brand-soft text-brand" },
   { value: "HIGH", label: "High", color: "bg-amber-50 text-amber-700" },
   { value: "CRITICAL", label: "Critical", color: "bg-red-50 text-red-700" },
 ];
@@ -243,7 +243,7 @@ function IntakeForm() {
 
       <div className="flex items-center justify-between mb-8">
         <div>
-          <h1 className="text-xl font-bold text-gray-900">New purchase request</h1>
+          <h1 className="text-2xl font-semibold text-gray-900">New purchase request</h1>
           <p className="text-sm text-gray-500 mt-0.5">For goods, services or both. Add as many items as you need.</p>
         </div>
         {/* Step indicator */}
@@ -253,7 +253,7 @@ function IntakeForm() {
               <button onClick={() => i < step && setStep(i)}
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-colors ${
                   i === step ? "bg-brand text-white" :
-                  i < step ? "bg-green-50 text-green-700 cursor-pointer" :
+                  i < step ? "bg-emerald-50 text-emerald-700 cursor-pointer" :
                   "bg-gray-100 text-gray-400"
                 }`}>
                 {i < step ? <CheckCircle className="size-3" /> : <span>{i + 1}</span>}
@@ -266,7 +266,7 @@ function IntakeForm() {
       </div>
 
       {clonedFrom && (
-        <div className="flex items-center gap-2 text-blue-700 bg-blue-50 border border-blue-200 rounded-xl px-4 py-3 text-sm mb-6">
+        <div className="flex items-center gap-2 text-brand bg-brand-soft border border-brand/25 rounded-xl px-4 py-3 text-sm mb-6">
           <AlertTriangle className="size-4 shrink-0" /> Filled in from {clonedFrom}{draftId ? ". Submitting replaces that draft." : `. This makes a new request, and ${clonedFrom} stays as it was.`}
         </div>
       )}
@@ -274,7 +274,7 @@ function IntakeForm() {
       {/* ── STEP 0: Header ── */}
       {step === 0 && (
         <div className="space-y-5">
-          <Section title="Request Details">
+          <Section title="Request details">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="sm:col-span-2">
                 <Field label="Request title *">
@@ -511,7 +511,7 @@ function IntakeForm() {
                 <span>Tax</span>
                 <span>{money(grandTax, header.currency)}</span>
               </div>
-              <div className="flex justify-between font-bold text-gray-900 pt-1 border-t border-gray-100 text-base">
+              <div className="flex justify-between font-semibold text-gray-900 pt-1 border-t border-gray-100 text-base">
                 <span>Total</span>
                 <span>{money(grandTotal, header.currency)}</span>
               </div>
@@ -593,8 +593,8 @@ function IntakeForm() {
               </tbody>
               <tfoot>
                 <tr className="border-t border-gray-200">
-                  <td colSpan={4} className="px-5 py-3 text-right font-bold text-gray-900">Total</td>
-                  <td className="px-5 py-3 text-right font-bold text-gray-900">
+                  <td colSpan={4} className="px-5 py-3 text-right font-semibold text-gray-900">Total</td>
+                  <td className="px-5 py-3 text-right font-semibold text-gray-900">
                     {money(grandTotal, header.currency)}
                   </td>
                 </tr>
@@ -660,7 +660,7 @@ function IntakeForm() {
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="bg-white border border-gray-200 rounded-2xl p-5 space-y-3">
-      <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-4">{title}</p>
+      <h2 className="mb-4 text-base font-semibold text-gray-900">{title}</h2>
       {children}
     </div>
   );

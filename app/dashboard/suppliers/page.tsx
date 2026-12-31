@@ -68,7 +68,7 @@ export default async function SuppliersPage({ searchParams }: { searchParams: Pr
               <li key={s.id}>
                 <Link href={`/dashboard/suppliers/${s.id}`} className="grid grid-cols-1 items-center gap-x-6 gap-y-2 px-5 py-3.5 transition-colors hover:bg-brand-soft md:grid-cols-[minmax(0,1fr)_22rem]">
                   <span className="min-w-0">
-                    <span className="block truncate text-sm font-medium text-gray-900">{s.name}{s.preferred && <span className="ml-2 text-xs font-normal text-moss">Preferred</span>}</span>
+                    <span className="block truncate text-sm font-medium text-gray-900">{s.name}{s.preferred && <span className="ml-2 text-xs font-normal text-good">Preferred</span>}</span>
                     <span className="block truncate text-xs text-gray-500">{[s.code, s.category, s.city ?? s.country].filter(Boolean).join(" · ")}</span>
                   </span>
                   <span className="flex flex-wrap items-center gap-2.5"><SupplierStatusPill status={s.status} />{seesRisk && (s.riskLevel === "HIGH" || s.riskLevel === "CRITICAL") && <RiskPill level={s.riskLevel} />}{note && <span className="text-xs text-gray-500">{note}</span>}</span>
