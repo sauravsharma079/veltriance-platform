@@ -22,9 +22,9 @@ export function TopNav({ role, name, email, organizationName, modules, planName 
 
   return (
     <header className="sticky top-0 z-40 shrink-0 print:hidden">
-      <div className="bg-ink text-white">
+      <div className="border-b border-gray-200 bg-white text-gray-900">
         <div className="flex flex-wrap items-center gap-x-3 px-4 md:gap-x-5 md:px-8">
-          <Link href="/dashboard" className="flex h-14 min-w-0 items-center gap-2.5 rounded outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent">
+          <Link href="/dashboard" className="flex h-14 min-w-0 items-center gap-2.5 rounded outline-offset-2 focus-visible:outline-2 focus-visible:outline-brand">
             <BrandMark />
             <span className="max-w-24 truncate sm:max-w-40 font-display text-[15px] font-semibold" title={`${organizationName}, ${planName}`}>{organizationName}</span>
           </Link>
@@ -34,7 +34,7 @@ export function TopNav({ role, name, email, organizationName, modules, planName 
               const on = a === active;
               return (
                 <Link key={a.label} href={a.pages[0].href} aria-current={on ? "true" : undefined}
-                  className={`flex h-10 shrink-0 items-center border-b-[3px] pt-[3px] font-display text-sm font-medium outline-offset-[-3px] transition-colors focus-visible:outline-2 focus-visible:outline-accent md:h-14 ${on ? "border-accent text-white" : "border-transparent text-white/75 hover:text-white"}`}>
+                  className={`flex h-10 shrink-0 items-center border-b-[3px] pt-[3px] font-display text-sm font-medium outline-offset-[-3px] transition-colors focus-visible:outline-2 focus-visible:outline-brand md:h-14 ${on ? "border-brand text-brand" : "border-transparent text-gray-600 hover:text-gray-900"}`}>
                   {a.label}
                 </Link>
               );
@@ -43,13 +43,13 @@ export function TopNav({ role, name, email, organizationName, modules, planName 
 
           <div className="ml-auto flex h-14 items-center gap-1.5">
             <button onClick={() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, bubbles: true }))} aria-label="Search (Command K)" title="Search (⌘K)"
-              className="flex size-9 items-center justify-center rounded-lg text-white/75 transition-colors hover:bg-white/10 hover:text-white">
+              className="flex size-9 items-center justify-center rounded-lg text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900">
               <Search className="size-4.5" />
             </button>
             <NotificationCenter />
             <AccountMenu name={name} email={email} role={role} />
             {modules.includes("INTAKE_TO_PO") && (
-              <Link href="/dashboard/intake" aria-label="New request" className="ml-1.5 flex h-9 items-center gap-1.5 rounded-lg bg-accent px-3 text-sm font-semibold text-ink transition-colors hover:bg-accent-hover">
+              <Link href="/dashboard/intake" aria-label="New request" className="ml-1.5 flex h-9 items-center gap-1.5 rounded-lg bg-brand px-3 text-sm font-semibold text-white transition-colors hover:bg-brand-hover">
                 <Plus className="size-4" /><span className="hidden lg:inline">New request</span>
               </Link>
             )}
@@ -96,8 +96,8 @@ function AccountMenu({ name, email, role }: { name: string; email: string; role:
   return (
     <div ref={ref} className="relative">
       <button onClick={() => setOpen(v => !v)} aria-label="Your account" aria-expanded={open}
-        className="flex size-9 items-center justify-center rounded-lg transition-colors hover:bg-white/10">
-        <span className="flex size-7 items-center justify-center rounded-full bg-brand-light text-xs font-semibold text-white">{name[0]?.toUpperCase()}</span>
+        className="flex size-9 items-center justify-center rounded-lg transition-colors hover:bg-gray-100">
+        <span className="flex size-7 items-center justify-center rounded-full bg-brand-tint text-xs font-semibold text-brand">{name[0]?.toUpperCase()}</span>
       </button>
       {open && (
         <div className="absolute right-0 top-11 z-50 w-64 overflow-hidden rounded-xl border border-gray-200 bg-white text-gray-900 shadow-xl">

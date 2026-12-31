@@ -48,7 +48,7 @@ export default async function ContractsPage({ searchParams }: { searchParams: Pr
         </div>
       </header>
       <nav aria-label="Filter by status" className="-mx-4 mt-5 flex gap-1 overflow-x-auto px-4 md:mx-0 md:px-0">
-        {VIEWS.map(v => { const on = v === view; return <Link key={v.key} href={v.key === "all" ? "/dashboard/contracts" : `/dashboard/contracts?view=${v.key}`} aria-current={on ? "true" : undefined} className={`flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-colors ${on ? "bg-brand text-white" : "text-gray-600 hover:bg-gray-200/60"}`}>{v.label}<span className={on ? "text-white/70" : "text-gray-400"}>{count(v)}</span></Link>; })}
+        {VIEWS.map(v => { const on = v === view; return <Link key={v.key} href={v.key === "all" ? "/dashboard/contracts" : `/dashboard/contracts?view=${v.key}`} aria-current={on ? "true" : undefined} className={`flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-colors ${on ? "bg-brand-tint text-brand" : "text-gray-600 hover:bg-gray-200/60"}`}>{v.label}<span className={on ? "text-brand" : "text-gray-400"}>{count(v)}</span></Link>; })}
       </nav>
 
       {rows.length === 0 ? <p className="mt-4 rounded-xl border border-gray-200 bg-white px-6 py-12 text-center text-sm text-gray-600">{view.empty}</p> : (

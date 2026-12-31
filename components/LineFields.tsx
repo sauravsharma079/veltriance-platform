@@ -50,7 +50,7 @@ export function LineFields({ value: l, onChange, units = [], priced, autoFocus }
         <legend className="sr-only">Goods or a service?</legend>
         <div className="inline-flex rounded-lg border border-gray-300 bg-white p-0.5">
           {[false, true].map(s => (
-            <label key={String(s)} className={`cursor-pointer rounded-md px-3.5 py-1.5 text-sm font-medium transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand ${l.service === s ? "bg-brand text-white" : "text-gray-600 hover:text-gray-900"}`}>
+            <label key={String(s)} className={`cursor-pointer rounded-md px-3.5 py-1.5 text-sm font-medium transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand ${l.service === s ? "bg-brand-tint text-brand" : "text-gray-600 hover:text-gray-900"}`}>
               <input type="radio" name={`${id}-kind`} checked={l.service === s} onChange={() => onChange(asKind(l, s))} className="sr-only" />{s ? "Service" : "Goods"}
             </label>
           ))}

@@ -2,37 +2,32 @@
 
 /* The whole look lives here. Use the names (bg-brand, text-good, bg-canvas …), never a raw hex in a component. */
 @theme static {
-  /* Cobalt, from the logo: primary actions, links, active states */
-  --color-brand: #0145ca;
-  --color-brand-hover: #1a5ce6;
-  --color-brand-deep: #0b1f63;
-  --color-brand-light: #2668e3;
-  --color-brand-soft: #eef3fe;
-
-  /* The logo's cyan: the main action and what is active on dark surfaces. Too light for text on white; `accent-deep` is for that. */
-  --color-accent: #3cc8ff;
-  --color-accent-hover: #7bdcff;
-  --color-accent-deep: #0a6ebd;
+  /* The logo's blue, softened: primary actions, links, active states */
+  --color-brand: #1f5fae;
+  --color-brand-hover: #184c8c;
+  --color-brand-light: #3a76c0;
+  /* Large calm areas (the Today banner, the sign-in panel), and the lines and shapes drawn on them */
+  --color-brand-soft: #eff5fc;
+  --color-brand-tint: #dde9f7;
 
   /* Done, saved, passed. Never used for anything else. */
   --color-good: #1c7350;
 
-  /* Surfaces */
-  --color-ink: #050f3c;
-  --color-ink-raised: #132158;
-  --color-canvas: #f5f7fc;
+  /* Surfaces. The app is light throughout; ink is only for small things that float, like the chart tooltip. */
+  --color-ink: #1d2b47;
+  --color-canvas: #f7f9fc;
 
   /* Neutrals carry a trace of the brand hue. 400 is dark enough for small secondary text on white. */
-  --color-gray-50: #f7f9fd;
-  --color-gray-100: #ebeff7;
-  --color-gray-200: #dae0ec;
-  --color-gray-300: #bfc8da;
-  --color-gray-400: #5f6b85;
-  --color-gray-500: #515d77;
-  --color-gray-600: #424d66;
-  --color-gray-700: #2f394f;
-  --color-gray-800: #1d2539;
-  --color-gray-900: #0f1629;
+  --color-gray-50: #f8fafc;
+  --color-gray-100: #edf1f7;
+  --color-gray-200: #dde4ee;
+  --color-gray-300: #c3ccda;
+  --color-gray-400: #616d84;
+  --color-gray-500: #55627a;
+  --color-gray-600: #46536a;
+  --color-gray-700: #344056;
+  --color-gray-800: #243047;
+  --color-gray-900: #18233a;
 
   /* The one green for good news, at every strength */
   --color-emerald-50: #eef7f2;
@@ -55,13 +50,13 @@
   --spacing-page: calc(100vh - 6.25rem);
 
   /* Charts. The one pair compared side by side, checked to stay apart for colour-blind readers and 3:1 on white. */
-  --color-ordered: #0145ca;
-  --color-asked: #0d9bdc;
+  --color-ordered: #1f5fae;
+  --color-asked: #4a9bd6;
   /* The same pair on the dark tooltip */
-  --color-ordered-light: #3f6ef0;
-  --color-asked-light: #22abe0;
+  --color-ordered-light: #3f74d2;
+  --color-asked-light: #35aacb;
   /* The lighter part of a bar, for what isn't certain yet */
-  --color-ordered-pale: #9dbbf4;
+  --color-ordered-pale: #a9c6e8;
 }
 
 @theme inline {
@@ -90,7 +85,7 @@
   table { font-variant-numeric: tabular-nums; }
 
   ::selection {
-    background: var(--color-accent);
+    background: var(--color-brand-tint);
     color: var(--color-ink);
   }
 }

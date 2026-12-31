@@ -55,7 +55,7 @@ export default async function SuppliersPage({ searchParams }: { searchParams: Pr
       </form>
 
       <nav aria-label="Filter by status" className="-mx-4 mt-4 flex gap-1 overflow-x-auto px-4 md:mx-0 md:px-0">
-        {views.map((v, i) => { const on = v === view; return <Link key={v.key} href={href(v.key)} aria-current={on ? "true" : undefined} className={`flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 text-sm transition-colors ${on ? "bg-brand font-medium text-white" : "text-gray-600 hover:bg-gray-200/60"}`}>{v.label}<span className={on ? "text-white/75" : "text-gray-500"}>{counts[i]}</span></Link>; })}
+        {views.map((v, i) => { const on = v === view; return <Link key={v.key} href={href(v.key)} aria-current={on ? "true" : undefined} className={`flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 text-sm transition-colors ${on ? "bg-brand-tint font-medium text-brand" : "text-gray-600 hover:bg-gray-200/60"}`}>{v.label}<span className={on ? "text-brand" : "text-gray-500"}>{counts[i]}</span></Link>; })}
       </nav>
 
       {rows.length === 0 ? (

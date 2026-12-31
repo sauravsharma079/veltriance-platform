@@ -28,7 +28,7 @@ export function OperatorSignIn({ ready }: { ready: boolean }) {
 
 export function OperatorSignOut() {
   const { run, busy } = useAction();
-  return <button disabled={busy} onClick={() => run("out", { url: "/api/platform/session", method: "DELETE" })} className="text-sm text-white/80 hover:text-white">Sign out</button>;
+  return <button disabled={busy} onClick={() => run("out", { url: "/api/platform/session", method: "DELETE" })} className="text-sm text-gray-600 hover:text-gray-900">Sign out</button>;
 }
 
 type Props = { slug: string; name: string; plan: string; modules: LicenseModuleKey[]; seatLimit: number | null; usersNow: number; endsOn: string; extendTo: string | null };

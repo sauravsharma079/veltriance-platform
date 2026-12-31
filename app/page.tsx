@@ -66,20 +66,20 @@ export default function LandingPage() {
   const showResults = query.length >= 2;
 
   return (
-    <div className="min-h-screen bg-ink flex flex-col">
+    <div className="min-h-screen bg-canvas flex flex-col">
 
       {/* Nav */}
-      <nav className="flex items-center justify-between px-6 py-4 border-b border-white/10">
+      <nav className="flex items-center justify-between px-6 py-4 border-b border-gray-200 bg-white">
         <div className="flex items-center gap-2.5">
           <BrandMark className="size-7" />
-          <span className="font-display text-lg text-white font-semibold">Ocriwa</span>
+          <span className="font-display text-lg text-gray-900 font-semibold">Ocriwa</span>
         </div>
         <div className="flex items-center gap-3">
-          <Link href="/create-organization" className="text-sm text-white/60 hover:text-white transition-colors">
+          <Link href="/create-organization" className="text-sm text-gray-600 hover:text-gray-900 transition-colors">
             Create workspace
           </Link>
           <a href="mailto:info@veltriance.com"
-            className="text-sm font-semibold bg-accent text-ink px-4 py-2 rounded-lg hover:bg-accent-hover transition-colors">
+            className="text-sm font-semibold bg-brand text-white px-4 py-2 rounded-lg hover:bg-brand-hover transition-colors">
             Request demo
           </a>
         </div>
@@ -88,21 +88,21 @@ export default function LandingPage() {
       {/* Hero */}
       <div className="flex-1 flex flex-col items-center justify-center px-4 py-16">
         <div className="text-center mb-10 max-w-xl">
-          <h1 className="text-4xl font-semibold text-white leading-[1.1] mb-4 sm:text-5xl">
+          <h1 className="text-4xl font-semibold text-gray-900 leading-[1.1] mb-4 sm:text-5xl">
             Sign in to your<br />
-            <span className="text-accent">Ocriwa workspace</span>
+            <span className="text-brand">Ocriwa workspace</span>
           </h1>
-          <p className="text-white/65 text-sm">
+          <p className="text-gray-500 text-sm">
             Type your full organisation name or workspace address to continue.
           </p>
         </div>
 
         {/* Search box */}
         <div className="w-full max-w-md relative">
-          <div className={`relative flex items-center bg-white/5 border rounded-2xl transition-all ${
-            focused ? "border-accent shadow-[0_0_0_3px_rgba(60,200,255,0.2)]" : "border-white/15"
+          <div className={`relative flex items-center bg-white border rounded-2xl transition-all ${
+            focused ? "border-brand ring-3 ring-brand/15" : "border-gray-300"
           }`}>
-            <Search className={`absolute left-4 size-4 transition-colors ${focused ? "text-accent" : "text-white/65"}`} />
+            <Search className={`absolute left-4 size-4 transition-colors ${focused ? "text-brand" : "text-gray-500"}`} />
             <input
               ref={inputRef}
               value={query}
@@ -110,64 +110,64 @@ export default function LandingPage() {
               onFocus={() => setFocused(true)}
               onBlur={() => setTimeout(() => setFocused(false), 150)}
               placeholder="Full organisation name or address"
-              className="w-full bg-transparent text-white placeholder:text-white/65 text-sm pl-11 pr-4 py-4 outline-none rounded-2xl"
+              className="w-full bg-transparent text-gray-900 placeholder:text-gray-500 text-sm pl-11 pr-4 py-4 outline-none rounded-2xl"
             />
             {searching && (
-              <div className="absolute right-4 size-4 border-2 border-white/20 border-t-accent rounded-full animate-spin" />
+              <div className="absolute right-4 size-4 border-2 border-gray-200 border-t-brand rounded-full animate-spin" />
             )}
           </div>
 
           {/* Dropdown */}
           {showDropdown && (
-            <div className="absolute top-full mt-2 w-full bg-ink-raised border border-white/15 rounded-2xl overflow-hidden shadow-2xl z-10">
+            <div className="absolute top-full mt-2 w-full bg-white border border-gray-200 rounded-2xl overflow-hidden shadow-xl z-10">
               {showResults ? (
                 results.length > 0 ? (
                   <div>
-                    <p className="text-xs text-white/60 px-4 pt-3 pb-1">Results</p>
+                    <p className="text-xs text-gray-500 px-4 pt-3 pb-1">Results</p>
                     {results.map(org => (
                       <button key={org.slug} onClick={() => goToWorkspace(org)}
-                        className="w-full flex items-center justify-between px-4 py-3 hover:bg-white/5 transition-colors text-left">
+                        className="w-full flex items-center justify-between px-4 py-3 hover:bg-gray-50 transition-colors text-left">
                         <div className="flex items-center gap-3">
-                          <div className="size-8 rounded-lg bg-brand flex items-center justify-center shrink-0">
-                            <span className="text-accent text-xs font-semibold">{org.name[0].toUpperCase()}</span>
+                          <div className="size-8 rounded-lg bg-brand-soft flex items-center justify-center shrink-0">
+                            <span className="text-brand text-xs font-semibold">{org.name[0].toUpperCase()}</span>
                           </div>
                           <div>
-                            <p className="text-sm font-medium text-white">{org.name}</p>
-                            <p className="text-xs text-white/65">{org.slug}.{rootDomain.replace(/:\d+$/, "")}</p>
+                            <p className="text-sm font-medium text-gray-900">{org.name}</p>
+                            <p className="text-xs text-gray-500">{org.slug}.{rootDomain.replace(/:\d+$/, "")}</p>
                           </div>
                         </div>
-                        <ChevronRight className="size-4 text-white/65" />
+                        <ChevronRight className="size-4 text-gray-500" />
                       </button>
                     ))}
                   </div>
                 ) : !searching ? (
                   <div className="px-4 py-6 text-center">
-                    <p className="text-sm text-white/65">No workspace is called exactly &ldquo;{query}&rdquo;</p>
-                    <p className="text-xs text-white/65 mt-1">Type the full name, or ask a colleague for the address.</p>
+                    <p className="text-sm text-gray-500">No workspace is called exactly &ldquo;{query}&rdquo;</p>
+                    <p className="text-xs text-gray-500 mt-1">Type the full name, or ask a colleague for the address.</p>
                     <Link href="/create-organization"
-                      className="inline-flex items-center gap-1.5 text-xs text-accent mt-2 hover:underline">
+                      className="inline-flex items-center gap-1.5 text-xs text-brand mt-2 hover:underline">
                       <Plus className="size-3" /> Create a new workspace
                     </Link>
                   </div>
                 ) : null
               ) : recentWorkspaces.length > 0 ? (
                 <div>
-                  <p className="text-xs text-white/60 px-4 pt-3 pb-1 flex items-center gap-1.5">
+                  <p className="text-xs text-gray-500 px-4 pt-3 pb-1 flex items-center gap-1.5">
                     <Clock className="size-3" /> Recently accessed
                   </p>
                   {recentWorkspaces.map(org => (
                     <button key={org.slug} onClick={() => goToWorkspace(org)}
-                      className="w-full flex items-center justify-between px-4 py-3 hover:bg-white/5 transition-colors text-left">
+                      className="w-full flex items-center justify-between px-4 py-3 hover:bg-gray-50 transition-colors text-left">
                       <div className="flex items-center gap-3">
-                        <div className="size-8 rounded-lg bg-brand flex items-center justify-center shrink-0">
-                          <span className="text-accent text-xs font-semibold">{org.name[0].toUpperCase()}</span>
+                        <div className="size-8 rounded-lg bg-brand-soft flex items-center justify-center shrink-0">
+                          <span className="text-brand text-xs font-semibold">{org.name[0].toUpperCase()}</span>
                         </div>
                         <div>
-                          <p className="text-sm font-medium text-white">{org.name}</p>
-                          <p className="text-xs text-white/65">{org.slug}.{rootDomain.replace(/:\d+$/, "")}</p>
+                          <p className="text-sm font-medium text-gray-900">{org.name}</p>
+                          <p className="text-xs text-gray-500">{org.slug}.{rootDomain.replace(/:\d+$/, "")}</p>
                         </div>
                       </div>
-                      <ChevronRight className="size-4 text-white/65" />
+                      <ChevronRight className="size-4 text-gray-500" />
                     </button>
                   ))}
                 </div>
@@ -179,8 +179,8 @@ export default function LandingPage() {
           {direct && query.length >= 2 && (
             <button
               onClick={() => goToWorkspace({ name: direct, slug: direct })}
-              className="mt-2 w-full flex items-center justify-between text-xs text-white/65 hover:text-white transition-colors px-1">
-              <span>Go directly to <strong className="text-white/60">{direct}.{rootDomain.replace(/:\d+$/, "")}</strong></span>
+              className="mt-2 w-full flex items-center justify-between text-xs text-gray-500 hover:text-gray-900 transition-colors px-1">
+              <span>Go directly to <strong className="text-gray-900">{direct}.{rootDomain.replace(/:\d+$/, "")}</strong></span>
               <ArrowRight className="size-3.5" />
             </button>
           )}
@@ -188,32 +188,32 @@ export default function LandingPage() {
 
         {/* Divider */}
         <div className="flex items-center gap-4 w-full max-w-md my-8">
-          <div className="h-px bg-white/10 flex-1" />
-          <span className="text-xs text-white/65">or</span>
-          <div className="h-px bg-white/10 flex-1" />
+          <div className="h-px bg-gray-200 flex-1" />
+          <span className="text-xs text-gray-500">or</span>
+          <div className="h-px bg-gray-200 flex-1" />
         </div>
 
         {/* Action cards */}
         <div className="grid sm:grid-cols-2 gap-3 w-full max-w-md">
           <Link href="/create-organization"
-            className="group flex items-center gap-3 bg-white/5 border border-white/10 rounded-2xl p-4 hover:border-accent/50 hover:bg-white/8 transition-all">
-            <div className="size-9 rounded-xl bg-accent/15 flex items-center justify-center shrink-0">
-              <Plus className="size-4.5 text-accent" />
+            className="group flex items-center gap-3 bg-white border border-gray-200 rounded-2xl p-4 hover:border-brand/50 transition-all">
+            <div className="size-9 rounded-xl bg-brand-soft flex items-center justify-center shrink-0">
+              <Plus className="size-4.5 text-brand" />
             </div>
             <div>
-              <p className="text-sm font-medium text-white">Create workspace</p>
-              <p className="text-xs text-white/65">Set up a new organisation</p>
+              <p className="text-sm font-medium text-gray-900">Create workspace</p>
+              <p className="text-xs text-gray-500">Set up a new organisation</p>
             </div>
           </Link>
 
           <a href="mailto:info@veltriance.com?subject=Demo Request"
-            className="group flex items-center gap-3 bg-white/5 border border-white/10 rounded-2xl p-4 hover:border-white/20 hover:bg-white/8 transition-all">
-            <div className="size-9 rounded-xl bg-white/10 flex items-center justify-center shrink-0">
-              <Building2 className="size-4.5 text-white/60" />
+            className="group flex items-center gap-3 bg-white border border-gray-200 rounded-2xl p-4 hover:border-brand/50 transition-all">
+            <div className="size-9 rounded-xl bg-gray-100 flex items-center justify-center shrink-0">
+              <Building2 className="size-4.5 text-gray-500" />
             </div>
             <div>
-              <p className="text-sm font-medium text-white">Request a demo</p>
-              <p className="text-xs text-white/65">See it in action first</p>
+              <p className="text-sm font-medium text-gray-900">Request a demo</p>
+              <p className="text-xs text-gray-500">See it in action first</p>
             </div>
           </a>
         </div>
@@ -222,12 +222,12 @@ export default function LandingPage() {
       </div>
 
       {/* Footer */}
-      <footer className="border-t border-white/10 px-6 py-4 flex items-center justify-between text-xs text-white/65">
+      <footer className="border-t border-gray-200 px-6 py-4 flex items-center justify-between text-xs text-gray-500">
         <span>© {new Date().getFullYear()} Ocriwa. All rights reserved.</span>
         <div className="flex items-center gap-4">
-          <a href="https://veltriance.com/privacy" className="hover:text-white transition-colors">Privacy</a>
-          <a href="https://veltriance.com/terms" className="hover:text-white transition-colors">Terms</a>
-          <a href="mailto:info@veltriance.com" className="hover:text-white transition-colors">Contact</a>
+          <a href="https://veltriance.com/privacy" className="hover:text-gray-900 transition-colors">Privacy</a>
+          <a href="https://veltriance.com/terms" className="hover:text-gray-900 transition-colors">Terms</a>
+          <a href="mailto:info@veltriance.com" className="hover:text-gray-900 transition-colors">Contact</a>
         </div>
       </footer>
     </div>

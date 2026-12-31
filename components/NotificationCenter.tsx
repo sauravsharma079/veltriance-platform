@@ -63,7 +63,7 @@ export function NotificationCenter() {
       <button
         aria-label="Notifications"
         onClick={() => setOpen(v => !v)}
-        className="relative flex items-center justify-center size-9 rounded-xl text-white/60 hover:bg-white/10 hover:text-white transition-colors"
+        className="relative flex items-center justify-center size-9 rounded-xl text-gray-500 hover:bg-gray-100 hover:text-gray-900 transition-colors"
       >
         <Bell className="size-4.5" />
         {unread > 0 && (
@@ -78,7 +78,7 @@ export function NotificationCenter() {
           <div className="flex items-center justify-between px-4 py-3.5 border-b border-gray-100">
             <p className="font-semibold text-gray-900 text-sm">Notifications</p>
             {unread > 0 && (
-              <span className="text-xs bg-red-50 text-red-600 font-medium px-2 py-0.5 rounded-full">{unread} urgent</span>
+              <span className="text-xs bg-red-50 text-red-700 font-medium px-2 py-0.5 rounded-full">{unread} urgent</span>
             )}
           </div>
 

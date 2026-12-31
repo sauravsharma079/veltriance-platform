@@ -40,7 +40,7 @@ export default async function RequisitionsPage({ searchParams }: { searchParams:
     if (buyer && f === "me") s.set("from", "me");
     return `/dashboard/requisitions${s.size ? `?${s}` : ""}`;
   };
-  const chip = (on: boolean) => `flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 text-sm transition-colors ${on ? "bg-brand font-medium text-white" : "text-gray-600 hover:bg-gray-200/60"}`;
+  const chip = (on: boolean) => `flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 text-sm transition-colors ${on ? "bg-brand-tint font-medium text-brand" : "text-gray-600 hover:bg-gray-200/60"}`;
 
   return (
     <div className="max-w-6xl px-4 py-8 md:px-8">
@@ -51,7 +51,7 @@ export default async function RequisitionsPage({ searchParams }: { searchParams:
 
       <div className="mt-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
         <nav aria-label="Filter by status" className="-mx-4 flex max-w-[100vw] gap-1 overflow-x-auto px-4 md:mx-0 md:px-0">
-          {VIEWS.map(v => <Link key={v.key} href={href({ view: v.key })} aria-current={v === view ? "true" : undefined} className={chip(v === view)}>{v.label}<span className={v === view ? "text-white/75" : "text-gray-500"}>{count(v)}</span></Link>)}
+          {VIEWS.map(v => <Link key={v.key} href={href({ view: v.key })} aria-current={v === view ? "true" : undefined} className={chip(v === view)}>{v.label}<span className={v === view ? "text-brand" : "text-gray-500"}>{count(v)}</span></Link>)}
         </nav>
         {buyer && <nav aria-label="Whose requests" className="flex gap-1"><Link href={href({ from: "everyone" })} aria-current={everyone ? "true" : undefined} className={chip(everyone)}>Everyone&apos;s</Link><Link href={href({ from: "me" })} aria-current={!everyone ? "true" : undefined} className={chip(!everyone)}>Mine</Link></nav>}
       </div>

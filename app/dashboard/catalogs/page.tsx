@@ -251,9 +251,9 @@ export default function CatalogsPage() {
       {showCart && (
         <div className="fixed inset-0 z-50 flex" onClick={e=>{if(e.target===e.currentTarget)setShowCart(false)}}>
           <div className="ml-auto w-full max-w-[480px] bg-white shadow-2xl flex flex-col h-full">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 bg-brand">
-              <div className="flex items-center gap-2"><ShoppingCart className="size-5 text-white"/><p className="text-sm font-semibold text-white">Cart ({cartCount} items)</p></div>
-              <button onClick={() => setShowCart(false)} className="text-white/60 hover:text-white"><X className="size-5"/></button>
+            <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200 bg-white">
+              <div className="flex items-center gap-2"><ShoppingCart className="size-5 text-brand"/><p className="text-sm font-semibold text-gray-900">Cart ({cartCount} items)</p></div>
+              <button onClick={() => setShowCart(false)} aria-label="Close the cart" className="text-gray-500 hover:text-gray-900"><X className="size-5"/></button>
             </div>
             <div className="flex-1 overflow-y-auto px-6 py-4 space-y-3">
               {cart.map((item) => (

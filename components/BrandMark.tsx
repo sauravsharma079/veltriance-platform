@@ -17,17 +17,16 @@ const GRADIENTS: Record<string, Gradient> = {
 };
 const LAYERS: [string, string][] = [["a", TOP], ["b", TOP], ["c", FOLD], ["d", BAR], ["e", LOW], ["f", LOW]];
 
-/** On a white tile, because its darkest blues would disappear into the dark menu. */
+/** For white and pale backgrounds only: its darkest blues disappear on a dark one. */
 export function BrandMark({ className = "size-7" }: { className?: string }) {
   const id = useId();
   return (
-    <svg viewBox="340 -2.5 974 974" className={`shrink-0 ${className}`} aria-hidden="true">
+    <svg viewBox="410 67.5 834 834" className={`shrink-0 ${className}`} aria-hidden="true">
       <defs>
         {Object.entries(GRADIENTS).map(([k, { at: [x1, y1, x2, y2], stops }]) => (
           <linearGradient key={k} id={`${id}${k}`} gradientUnits="userSpaceOnUse" x1={x1} y1={y1} x2={x2} y2={y2}>{stops.map(([o, c, a]) => <stop key={o} offset={o} stopColor={c} stopOpacity={a} />)}</linearGradient>
         ))}
       </defs>
-      <rect x="340" y="-2.5" width="974" height="974" rx="214" fill="#fff" />
       {LAYERS.map(([k, d]) => <path key={k} fill={`url(#${id}${k})`} d={d} />)}
     </svg>
   );

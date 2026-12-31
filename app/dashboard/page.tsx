@@ -61,13 +61,13 @@ const Card = ({ title, note, children, className = "" }: { title: string; note?:
 function Hero({ t, buyer }: { t: Today; buyer: boolean }) {
   const n = t.needs.length, f = t.figures, cur = t.currency;
   return (
-    <header className="overflow-hidden rounded-2xl bg-brand-deep text-white">
+    <header className="overflow-hidden rounded-2xl border border-brand-tint bg-brand-soft">
       <div className="px-5 pb-6 pt-6 md:px-7">
-        <p className="text-sm text-white/70">{new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}</p>
-        <h1 className="mt-1 text-2xl font-semibold md:text-3xl">{n === 0 ? "Nothing needs you right now" : n === 1 ? "1 thing needs you" : `${n} things need you`}</h1>
-        {n > 0 && <p className="mt-1.5 text-sm text-white/80">{needsLine(t.needs.map(i => i.action))}</p>}
+        <p className="text-sm text-gray-600">{new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}</p>
+        <h1 className="mt-1 text-2xl font-semibold text-gray-900 md:text-3xl">{n === 0 ? "Nothing needs you right now" : n === 1 ? "1 thing needs you" : `${n} things need you`}</h1>
+        {n > 0 && <p className="mt-1.5 text-sm text-gray-600">{needsLine(t.needs.map(i => i.action))}</p>}
       </div>
-      <dl className="grid grid-cols-2 border-t border-white/15 lg:grid-cols-4">
+      <dl className="grid grid-cols-2 border-t border-brand-tint bg-white lg:grid-cols-4">
         <Figure label={buyer ? "Waiting for approval" : "Your requests in approval"} value={money(f.waiting.value, cur)} href="/dashboard/requisitions"
           note={f.waiting.count === 0 ? "No requests waiting" : `${f.waiting.count} request${f.waiting.count === 1 ? "" : "s"}${f.waiting.oldest ? `, oldest ${age(f.waiting.oldest)}` : ""}`} />
         <Figure label="Ordered this month" value={money(f.ordered.value, cur)} href={buyer ? "/dashboard/purchase-orders" : "/dashboard/requisitions"}
@@ -78,7 +78,7 @@ function Hero({ t, buyer }: { t: Today; buyer: boolean }) {
           ? <Figure label="Approved to pay" value={money(f.toPay.value, cur)} href="/dashboard/invoices" note={f.toPay.count === 0 ? "No invoices to pay" : `${f.toPay.count} invoice${f.toPay.count === 1 ? "" : "s"}, ${f.toPay.overdue ? `${f.toPay.overdue} overdue` : "none overdue"}`} />
           : <Figure label="On its way" value={money(f.arriving.value, cur)} href={buyer ? "/dashboard/purchase-orders" : "/dashboard/requisitions"} note={f.arriving.count === 0 ? "No deliveries expected" : `${f.arriving.count} order${f.arriving.count === 1 ? "" : "s"}, ${f.arriving.late ? `${f.arriving.late} late` : "none late"}`} />}
       </dl>
-      {t.otherCurrencies > 0 && <p className="border-t border-white/15 px-5 py-2.5 text-xs text-white/70 md:px-7">Amounts are in {cur}. Records in other currencies are counted, but their value isn&apos;t added.</p>}
+      {t.otherCurrencies > 0 && <p className="border-t border-brand-tint bg-white px-5 py-2.5 text-xs text-gray-500 md:px-7">Amounts are in {cur}. Records in other currencies are counted, but their value isn&apos;t added.</p>}
     </header>
   );
 }
@@ -87,10 +87,10 @@ const Trend = ({ up }: { up: boolean }) => { const Icon = up ? TrendingUp : Tren
 
 function Figure({ label, value, note, href }: { label: string; value: string; note: ReactNode; href?: string }) {
   return (
-    <div className="relative border-white/15 min-w-0 px-5 py-4 transition-colors even:border-l nth-[n+3]:border-t has-[a:hover]:bg-white/5 md:px-7 lg:border-t-0! lg:not-first:border-l">
-      <dt className="text-sm text-white/75">{href ? <Link href={href} className="outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-accent">{label}</Link> : label}</dt>
-      <dd className="mt-1 font-display text-2xl font-semibold tracking-tight text-white md:text-3xl">{value}</dd>
-      <dd className="mt-1 text-xs text-white/75">{note}</dd>
+    <div className="relative border-brand-tint min-w-0 px-5 py-4 transition-colors even:border-l nth-[n+3]:border-t has-[a:hover]:bg-brand-soft md:px-7 lg:border-t-0! lg:not-first:border-l">
+      <dt className="text-sm text-gray-600">{href ? <Link href={href} className="outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-brand">{label}</Link> : label}</dt>
+      <dd className="mt-1 font-display text-2xl font-semibold tracking-tight text-gray-900 md:text-3xl">{value}</dd>
+      <dd className="mt-1 text-xs text-gray-500">{note}</dd>
     </div>
   );
 }
@@ -164,7 +164,7 @@ function Spending({ t, period, buyer }: { t: Today; period: Period; buyer: boole
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-semibold text-gray-900">{buyer ? "Spending" : "Your spending"}</h2>
         <nav aria-label="Period" className="flex rounded-lg border border-gray-200 bg-white p-0.5 text-sm">
-          {PERIODS.map(p => <Link key={p} href={`/dashboard?months=${p}`} scroll={false} aria-current={p === period ? "true" : undefined} className={`rounded-md px-3 py-1.5 ${p === period ? "bg-brand font-medium text-white" : "text-gray-600 hover:text-brand"}`}>{p} months</Link>)}
+          {PERIODS.map(p => <Link key={p} href={`/dashboard?months=${p}`} scroll={false} aria-current={p === period ? "true" : undefined} className={`rounded-md px-3 py-1.5 ${p === period ? "bg-brand-tint font-medium text-brand" : "text-gray-600 hover:text-brand"}`}>{p} months</Link>)}
         </nav>
       </div>
       <Card title={monthsHeadline(t.months, cur)}><div className="mt-4">{ticks.length > 1 ? <MonthsChart months={bars} ticks={ticks.map(v => ({ value: v, text: money(v, cur) }))} /> : <p className="py-10 text-center text-sm text-gray-500">Requests and orders will appear here month by month.</p>}</div></Card>
