@@ -178,7 +178,7 @@ export default function SupplierOnboardingBot({ onClose }: { onClose?: () => voi
       <div className="bg-gradient-to-r from-brand to-brand-light px-5 py-4 shrink-0">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="size-10 rounded-xl bg-white/15 flex items-center justify-center"><Building2 className="size-5 text-copper"/></div>
+            <div className="size-10 rounded-xl bg-white/15 flex items-center justify-center"><Building2 className="size-5 text-accent"/></div>
             <div><p className="text-sm font-bold text-white">Supplier Onboarding</p><p className="text-[11px] text-white/60">Register as an approved vendor</p></div>
           </div>
           <div className="flex gap-2">
@@ -191,7 +191,7 @@ export default function SupplierOnboardingBot({ onClose }: { onClose?: () => voi
             {PROG.map((g, i) => (
               <div key={g.l} className="flex items-center gap-1 flex-1">
                 <div className="flex-1">
-                  <div className={`h-1 rounded-full ${i <= pg ? "bg-copper" : "bg-white/20"}`}/>
+                  <div className={`h-1 rounded-full ${i <= pg ? "bg-accent" : "bg-white/20"}`}/>
                   <p className={`text-[11px] mt-0.5 text-center ${i <= pg ? "text-white/80" : "text-white/30"}`}>{g.l}</p>
                 </div>
                 {i < PROG.length - 1 && <ChevronRight className="size-2.5 text-white/20 shrink-0 mb-3"/>}
@@ -210,7 +210,7 @@ export default function SupplierOnboardingBot({ onClose }: { onClose?: () => voi
               <div className="flex justify-end"><div className="max-w-[78%] bg-brand text-white text-xs px-4 py-2.5 rounded-2xl rounded-br-sm leading-relaxed">{m.text}</div></div>
             ) : (
               <div className="flex gap-2.5">
-                <div className="size-7 rounded-xl bg-brand flex items-center justify-center shrink-0 mt-0.5"><Building2 className="size-3.5 text-copper"/></div>
+                <div className="size-7 rounded-xl bg-brand flex items-center justify-center shrink-0 mt-0.5"><Building2 className="size-3.5 text-accent"/></div>
                 <div className="flex-1 min-w-0">
                   <div className="bg-white border border-gray-100 text-gray-800 text-xs px-4 py-3 rounded-2xl rounded-bl-sm shadow-sm leading-relaxed">
                     {m.text.split("\n").map((line, j) => <p key={j} className={j > 0 ? (line ? "mt-1" : "h-1") : ""}>{line}</p>)}
@@ -232,7 +232,7 @@ export default function SupplierOnboardingBot({ onClose }: { onClose?: () => voi
         ))}
         {loading && (
           <div className="flex gap-2.5">
-            <div className="size-7 rounded-xl bg-brand flex items-center justify-center shrink-0"><Building2 className="size-3.5 text-copper"/></div>
+            <div className="size-7 rounded-xl bg-brand flex items-center justify-center shrink-0"><Building2 className="size-3.5 text-accent"/></div>
             <div className="bg-white border border-gray-100 px-4 py-3 rounded-2xl shadow-sm"><div className="flex gap-1">{[0,150,300].map(d => <div key={d} className="size-1.5 bg-brand rounded-full animate-bounce" style={{animationDelay:`${d}ms`}}/>)}</div></div>
           </div>
         )}

@@ -24,7 +24,7 @@ export function TopNav({ role, name, email, organizationName, modules, planName 
     <header className="sticky top-0 z-40 shrink-0 print:hidden">
       <div className="bg-ink text-white">
         <div className="flex flex-wrap items-center gap-x-3 px-4 md:gap-x-5 md:px-8">
-          <Link href="/dashboard" className="flex h-14 min-w-0 items-center gap-2.5 rounded outline-offset-2 focus-visible:outline-2 focus-visible:outline-copper">
+          <Link href="/dashboard" className="flex h-14 min-w-0 items-center gap-2.5 rounded outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent">
             <BrandMark />
             <span className="max-w-24 truncate sm:max-w-40 font-display text-[15px] font-semibold" title={`${organizationName}, ${planName}`}>{organizationName}</span>
           </Link>
@@ -34,7 +34,7 @@ export function TopNav({ role, name, email, organizationName, modules, planName 
               const on = a === active;
               return (
                 <Link key={a.label} href={a.pages[0].href} aria-current={on ? "true" : undefined}
-                  className={`flex h-10 shrink-0 items-center border-b-[3px] pt-[3px] font-display text-sm font-medium outline-offset-[-3px] transition-colors focus-visible:outline-2 focus-visible:outline-copper md:h-14 ${on ? "border-copper text-white" : "border-transparent text-white/75 hover:text-white"}`}>
+                  className={`flex h-10 shrink-0 items-center border-b-[3px] pt-[3px] font-display text-sm font-medium outline-offset-[-3px] transition-colors focus-visible:outline-2 focus-visible:outline-accent md:h-14 ${on ? "border-accent text-white" : "border-transparent text-white/75 hover:text-white"}`}>
                   {a.label}
                 </Link>
               );
@@ -49,7 +49,7 @@ export function TopNav({ role, name, email, organizationName, modules, planName 
             <NotificationCenter />
             <AccountMenu name={name} email={email} role={role} />
             {modules.includes("INTAKE_TO_PO") && (
-              <Link href="/dashboard/intake" aria-label="New request" className="ml-1.5 flex h-9 items-center gap-1.5 rounded-lg bg-copper px-3 text-sm font-semibold text-ink transition-colors hover:bg-copper-hover">
+              <Link href="/dashboard/intake" aria-label="New request" className="ml-1.5 flex h-9 items-center gap-1.5 rounded-lg bg-accent px-3 text-sm font-semibold text-ink transition-colors hover:bg-accent-hover">
                 <Plus className="size-4" /><span className="hidden lg:inline">New request</span>
               </Link>
             )}

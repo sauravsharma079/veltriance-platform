@@ -79,7 +79,7 @@ export default function LandingPage() {
             Create workspace
           </Link>
           <a href="mailto:info@veltriance.com"
-            className="text-sm font-semibold bg-copper text-ink px-4 py-2 rounded-lg hover:bg-copper-hover transition-colors">
+            className="text-sm font-semibold bg-accent text-ink px-4 py-2 rounded-lg hover:bg-accent-hover transition-colors">
             Request demo
           </a>
         </div>
@@ -90,7 +90,7 @@ export default function LandingPage() {
         <div className="text-center mb-10 max-w-xl">
           <h1 className="text-4xl font-semibold text-white leading-[1.1] mb-4 sm:text-5xl">
             Sign in to your<br />
-            <span className="text-copper">Ocriwa workspace</span>
+            <span className="text-accent">Ocriwa workspace</span>
           </h1>
           <p className="text-white/65 text-sm">
             Type your full organisation name or workspace address to continue.
@@ -100,9 +100,9 @@ export default function LandingPage() {
         {/* Search box */}
         <div className="w-full max-w-md relative">
           <div className={`relative flex items-center bg-white/5 border rounded-2xl transition-all ${
-            focused ? "border-copper shadow-[0_0_0_3px_rgba(230,169,129,0.2)]" : "border-white/15"
+            focused ? "border-accent shadow-[0_0_0_3px_rgba(60,200,255,0.2)]" : "border-white/15"
           }`}>
-            <Search className={`absolute left-4 size-4 transition-colors ${focused ? "text-copper" : "text-white/65"}`} />
+            <Search className={`absolute left-4 size-4 transition-colors ${focused ? "text-accent" : "text-white/65"}`} />
             <input
               ref={inputRef}
               value={query}
@@ -113,7 +113,7 @@ export default function LandingPage() {
               className="w-full bg-transparent text-white placeholder:text-white/65 text-sm pl-11 pr-4 py-4 outline-none rounded-2xl"
             />
             {searching && (
-              <div className="absolute right-4 size-4 border-2 border-white/20 border-t-copper rounded-full animate-spin" />
+              <div className="absolute right-4 size-4 border-2 border-white/20 border-t-accent rounded-full animate-spin" />
             )}
           </div>
 
@@ -129,7 +129,7 @@ export default function LandingPage() {
                         className="w-full flex items-center justify-between px-4 py-3 hover:bg-white/5 transition-colors text-left">
                         <div className="flex items-center gap-3">
                           <div className="size-8 rounded-lg bg-brand flex items-center justify-center shrink-0">
-                            <span className="text-copper text-xs font-semibold">{org.name[0].toUpperCase()}</span>
+                            <span className="text-accent text-xs font-semibold">{org.name[0].toUpperCase()}</span>
                           </div>
                           <div>
                             <p className="text-sm font-medium text-white">{org.name}</p>
@@ -145,7 +145,7 @@ export default function LandingPage() {
                     <p className="text-sm text-white/65">No workspace is called exactly &ldquo;{query}&rdquo;</p>
                     <p className="text-xs text-white/65 mt-1">Type the full name, or ask a colleague for the address.</p>
                     <Link href="/create-organization"
-                      className="inline-flex items-center gap-1.5 text-xs text-copper mt-2 hover:underline">
+                      className="inline-flex items-center gap-1.5 text-xs text-accent mt-2 hover:underline">
                       <Plus className="size-3" /> Create a new workspace
                     </Link>
                   </div>
@@ -160,7 +160,7 @@ export default function LandingPage() {
                       className="w-full flex items-center justify-between px-4 py-3 hover:bg-white/5 transition-colors text-left">
                       <div className="flex items-center gap-3">
                         <div className="size-8 rounded-lg bg-brand flex items-center justify-center shrink-0">
-                          <span className="text-copper text-xs font-semibold">{org.name[0].toUpperCase()}</span>
+                          <span className="text-accent text-xs font-semibold">{org.name[0].toUpperCase()}</span>
                         </div>
                         <div>
                           <p className="text-sm font-medium text-white">{org.name}</p>
@@ -196,9 +196,9 @@ export default function LandingPage() {
         {/* Action cards */}
         <div className="grid sm:grid-cols-2 gap-3 w-full max-w-md">
           <Link href="/create-organization"
-            className="group flex items-center gap-3 bg-white/5 border border-white/10 rounded-2xl p-4 hover:border-copper/50 hover:bg-white/8 transition-all">
-            <div className="size-9 rounded-xl bg-copper/15 flex items-center justify-center shrink-0">
-              <Plus className="size-4.5 text-copper" />
+            className="group flex items-center gap-3 bg-white/5 border border-white/10 rounded-2xl p-4 hover:border-accent/50 hover:bg-white/8 transition-all">
+            <div className="size-9 rounded-xl bg-accent/15 flex items-center justify-center shrink-0">
+              <Plus className="size-4.5 text-accent" />
             </div>
             <div>
               <p className="text-sm font-medium text-white">Create workspace</p>
