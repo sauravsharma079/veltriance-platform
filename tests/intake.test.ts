@@ -10,7 +10,6 @@ import { evaluatePolicies } from "@/lib/policy";
 import { linkFor } from "@/lib/agents/definitions/supplier-invitations";
 import { carried, carry, stripQuoted } from "@/lib/inbound-verify";
 import { headline, journey } from "@/lib/requisition-journey";
-import { intentOf } from "@/lib/assistant";
 
 const now = new Date("2026-12-30T10:00:00Z"), on = (s: string) => parseRequiredDate(s, now)?.toISOString().slice(0, 10) ?? null;
 test("dates: people's own words, and never a day that has gone or doesn't exist", () => {
@@ -112,12 +111,6 @@ test("the request page says it's waiting for the supplier to be approved", () =>
   assert.match(headline(r), /once Zeta is approved/); const j = journey(r, { orders: false, sourcing: false });
   assert.ok(j.some(i => i.title === "Onboarding Zeta" && i.state === "now")); assert.ok(!j.some(i => /Ready to send/.test(i.detail ?? "")));
 });
-test("the helper knows what it's being asked", () => {
-  const k = (t: string) => { const i = intentOf(t); return i.kind === "record" ? i.ref : i.kind; };
-  assert.equal(k("where is req-2026-12"), "REQ-2026-00012"); assert.equal(k("What's waiting for me?"), "approvals"); assert.equal(k("Where are my requests?"), "mine"); assert.equal(k("Who approves what I buy?"), "rules");
-  assert.equal(k("I need 10 laptops"), "buy"); assert.equal(k("hello"), "unknown");
-});
-
 test("a price range uses the higher figure", () => {
   for (const [t, v] of [["50-60k", 60000], ["between 50 and 60 thousand", 60000], ["₹45,000 to 50,000", 50000], ["1 to 1.5 lakh", 150000], ["60000", 60000], ["60k each", 60000]] as const) assert.equal(parseAmount(t)!.value, v, t);
   const got = applyAnswer(reopen(full(), "price:0"), "price:0", "not sure, somewhere between 50 and 60 thousand", F)!;

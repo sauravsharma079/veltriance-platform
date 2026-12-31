@@ -4,8 +4,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, ArrowUp, Plus } from "lucide-react";
+import { Answer } from "@/components/Answer";
 import { Err, primary, secondary, textButton } from "@/components/FormParts";
 import { blankLine, LineFields, lineProblem, type LineText } from "@/components/LineFields";
+import type { Found } from "@/lib/assistant/types";
 import { day, money } from "@/lib/format";
 import { asRequest, draftTotal, putLine, removeLine, type Ask, type Draft, type DraftLine } from "@/lib/intake/draft";
 import { endFrom, howMuch, periodOf } from "@/lib/lines";
@@ -13,7 +15,7 @@ import type { CodeRow } from "@/lib/intake/assist";
 import type { Preview } from "@/lib/intake/preview";
 import { request } from "@/lib/request";
 
-type Said = { who: "you" | "us"; text: string };
+type Said = { who: "you" | "us"; text: string; /** A question answered on the way. */ answer?: Found };
 type State = { draft: Draft | null; said: Said[]; ask: Ask | null; preview: Preview | null; stop: string | null; /** Missing on a draft kept from before. */ codes?: CodeRow[] };
 type Body = { message?: string; choice?: { field: string; value: string; kind: "pick" | "skip" | "change" } };
 
@@ -45,6 +47,12 @@ export function IntakeAssistant({ userId, say }: { userId: string; say?: string 
     const r = await res.json().catch(() => null);
     setBusy(null);
     if (!res.ok || !r?.draft) { keep(before); setFailed({ body, shown, draft }); setError(r?.error ?? "That didn't go through. Please try again."); return; }
+    if (r.answer) {
+      const back: Said[] = r.draft.lines.length ? [{ who: "us", text: `Back to your request. ${r.ask?.text ?? r.stop ?? "Check it, then submit."}` }] : [];
+      keep({ draft: r.draft.lines.length || before.draft ? r.draft : null, ask: r.draft.lines.length ? r.ask : null, preview: r.preview, stop: r.draft.lines.length ? r.stop : null, codes: r.codes, said: [...state.current.said, { who: "us", text: r.answer.text, answer: r.answer }, ...back] });
+      box.current?.focus();
+      return;
+    }
     const words = [...r.notes, r.ask?.text ?? (r.stop ? r.stop : "That's everything. Check it, then submit.")];
     keep({ draft: r.draft, ask: r.ask, preview: r.preview, stop: r.stop, codes: r.codes, said: [...state.current.said, { who: "us", text: words.join(" ") }] });
     box.current?.focus();
@@ -91,7 +99,7 @@ export function IntakeAssistant({ userId, say }: { userId: string; say?: string 
               {s.said.map((m, i) => (
                 <li key={i} className={m.who === "you" ? "flex justify-end" : ""}>
                   <span className="sr-only">{m.who === "you" ? "You: " : "Ocriwa: "}</span>
-                  <p className={`max-w-[54ch] whitespace-pre-line break-words text-[15px] leading-relaxed ${m.who === "you" ? "rounded-2xl rounded-br-md bg-brand-soft px-4 py-2.5 text-gray-900" : i === s.said.length - 1 ? "font-medium text-gray-900" : "text-gray-600"}`}>{m.text}</p>
+                  {m.answer ? <div className="max-w-[60ch] rounded-xl border border-gray-200 bg-white px-4 py-3.5"><Answer a={m.answer} onAsk={i >= s.said.length - 2 && !busy ? q => turn({ message: q }, q) : undefined} /></div> : <p className={`max-w-[54ch] whitespace-pre-line break-words text-[15px] leading-relaxed ${m.who === "you" ? "rounded-2xl rounded-br-md bg-brand-soft px-4 py-2.5 text-gray-900" : i === s.said.length - 1 ? "font-medium text-gray-900" : "text-gray-600"}`}>{m.text}</p>}
                 </li>
               ))}
               {busy === "thinking" && <li><p className="text-[15px] text-gray-500">One moment…</p></li>}

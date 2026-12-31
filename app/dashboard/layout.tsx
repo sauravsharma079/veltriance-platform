@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/supabase/server";
 import { TopNav } from "@/components/TopNav";
@@ -57,7 +58,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
           </div>
         ) : children}
       </main>
-      <PageAgent />
+      {!expired && <Suspense><PageAgent role={result.profile.role} modules={modules} /></Suspense>}
     </div>
   );
 }
