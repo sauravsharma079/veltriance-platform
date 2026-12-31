@@ -10,6 +10,7 @@ import { newSupplierProblem, refusal } from "@/lib/intake/supplier";
 import { afterSubmit } from "@/lib/intake/submission";
 import { planRequisition } from "@/lib/orchestrator";
 import { registerNewVendor } from "@/lib/vendors";
+import { LINE_ORDER } from "@/lib/lines";
 
 export type SubmitResult = { status: number; json: unknown };
 
@@ -66,7 +67,7 @@ export async function submitDraft(opts: {
       ...(plan.policyException && { policyException: true, policyExceptionNote: [requisition.policyExceptionNote, plan.policyExceptionNote].filter(Boolean).join(" ") }),
       approvalSteps: { create: approvalRows(approvalSteps, managerId, requisition.requestorId) },
     },
-    include: { lineItems: true, approvalSteps: true },
+    include: { lineItems: { orderBy: LINE_ORDER }, approvalSteps: true },
   });
   await codeDraft(organizationId, requisition, lines).catch(e => console.error("[submit] account code not filled in:", e));
   await logAudit({ organizationId, userId: actor.id, userName: actor.name, action: "SUBMITTED", entity: "REQUISITION", entityId: id, entityLabel: requisition.requisitionNumber, details: { status: updated.status, ...(opts.via && { via: opts.via }), ...(added && { newSuppliers: [added.name] }) } });

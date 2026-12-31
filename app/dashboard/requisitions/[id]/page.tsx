@@ -12,6 +12,7 @@ import { decisionFacts, exceptionFact, suppliersOn } from "@/lib/decision-facts"
 import { ago, day, money } from "@/lib/format";
 import { isPrivateKey, newSupplierOn } from "@/lib/intake/answers";
 import { hasModule } from "@/lib/licensing";
+import { howMuch, kindOf, termsOf } from "@/lib/lines";
 import { WITH_APPROVAL } from "@/lib/order-approval";
 import { prisma } from "@/lib/prisma";
 import { canDecide, canSeeRequisition, currentStage } from "@/lib/requisition-access";
@@ -54,7 +55,7 @@ export default async function RequisitionPage({ params }: { params: Promise<{ id
   const suppliers = suppliersOn(req.lineItems);
 
   const details = ([
-    ["Category", req.category], ["Needed by", req.requiredDate && day(req.requiredDate)], ["Deliver to", req.deliveryLocation],
+    ["Category", req.category], [kindOf(req.lineItems) === "both" ? "Goods needed by" : "Needed by", req.requiredDate && day(req.requiredDate)], [kindOf(req.lineItems) === "services" ? "Where" : "Deliver to", req.deliveryLocation],
     ["Department", req.department], ["Business unit", req.businessUnit], ["Cost centre", req.costCenter], ["Project", req.project],
     ["Priority", req.priority === "HIGH" || req.priority === "CRITICAL" ? req.priority[0] + req.priority.slice(1).toLowerCase() : null],
     ...Object.entries((req.customFieldAnswers as Record<string, unknown> | null) ?? {}).filter(([k]) => !isPrivateKey(k)).map(([k, v]) => [sentence(k), v === true ? "Yes" : v === false ? "No" : v == null ? null : String(v)] as const),
@@ -118,10 +119,11 @@ export default async function RequisitionPage({ params }: { params: Promise<{ id
                     <div className="min-w-0">
                       <p className="break-words text-sm font-medium text-gray-900">{l.description}</p>
                       <p className="mt-0.5 text-sm text-gray-500">{l.supplier?.name ?? newSupplier?.name ?? "No supplier chosen"}{l.contractReference ? `, contract ${l.contractReference}` : ""}</p>
+                      {termsOf(l).map(t => <p key={t} className="mt-0.5 whitespace-pre-line break-words text-sm text-gray-500">{t}</p>)}
                     </div>
                     <div className="text-right">
                       <p className="text-sm font-medium text-gray-900">{money(Number(l.lineTotal), req.currency)}</p>
-                      <p className="mt-0.5 text-sm text-gray-500">{l.pricingType === "AMOUNT" ? "Fixed amount" : `${Number(l.quantity)}${l.unit ? ` ${l.unit}` : ""} × ${money(Number(l.unitPrice), req.currency)}`}</p>
+                      <p className="mt-0.5 text-sm text-gray-500">{l.pricingType === "AMOUNT" ? "Fixed price" : `${howMuch(l)} × ${money(Number(l.unitPrice), req.currency)}`}</p>
                     </div>
                   </li>
               ))}

@@ -1,6 +1,7 @@
 import { withNumber } from "@/lib/numbering";
 import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
+import { dueAfterGoods, isService, LINE_ORDER } from "@/lib/lines";
 import { rematchInvoicesForPo } from "@/lib/invoicing";
 
 export type Result = { status: number; json: unknown };
@@ -24,9 +25,9 @@ export async function postReceipt(opts: {
   organizationId: string; actor: { id: string; name: string }; purchaseOrderId: string;
   lines: ReceiptLineInput[]; deliveryNote?: string; notes?: string; receivedAt?: Date;
 }): Promise<Result> {
-  const po = await prisma.purchaseOrder.findFirst({ where: { id: opts.purchaseOrderId, organizationId: opts.organizationId }, include: { lineItems: true } });
+  const po = await prisma.purchaseOrder.findFirst({ where: { id: opts.purchaseOrderId, organizationId: opts.organizationId }, include: { lineItems: { orderBy: LINE_ORDER } } });
   if (!po) return { status: 404, json: { error: "Not found" } };
-  if (!RECEIVABLE.includes(po.status)) return { status: 422, json: { error: po.status === "RECEIVED" ? "Everything on this purchase order has already been received." : `Goods can only be received against an issued purchase order. This one is ${po.status.toLowerCase()}.` } };
+  if (!RECEIVABLE.includes(po.status)) return { status: 422, json: { error: po.status === "RECEIVED" ? "Everything on this purchase order has already been received." : `Deliveries and finished work can only be recorded on an order the supplier has. This one is ${po.status.toLowerCase()}.` } };
 
   const byId = new Map(po.lineItems.map(l => [l.id, l]));
   const seen = new Set<string>();
@@ -38,7 +39,7 @@ export async function postReceipt(opts: {
     if (seen.has(l.poLineId)) return { status: 422, json: { error: "A line appears twice" } };
     seen.add(l.poLineId);
     if (!Number.isFinite(l.accepted) || l.accepted < 0 || (l.rejected ?? 0) < 0) return { status: 422, json: { error: "Quantities can't be negative" } };
-    if ((l.rejected ?? 0) > 0 && !(l.reason ?? "").trim()) return { status: 422, json: { error: `Say why "${pl.description}" was rejected` } };
+    if ((l.rejected ?? 0) > 0 && !(l.reason ?? "").trim()) return { status: 422, json: { error: `Say why "${pl.description}" ${isService(pl) ? "wasn't accepted" : "was rejected"}` } };
     const remaining = c(num(pl.quantity)) - c(num(pl.receivedQty));
     if (c(l.accepted) > remaining) return { status: 422, json: { error: `"${pl.description}": you're accepting ${l.accepted} but only ${remaining / 100} is still outstanding (ordered ${num(pl.quantity)}, already received ${num(pl.receivedQty)}).` } };
   }
@@ -63,10 +64,12 @@ export async function postReceipt(opts: {
         });
         if (advanced.count === 0) throw new ConflictError();
       }
-      const now = await tx.purchaseOrderLineItem.findMany({ where: { purchaseOrderId: po.id }, select: { quantity: true, receivedQty: true } });
+      const now = await tx.purchaseOrderLineItem.findMany({ where: { purchaseOrderId: po.id }, select: { quantity: true, receivedQty: true, itemType: true, startDate: true, endDate: true } });
       const complete = now.every(l => c(num(l.receivedQty)) >= c(num(l.quantity)));
       const any = now.some(l => c(num(l.receivedQty)) > 0);
-      const stillOpen = await tx.purchaseOrder.updateMany({ where: { id: po.id, status: { in: RECEIVABLE as never } }, data: { status: complete ? "RECEIVED" : any ? "PARTIALLY_RECEIVED" : po.status } });
+      // With the goods in, the order is waiting for its work, which is due when that ends. Whoever asked is asked again then.
+      const later = complete ? null : dueAfterGoods(now, po.expectedDelivery);
+      const stillOpen = await tx.purchaseOrder.updateMany({ where: { id: po.id, status: { in: RECEIVABLE as never } }, data: { status: complete ? "RECEIVED" : any ? "PARTIALLY_RECEIVED" : po.status, ...(later && { expectedDelivery: later, receiptPromptedAt: null }) } });
       if (stillOpen.count === 0) throw new ConflictError("closed");
       return { ...created, poStatus: complete ? "RECEIVED" : any ? "PARTIALLY_RECEIVED" : po.status };
     }));

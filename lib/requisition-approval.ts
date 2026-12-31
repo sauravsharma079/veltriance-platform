@@ -3,6 +3,7 @@ import { codeFromRequest } from "@/lib/account-codes-server";
 import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
 import { canActOnStep, soleAdminSteps, STATUS_FOR_STEP } from "@/lib/approval-matrix";
+import { dueDate, inOrder, LINE_ORDER } from "@/lib/lines";
 import { withNumber } from "@/lib/numbering";
 import { sendPurchaseOrder } from "@/lib/po-send";
 import { tellRequester, type Held } from "@/lib/requester-notify";
@@ -110,7 +111,7 @@ export async function decideStep(opts: {
 export async function createPurchaseOrder(requisitionId: string, organizationId: string, actor: Actor) {
   const fullReq = await prisma.requisition.findUnique({
     where: { id: requisitionId },
-    include: { lineItems: { include: { supplier: { select: { name: true, status: true, contactEmail: true, paymentTerms: true, poTransmissionMethod: true, cxmlEndpoint: true } } } } },
+    include: { lineItems: { orderBy: LINE_ORDER, include: { supplier: { select: { name: true, status: true, contactEmail: true, paymentTerms: true, poTransmissionMethod: true, cxmlEndpoint: true } } } } },
   });
   if (!fullReq) return [];
 
@@ -130,14 +131,14 @@ export async function createPurchaseOrder(requisitionId: string, organizationId:
       data: {
         organizationId, poNumber, requisitionId, supplierId: supplierId || undefined, createdById: actor.id,
         currency: fullReq.currency, subtotal, taxAmount: tax, totalAmount: subtotal + tax,
-        deliveryAddress: fullReq.deliveryLocation, expectedDelivery: fullReq.requiredDate ?? undefined,
+        deliveryAddress: fullReq.deliveryLocation, expectedDelivery: dueDate(fullReq.requiredDate, lines) ?? undefined,
         chartOfAccountId: fullReq.chartOfAccountId ?? undefined, glCoding: (fullReq.glCoding as Prisma.InputJsonValue) ?? undefined,
         routingMethod: primary.supplier?.poTransmissionMethod ?? "EMAIL", cxmlEndpoint: primary.supplier?.cxmlEndpoint ?? undefined,
         supplierEmail: primary.supplier?.contactEmail ?? undefined, paymentTerms: primary.supplier?.paymentTerms ?? undefined,
         notes: briefFor(fullReq),
         lineItems: {
-          create: lines.map(li => ({
-            description: li.description, itemType: li.itemType, pricingType: li.pricingType, unit: li.unit, quantity: li.quantity, unitPrice: li.unitPrice, lineTotal: li.lineTotal,
+          create: inOrder(lines).map(li => ({
+            createdAt: li.createdAt, description: li.description, itemType: li.itemType, pricingType: li.pricingType, unit: li.unit, quantity: li.quantity, unitPrice: li.unitPrice, lineTotal: li.lineTotal, startDate: li.startDate, endDate: li.endDate, scope: li.scope,
             ...codeFromRequest({ ...fullReq, lineItems: [li] }, li.description),
             supplierId: li.supplierId ?? undefined,
           })),

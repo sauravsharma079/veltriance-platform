@@ -8,11 +8,12 @@ import { submitDraft } from "@/lib/requisition-submit";
 import { IN_APPROVAL } from "@/lib/requisition-status";
 import { validateApiRequest, apiOk, apiErr } from "@/lib/api-auth";
 import { problem } from "@/lib/errors";
+import { LINE_ORDER } from "@/lib/lines";
 type P = { params: Promise<{ id: string }> };
 export async function GET(req: NextRequest, { params }: P) {
   const { id } = await params; const a = await validateApiRequest(req, "requisitions:read");
   if ("error" in a) return apiErr(a.error, a.status);
-  const d = await prisma.requisition.findFirst({ where: { id, organizationId: a.ctx.organizationId }, include: { requestor: { select:{id:true,name:true,email:true} }, lineItems: { include: { supplier: { select:{id:true,name:true} } } }, approvalSteps: { orderBy:{sequence:"asc"}, include:{approver:{select:{id:true,name:true,email:true}}} } } });
+  const d = await prisma.requisition.findFirst({ where: { id, organizationId: a.ctx.organizationId }, include: { requestor: { select:{id:true,name:true,email:true} }, lineItems: { orderBy: LINE_ORDER, include: { supplier: { select:{id:true,name:true} } } }, approvalSteps: { orderBy:{sequence:"asc"}, include:{approver:{select:{id:true,name:true,email:true}}} } } });
   if (!d) return apiErr("Not found", 404); return apiOk(d);
 }
 

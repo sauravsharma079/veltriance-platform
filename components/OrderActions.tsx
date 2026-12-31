@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Err, Field, field, primary, secondary } from "@/components/FormParts";
 import { useAction } from "@/components/useAction";
 import { money } from "@/lib/format";
+import { howMuch } from "@/lib/lines";
 
 export type SupplierOption = { id: string; name: string; email: string | null; terms: string | null; endpoint: string | null; ready: boolean };
 type Draft = { id: string; supplierId: string | null; supplierEmail: string | null; paymentTerms: string | null; deliveryAddress: string | null; notes: string | null; expectedDelivery: string | null; cxmlEndpoint: string | null; routingMethod: string };
@@ -48,9 +49,9 @@ export function SendOrder({ po, suppliers, fixedSupplier }: { po: Draft; supplie
   );
 }
 
-type RLine = { id: string; description: string; unit: string | null; remaining: number };
+type RLine = { id: string; description: string; unit: string | null; remaining: number; service: boolean; fixed: boolean };
 
-/** Records a delivery. The usual case, everything arrived, is one click. */
+/** Records a delivery, or work that's done. The usual case, all of it, is one click. */
 export function ReceiveGoods({ poId, lines, started }: { poId: string; lines: RLine[]; started: boolean }) {
   const { run, error, busy, sending } = useAction();
   const [detail, setDetail] = useState(false);
@@ -61,40 +62,43 @@ export function ReceiveGoods({ poId, lines, started }: { poId: string; lines: RL
   const url = `/api/purchase-orders/${poId}/receipts`;
   const done = () => { setV({}); setNote(""); setDetail(false); };
   const some = lines.some(l => Number(at(l.id).ok) > 0 || Number(at(l.id).bad) > 0);
+  const work = lines.every(l => l.service), goods = lines.every(l => !l.service);
+  // A fixed price is one whole job, so how much of it is done is a percentage.
+  const part = (l: RLine, x: string) => (l.fixed ? Math.round(Number(x)) / 100 : Number(x)) || 0, left = (l: RLine) => (l.fixed ? Math.round(l.remaining * 100) : l.remaining);
 
   return (
     <div className="mt-1">
-      <p className="text-sm text-gray-600">Only what you accept can be invoiced, so nothing missing or damaged gets paid for.</p>
+      <p className="text-sm text-gray-600">{work ? "Only work you've accepted can be invoiced, so nothing unfinished gets paid for." : "Only what you accept can be invoiced, so nothing missing or damaged gets paid for."}</p>
       {detail && (
         <ul className="mt-4 space-y-5">
           {lines.map(l => (
             <li key={l.id}>
-              <p className="text-sm font-medium text-gray-900">{l.description} <span className="font-normal text-gray-500">{l.remaining}{l.unit ? ` ${l.unit}` : ""} still to come</span></p>
+              <p className="text-sm font-medium text-gray-900">{l.description} <span className="font-normal text-gray-500">{l.fixed ? `${left(l)}%` : howMuch({ quantity: l.remaining, unit: l.unit })} {l.service ? "still to do" : "still to come"}</span></p>
               <div className="mt-1 grid grid-cols-2 gap-3 sm:max-w-md">
-                <Field label="Accepted"><input type="number" inputMode="decimal" min="0" max={l.remaining} step="0.01" value={at(l.id).ok} onChange={e => set(l.id, "ok", e.target.value)} className={field} /></Field>
-                <Field label="Rejected"><input type="number" inputMode="decimal" min="0" step="0.01" value={at(l.id).bad} onChange={e => set(l.id, "bad", e.target.value)} className={field} /></Field>
+                <Field label={`${l.service ? "Done" : "Accepted"}${l.fixed ? " (%)" : ""}`}><input type="number" inputMode="decimal" min="0" max={left(l)} step={l.fixed ? "1" : "0.01"} value={at(l.id).ok} onChange={e => set(l.id, "ok", e.target.value)} className={field} /></Field>
+                <Field label={`${l.service ? "Not accepted" : "Rejected"}${l.fixed ? " (%)" : ""}`}><input type="number" inputMode="decimal" min="0" step={l.fixed ? "1" : "0.01"} value={at(l.id).bad} onChange={e => set(l.id, "bad", e.target.value)} className={field} /></Field>
                 {Number(at(l.id).bad) > 0 && <div className="col-span-2"><Field label="What was wrong?"><input value={at(l.id).why} onChange={e => set(l.id, "why", e.target.value)} className={field} /></Field></div>}
               </div>
             </li>
           ))}
-          <li className="sm:max-w-md"><Field label="Delivery note number (optional)"><input value={note} onChange={e => setNote(e.target.value)} className={field} /></Field></li>
+          {!work && <li className="sm:max-w-md"><Field label="Delivery note number (optional)"><input value={note} onChange={e => setNote(e.target.value)} className={field} /></Field></li>}
         </ul>
       )}
       <Err>{error}</Err>
       <div className="mt-4 flex flex-wrap gap-2.5">
         {detail ? <>
-          <button disabled={busy || !some} onClick={async () => { if (await run("part", { url, body: { deliveryNote: note.trim() || undefined, lines: lines.map(l => ({ poLineId: l.id, accepted: Number(at(l.id).ok) || 0, rejected: Number(at(l.id).bad) || 0, reason: at(l.id).why.trim() || undefined })).filter(l => l.accepted > 0 || l.rejected > 0) } })) done(); }} className={primary}>{sending ? "Recording…" : "Record delivery"}</button>
+          <button disabled={busy || !some} onClick={async () => { if (await run("part", { url, body: { deliveryNote: note.trim() || undefined, lines: lines.map(l => ({ poLineId: l.id, accepted: part(l, at(l.id).ok), rejected: part(l, at(l.id).bad), reason: at(l.id).why.trim() || undefined })).filter(l => l.accepted > 0 || l.rejected > 0) } })) done(); }} className={primary}>{sending ? "Recording…" : work ? "Record work" : "Record delivery"}</button>
           <button disabled={busy} onClick={done} className={secondary}>Cancel</button>
         </> : <>
-          <button disabled={busy} onClick={() => run("all", { url, body: { lines: lines.map(l => ({ poLineId: l.id, accepted: l.remaining })) } })} className={primary}>{sending ? "Recording…" : started ? "The rest arrived" : "Everything arrived"}</button>
-          <button disabled={busy} onClick={() => setDetail(true)} className={secondary}>Something&apos;s missing or damaged</button>
+          <button disabled={busy} onClick={() => run("all", { url, body: { lines: lines.map(l => ({ poLineId: l.id, accepted: l.remaining })) } })} className={primary}>{sending ? "Recording…" : work ? (started ? "The rest is done" : "It's all done") : goods ? (started ? "The rest arrived" : "Everything arrived") : "All delivered and done"}</button>
+          <button disabled={busy} onClick={() => setDetail(true)} className={secondary}>{work ? "Only part of it is done" : goods ? <>Something&apos;s missing or damaged</> : "Only part of it"}</button>
         </>}
       </div>
     </div>
   );
 }
 
-type CLine = { id: string; description: string; unit: string | null; quantity: number; unitPrice: number; received: number; fixed: boolean };
+type CLine = { id: string; description: string; unit: string | null; quantity: number; unitPrice: number; received: number; fixed: boolean; service: boolean };
 
 /** Changes an order the supplier already has. They're told in the same step. */
 export function ChangeOrder({ po, lines }: { po: { id: string; currency: string; subtotal: number; taxRate: number; approvedTotal: number; limitPct: number; supplier: string; paymentTerms: string; deliveryAddress: string; notes: string; expectedDelivery: string }; lines: CLine[] }) {
@@ -114,7 +118,7 @@ export function ChangeOrder({ po, lines }: { po: { id: string; currency: string;
       <ul className="mt-4 space-y-4">
         {lines.map(l => (
           <li key={l.id} className="grid grid-cols-2 gap-3 sm:grid-cols-[minmax(0,1fr)_7rem_9rem]">
-            <p className="col-span-2 self-center text-sm font-medium text-gray-900 sm:col-span-1">{l.description}{l.received > 0 && <span className="block font-normal text-gray-500">{l.received} already arrived</span>}</p>
+            <p className="col-span-2 self-center text-sm font-medium text-gray-900 sm:col-span-1">{l.description}{l.received > 0 && <span className="block font-normal text-gray-500">{l.fixed ? `${Math.round(l.received * 100)}%` : l.received} already {l.service ? "done" : "arrived"}</span>}</p>
             {l.fixed ? <span className="hidden sm:block" /> : <Field label={`Quantity${l.unit ? ` (${l.unit})` : ""}`}><input type="number" inputMode="decimal" min={l.received || 0.01} step="0.01" value={f.l[l.id].q} onChange={e => line(l.id, "q", e.target.value)} className={field} /></Field>}
             <Field label={l.fixed ? "Amount" : "Unit price"}><input type="number" inputMode="decimal" min="0" step="0.01" value={f.l[l.id].p} onChange={e => line(l.id, "p", e.target.value)} className={field} /></Field>
           </li>

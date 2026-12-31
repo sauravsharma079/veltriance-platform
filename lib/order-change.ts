@@ -8,6 +8,7 @@ import { LIVE_ORDER } from "@/lib/order-status";
 import { IN_APPROVAL } from "@/lib/requisition-status";
 import { sendPurchaseOrder } from "@/lib/po-send";
 import { planRevision, reviseOrder, type Revision } from "@/lib/po-revise";
+import { LINE_ORDER } from "@/lib/lines";
 
 /** An order may grow this much beyond what was approved before someone else has to agree. */
 export const INCREASE_LIMIT_PCT = 10;
@@ -38,7 +39,7 @@ export const unpack = (j: Prisma.JsonValue): Revision => { const v = j as unknow
 /** A buyer changes a sent order. Modest changes go straight to the supplier; big increases wait for approval, leaving the order as it is. */
 export async function changeOrder(opts: { organizationId: string; actor: Person; poId: string; revision: Revision; origin?: string }): Promise<Result> {
   const { organizationId, actor, poId, revision } = opts;
-  const po = await prisma.purchaseOrder.findFirst({ where: { id: poId, organizationId }, include: { lineItems: true, changes: { where: { status: "PENDING" } }, supplier: { select: { name: true } } } });
+  const po = await prisma.purchaseOrder.findFirst({ where: { id: poId, organizationId }, include: { lineItems: { orderBy: LINE_ORDER }, changes: { where: { status: "PENDING" } }, supplier: { select: { name: true } } } });
   if (!po) return { status: 404, json: { error: "Not found" } };
   if (po.changes.length > 0) return { status: 409, json: { error: "A change to this order is already waiting for approval" } };
   if (LIVE_ORDER.includes(po.status)) {

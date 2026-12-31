@@ -3,10 +3,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, ArrowUp, X } from "lucide-react";
+import { AlertTriangle, ArrowUp, Plus } from "lucide-react";
 import { Err, primary, secondary, textButton } from "@/components/FormParts";
+import { blankLine, LineFields, lineProblem, type LineText } from "@/components/LineFields";
 import { day, money } from "@/lib/format";
-import { asRequest, draftTotal, type Ask, type Draft } from "@/lib/intake/draft";
+import { asRequest, draftTotal, putLine, removeLine, type Ask, type Draft, type DraftLine } from "@/lib/intake/draft";
+import { endFrom, howMuch, periodOf } from "@/lib/lines";
 import type { CodeRow } from "@/lib/intake/assist";
 import type { Preview } from "@/lib/intake/preview";
 import { request } from "@/lib/request";
@@ -16,7 +18,7 @@ type State = { draft: Draft | null; said: Said[]; ask: Ask | null; preview: Prev
 type Body = { message?: string; choice?: { field: string; value: string; kind: "pick" | "skip" | "change" } };
 
 const START: State = { draft: null, said: [], ask: null, preview: null, stop: null };
-const EXAMPLES = ["10 laptops for the new design team, about 60,000 each, by the end of next month", "Office cleaning for six months from Sparkle Facilities", "200 branded notebooks for the March conference"];
+const EXAMPLES = ["10 laptops for the new design team, about 60,000 each, by the end of next month", "Office cleaning for six months from Sparkle Facilities", "4 air conditioners at 45,000 each, and their installation for a fixed price of 20,000"];
 /** The form picks a half-written request up from here. */
 export const HANDOVER = "intake-handover";
 
@@ -26,7 +28,7 @@ export function IntakeAssistant({ userId, say }: { userId: string; say?: string 
   const [text, setText] = useState("");
   const [busy, setBusy] = useState<"thinking" | "submitting" | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [failed, setFailed] = useState<{ body: Body; shown: string } | null>(null);
+  const [failed, setFailed] = useState<{ body: Body; shown: string; draft?: Draft } | null>(null);
   const state = useRef(s), box = useRef<HTMLTextAreaElement>(null), end = useRef<HTMLDivElement>(null), started = useRef(false);
 
   const keep = useCallback((next: State) => {
@@ -34,14 +36,15 @@ export function IntakeAssistant({ userId, say }: { userId: string; say?: string 
     try { if (next.draft) sessionStorage.setItem(KEY, JSON.stringify(next)); else sessionStorage.removeItem(KEY); } catch { /* private window: it just isn't remembered */ }
   }, [KEY]);
 
-  const turn = useCallback(async (body: Body, shown: string) => {
+  /** `draft` is sent when something was changed in place rather than said. */
+  const turn = useCallback(async (body: Body, shown: string, draft?: Draft) => {
     const before = state.current;
     setBusy("thinking"); setError(null); setFailed(null); setText("");
     keep({ ...before, said: [...before.said, { who: "you", text: shown }] });
-    const res = await request("/api/intake/assist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ draft: before.draft, asked: before.ask?.field ?? null, ...body }) });
+    const res = await request("/api/intake/assist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ draft: draft ?? before.draft, asked: before.ask?.field ?? null, ...body }) });
     const r = await res.json().catch(() => null);
     setBusy(null);
-    if (!res.ok || !r?.draft) { keep(before); setFailed({ body, shown }); setError(r?.error ?? "That didn't go through. Please try again."); return; }
+    if (!res.ok || !r?.draft) { keep(before); setFailed({ body, shown, draft }); setError(r?.error ?? "That didn't go through. Please try again."); return; }
     const words = [...r.notes, r.ask?.text ?? (r.stop ? r.stop : "That's everything. Check it, then submit.")];
     keep({ draft: r.draft, ask: r.ask, preview: r.preview, stop: r.stop, codes: r.codes, said: [...state.current.said, { who: "us", text: words.join(" ") }] });
     box.current?.focus();
@@ -110,12 +113,12 @@ export function IntakeAssistant({ userId, say }: { userId: string; say?: string 
             <label htmlFor="say" className="sr-only">{s.ask?.text ?? "What do you need?"}</label>
             <textarea id="say" ref={box} autoFocus rows={begun ? 2 : 4} maxLength={4000} value={text} onChange={e => setText(e.target.value)}
               onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }}
-              placeholder={s.ask?.placeholder ?? (begun ? "Change anything, for example: make it 12, and add 12 mice" : EXAMPLES[0])}
+              placeholder={s.ask?.placeholder ?? (begun ? "Change or add anything, for example: make it 12, and add setup for 5,000" : EXAMPLES[0])}
               className="block w-full resize-none bg-transparent px-4 pt-3 text-[15px] leading-relaxed text-gray-900 outline-none placeholder:text-gray-400" />
             <div className="flex justify-end p-2"><button type="submit" disabled={!text.trim() || !!busy} aria-label="Send" className="flex size-9 items-center justify-center rounded-lg bg-brand text-white transition-colors hover:bg-brand-hover disabled:opacity-40"><ArrowUp className="size-4" strokeWidth={2.5} /></button></div>
           </form>
           <Err>{error}</Err>
-          {failed && !busy && <button onClick={() => turn(failed.body, failed.shown)} className={`${textButton} mt-2 self-start`}>Try again</button>}
+          {failed && !busy && <button onClick={() => turn(failed.body, failed.shown, failed.draft)} className={`${textButton} mt-2 self-start`}>Try again</button>}
 
           {!begun && (
             <div className="mt-6">
@@ -126,20 +129,45 @@ export function IntakeAssistant({ userId, say }: { userId: string; say?: string 
           <div ref={end} />
         </section>
 
-        {d && d.lines.length > 0 && <Summary d={d} s={s} busy={busy} change={change} submit={submit} />}
+        {d && d.lines.length > 0 && <Summary d={d} s={s} busy={busy} change={change} update={(draft, what) => turn({}, what, draft)} submit={submit} />}
       </div>
     </div>
   );
 }
 
-function Summary({ d, s, busy, change, submit }: { d: Draft; s: State; busy: "thinking" | "submitting" | null; change: (field: string, what: string) => void; submit: () => void }) {
+const asText = (l: DraftLine): LineText => ({ service: l.service, description: l.description, fixed: l.fixed, unit: l.unit ?? "", quantity: l.quantity == null ? "" : String(l.quantity), unitPrice: l.unitPrice == null ? "" : String(l.unitPrice), startDate: l.startDate ?? "", endDate: l.endDate ?? "", scope: l.scope ?? "" });
+
+/** One item, filled in by hand: a new one, or one that needs putting right. */
+function LineEditor({ line, busy, onSave, onCancel }: { line: DraftLine | null; busy: boolean; onSave: (l: DraftLine) => void; onCancel: () => void }) {
+  const [v, setV] = useState(() => (line ? asText(line) : blankLine())), [error, setError] = useState<string | null>(null);
+  function save() {
+    const no = lineProblem(v);
+    if (no) return setError(no);
+    // An end that only followed from the start and the months follows from the new ones too. One somebody chose stays.
+    const worked = line?.startDate && !line.fixed ? endFrom(new Date(line.startDate), line.quantity, line.unit)?.toISOString().slice(0, 10) : null, moved = !!worked && v.endDate === worked;
+    onSave({ ...line, description: v.description.trim(), service: v.service, fixed: v.fixed, unit: v.unit.trim() || null, quantity: v.fixed ? 1 : Number(v.quantity), unitPrice: v.unitPrice === "" ? null : Number(v.unitPrice), startDate: v.startDate || null, endDate: (moved ? "" : v.endDate) || null, scope: v.scope.trim() || null });
+  }
+  return (
+    <form onSubmit={e => { e.preventDefault(); save(); }}>
+      <LineFields value={v} onChange={x => { setV(x); setError(null); }} autoFocus />
+      <Err>{error}</Err>
+      <div className="mt-4 flex gap-2.5"><button type="submit" disabled={busy} className={primary}>{line ? "Save" : "Add item"}</button><button type="button" disabled={busy} onClick={onCancel} className={secondary}>Cancel</button></div>
+    </form>
+  );
+}
+
+function Summary({ d, s, busy, change, update, submit }: { d: Draft; s: State; busy: "thinking" | "submitting" | null; change: (field: string, what: string) => void; /** Something changed in place. */ update: (d: Draft, what: string) => void; submit: () => void }) {
+  /** Which item is open. One past the last is a new one. */
+  const [editing, setEditing] = useState<number | null>(null);
+  const save = (i: number, l: DraftLine) => { setEditing(null); update(putLine(d, i, l), `${i < d.lines.length ? "Change" : "Add"} ${l.description}`); };
   const total = draftTotal(d), open = d.lines.some(l => l.unitPrice == null);
   const supplier = d.supplier?.kind === "find" ? "We'll find one" : d.supplier?.name ?? ([...new Set(d.lines.flatMap(l => (l.supplierName ? [l.supplierName] : [])))].join(", ") || null);
+  const main = d.supplier && d.supplier.kind !== "find" ? d.supplier.name : null, mixed = d.lines.length > 1 && d.lines.some(l => l.supplierName), services = d.lines.some(l => l.service);
   const rows: [string, string, string | null, string?][] = [
-    ["supplier", "Supplier", supplier, d.supplier?.kind === "new" ? `New${d.supplier.email ? `, ${d.supplier.email}` : ""}` : d.supplier?.kind === "file" && d.supplier.pending ? "Still being set up" : undefined],
+    ["supplier", "Supplier", mixed ? null : supplier, d.supplier?.kind === "new" ? `New${d.supplier.email ? `, ${d.supplier.email}` : ""}` : d.supplier?.kind === "file" && d.supplier.pending ? "Still being set up" : undefined],
     ["category", "Category", d.category],
-    ["date", "Needed by", d.requiredDate ? day(new Date(d.requiredDate)) : d.skipped.includes("date") ? "No fixed date" : null],
-    ["delivery", "Deliver to", d.deliveryLocation], ["costCenter", "Cost centre", d.costCenter],
+    ["date", services && d.lines.some(l => !l.service) ? "Goods by" : "Needed by", d.requiredDate ? day(new Date(d.requiredDate)) : d.skipped.includes("date") ? "No fixed date" : null],
+    ["delivery", d.lines.every(l => l.service) ? "Where" : "Deliver to", d.deliveryLocation], ["costCenter", "Cost centre", d.costCenter],
     ...(s.codes ?? []).map((c): [string, string, string | null, string?] => [c.field, c.label, c.value, c.code]), ["reason", "What it's for", d.reason],
   ];
   return (
@@ -147,21 +175,26 @@ function Summary({ d, s, busy, change, submit }: { d: Draft; s: State; busy: "th
       <div className="px-5 pt-5">
         <h2 className="break-words text-base font-semibold text-gray-900">{d.title}</h2>
         <ul className="mt-3 divide-y divide-gray-200 border-y border-gray-200">
-          {d.lines.map((l, i) => (
-            <li key={i} className="flex gap-3 py-3">
-              <div className="min-w-0 flex-1">
-                <p className="break-words text-sm font-medium text-gray-900">{l.description}</p>
-                <p className="mt-0.5 text-sm text-gray-500">
-                  <button disabled={!!busy} onClick={() => change(`quantity:${i}`, `Change how many: ${l.description}`)} className="underline-offset-2 hover:text-brand hover:underline">{l.fixed ? "Fixed price" : l.quantity == null ? "How many?" : `${l.quantity}${l.unit ? ` ${l.unit}` : ""}`}</button>
-                  {!l.fixed && " × "}{l.fixed && ", "}
-                  <button disabled={!!busy} onClick={() => change(`price:${i}`, `Change the price: ${l.description}`)} className="underline-offset-2 hover:text-brand hover:underline">{l.unitPrice == null ? "price not known" : money(l.unitPrice, d.currency)}</button>
-                </p>
+          {d.lines.map((l, i) => (editing === i ? <li key={i} className="py-4"><LineEditor line={l} busy={!!busy} onSave={x => save(i, x)} onCancel={() => setEditing(null)} /></li> : (
+            <li key={i} className="py-3">
+              <div className="flex justify-between gap-3">
+                <p className="min-w-0 break-words text-sm font-medium text-gray-900">{l.description}</p>
+                {l.unitPrice != null && l.quantity != null && <p className="shrink-0 text-sm font-medium text-gray-900">{money(l.quantity * l.unitPrice, d.currency)}</p>}
               </div>
-              {l.unitPrice != null && l.quantity != null && <p className="shrink-0 text-sm font-medium text-gray-900">{money(l.quantity * l.unitPrice, d.currency)}</p>}
-              {d.lines.length > 1 && <button disabled={!!busy} onClick={() => change(`remove:${i}`, `Remove ${l.description}`)} aria-label={`Remove ${l.description}`} className="h-fit shrink-0 rounded p-0.5 text-gray-400 hover:text-red-700"><X className="size-4" /></button>}
+              <p className="mt-0.5 text-sm text-gray-500">{l.service ? "Service" : "Goods"}, {l.fixed ? "fixed price" : l.quantity == null ? "quantity not known" : howMuch({ quantity: l.quantity, unit: l.unit })}{l.unitPrice == null ? ", price not known" : l.fixed ? "" : ` × ${money(l.unitPrice, d.currency)}`}</p>
+              {periodOf(l) && <p className="mt-0.5 text-sm text-gray-500">{periodOf(l)}</p>}
+              {l.scope && <p className="mt-0.5 line-clamp-3 whitespace-pre-line break-words text-sm text-gray-500">{l.scope}</p>}
+              {mixed && <p className="mt-0.5 break-words text-sm text-gray-500">{l.supplierName ? `From ${l.supplierName}${l.supplierId ? "" : ", new"}` : supplier ? `From ${main ?? "a supplier we find"}` : "No supplier yet"}</p>}
+              <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1">
+                <button disabled={!!busy} onClick={() => setEditing(i)} aria-label={`Edit ${l.description}`} className={textButton}>Edit</button>
+                {d.lines.length > 1 && <button disabled={!!busy} onClick={() => change(`lineSupplier:${i}`, `Choose who ${l.description} comes from`)} aria-label={`Change supplier of ${l.description}`} className={textButton}>Change supplier</button>}
+                {d.lines.length > 1 && <button disabled={!!busy} onClick={() => update(removeLine(d, i), `Remove ${l.description}`)} aria-label={`Remove ${l.description}`} className={textButton}>Remove</button>}
+              </div>
             </li>
-          ))}
+          )))}
+          {editing === d.lines.length && <li className="py-4"><LineEditor line={null} busy={!!busy} onSave={x => save(d.lines.length, x)} onCancel={() => setEditing(null)} /></li>}
         </ul>
+        {editing === null && d.lines.length < 50 && <button disabled={!!busy} onClick={() => setEditing(d.lines.length)} className="mt-3 inline-flex items-center gap-1.5 text-sm font-medium text-brand underline-offset-2 hover:underline disabled:opacity-50"><Plus aria-hidden="true" className="size-4" />Add another item</button>}
         <p className="mt-3 flex justify-between text-sm font-semibold text-gray-900"><span>{open ? "Total so far" : "Total"}</span><span>{money(total, d.currency)}</span></p>
         <dl className="mt-4 space-y-2.5 pb-5">
           {rows.filter(([, , v]) => v).map(([field, label, v, note]) => (
@@ -182,7 +215,7 @@ function Summary({ d, s, busy, change, submit }: { d: Draft; s: State; busy: "th
             </ul>
           )}
           <NextSteps preview={s.preview} />
-          <button onClick={submit} disabled={!!busy} className={`${primary} mt-5 w-full`}>{busy === "submitting" ? "Submitting…" : "Submit request"}</button>
+          <button onClick={submit} disabled={!!busy || editing !== null} className={`${primary} mt-5 w-full`}>{busy === "submitting" ? "Submitting…" : "Submit request"}</button>
         </div>
       )}
       {s.stop && <div className="border-t border-gray-200 px-5 py-5"><Warn as="p">{s.stop}</Warn><button disabled className={`${secondary} mt-4 w-full`}>Submit request</button></div>}

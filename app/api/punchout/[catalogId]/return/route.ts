@@ -3,6 +3,7 @@ import { errorDetail } from "@/lib/errors";
 import { prisma } from "@/lib/prisma";
 import { withNumber } from "@/lib/numbering";
 import { hasDangerousXmlDeclarations, parsePunchOutOrderMessage } from "@/lib/cxml";
+import { inOrder } from "@/lib/lines";
 
 /**
  * POST /api/punchout/[catalogId]/return
@@ -80,8 +81,8 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ catalogId:
         taxAmount: 0,
         businessJustification: `Created from a punchout session with ${session.catalog.name}. Review the cart below before submitting for approval.`,
         lineItems: {
-          create: lineItems.map(li => ({
-            description: li.description,
+          create: inOrder<(typeof lineItems)[number]>(lineItems).map(li => ({
+            createdAt: li.createdAt, description: li.description,
             partNumber: li.supplierPartId,
             quantity: li.quantity,
             unitPrice: li.unitPrice,

@@ -4,8 +4,10 @@ import { day, money } from "@/lib/format";
 import { Suspense, useState, useEffect, useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, Plus, Trash2, AlertTriangle, CheckCircle, Search } from "lucide-react";
+import { ArrowLeft, ArrowRight, Plus, AlertTriangle, CheckCircle } from "lucide-react";
 import { CodeFields, codesFrom, ItemCode, sentCode, useAccountCode, type Chosen } from "@/components/AccountCode";
+import { field, secondary, textButton } from "@/components/FormParts";
+import { blankLine, lineAmount, LineFields, linePeriod, lineProblem, sentLine, type LineText } from "@/components/LineFields";
 import { CouldntLoad } from "@/components/LoadProblem";
 import { codeProblem, readCode } from "@/lib/account-codes";
 import { DynamicFieldsPanel, CustomFieldDef, FieldAnswers } from "@/components/DynamicFieldsPanel";
@@ -14,6 +16,7 @@ import { request } from "@/lib/request";
 import { HANDOVER, NextSteps, Warn } from "@/components/IntakeAssistant";
 import { isPast } from "@/lib/date-phrase";
 import type { Draft } from "@/lib/intake/draft";
+import { howMuch, kindOf } from "@/lib/lines";
 import { newSupplierOn } from "@/lib/intake/answers";
 import type { Preview } from "@/lib/intake/preview";
 
@@ -28,25 +31,18 @@ const PRIORITIES = [
   { value: "CRITICAL", label: "Critical", color: "bg-red-50 text-red-700" },
 ];
 
-type LineItem = {
-  description: string; partNumber: string; category: string; commodity: string;
-  itemType: "GOODS" | "SERVICES"; pricingType: "QUANTITY" | "AMOUNT"; unit: string;
-  quantity: string; unitPrice: string; amount: string; taxRate: string;
+type LineItem = LineText & {
+  /** Stays with the item when others are added or removed. */ key: number;
+  partNumber: string; category: string; commodity: string; taxRate: string;
   supplierId: string; supplierSearch: string; supplierEmail: string; // a name without an id is someone new
   glAccount: string; costCenter: string; contractReference: string; notes: string;
   /** Only when this item is booked somewhere else than the rest. */ code: Chosen | null;
 };
+const REST = { partNumber: "", category: "", commodity: "", taxRate: "", supplierId: "", supplierSearch: "", supplierEmail: "", glAccount: "", costCenter: "", contractReference: "", notes: "", code: null };
+let made = 0;
+const newLine = (x: Partial<LineItem> = {}): LineItem => ({ ...blankLine(x.service), ...REST, ...x, key: ++made });
 
-const EMPTY_LINE: LineItem = {
-  description: "", partNumber: "", category: "", commodity: "",
-  itemType: "GOODS", pricingType: "QUANTITY", unit: "",
-  quantity: "1", unitPrice: "", amount: "", taxRate: "0",
-  supplierId: "", supplierSearch: "", supplierEmail: "",
-  glAccount: "", costCenter: "", contractReference: "", notes: "",
-  code: null,
-};
-
-const STEPS = ["Header", "Line Items", "Review & Submit"];
+const STEPS = ["About it", "Items", "Review and submit"];
 
 export default function IntakeFormPage() {
   return <Suspense fallback={null}><IntakeForm /></Suspense>;
@@ -80,7 +76,7 @@ function IntakeForm() {
   const codeText = (c: Chosen | null) => { const w = c ? account.work(c) : account.value, t = readCode(account.charts, { glCoaId: w.chart?.id, glCoding: w.codes }); return t && `${t.words} (${t.codes})`; };
 
   // Line items
-  const [lines, setLines] = useState<LineItem[]>([{ ...EMPTY_LINE }]);
+  const [lines, setLines] = useState<LineItem[]>(() => [newLine()]);
 
   // Reference data
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
@@ -121,10 +117,11 @@ function IntakeForm() {
     setHeader(h => ({ ...h, title: draft.title ?? "", category: draft.category ?? "", priority: draft.priority, currency: draft.currency, costCenter: draft.costCenter ?? "", deliveryLocation: draft.deliveryLocation ?? "", requiredDate: draft.requiredDate ?? "", businessJustification: draft.reason ?? "" }));
     setCustomFieldAnswers(draft.answers);
     setChosenCode({ chartId: draft.chart || null, codes: draft.codes ?? {} });
-    if (draft.lines.length) setLines(draft.lines.map(l => ({
-      ...EMPTY_LINE, description: l.description, partNumber: l.sku ?? "", itemType: l.service ? "SERVICES" : "GOODS", pricingType: l.fixed ? "AMOUNT" : "QUANTITY", unit: l.unit ?? "", quantity: String(l.quantity ?? ""),
-      unitPrice: l.fixed || l.unitPrice == null ? "" : String(l.unitPrice), amount: l.fixed && l.unitPrice != null ? String(l.unitPrice) : "",
-      supplierId: l.supplierId ?? (s?.kind === "file" ? s.id : ""), supplierSearch: l.supplierName ?? (s && s.kind !== "find" ? s.name : ""), supplierEmail: !l.supplierId && s?.kind === "new" ? s.email ?? "" : "",
+    if (draft.lines.length) setLines(draft.lines.map(l => newLine({
+      description: l.description, partNumber: l.sku ?? "", service: l.service, fixed: l.fixed, unit: l.unit ?? "", quantity: String(l.quantity ?? ""), unitPrice: l.unitPrice == null ? "" : String(l.unitPrice),
+      startDate: l.startDate ?? "", endDate: l.endDate ?? "", scope: l.scope ?? "",
+      ...(l.supplierId || l.supplierName ? { supplierId: l.supplierId ?? "", supplierSearch: l.supplierName ?? "", supplierEmail: l.supplierId ? "" : l.supplierEmail ?? "" }
+        : { supplierId: s?.kind === "file" ? s.id : "", supplierSearch: s && s.kind !== "find" ? s.name : "", supplierEmail: s?.kind === "new" ? s.email ?? "" : "" }),
     })));
   }, [handedOver, setChosenCode]);
 
@@ -146,15 +143,15 @@ function IntakeForm() {
       }));
       const fresh = newSupplierOn(r.customFieldAnswers);
       setCustomFieldAnswers(Object.fromEntries(Object.entries((r.customFieldAnswers ?? {}) as FieldAnswers).filter(([k]) => !k.startsWith("_"))));
-      type SourceLine = { description: string; partNumber: string | null; category: string | null; commodity: string | null; itemType: "GOODS" | "SERVICES"; pricingType: "QUANTITY" | "AMOUNT"; unit: string | null; quantity: string; unitPrice: string; taxRate: string | null; supplierId: string | null; supplier: { name: string } | null; glAccount: string | null; costCenter: string | null; contractReference: string | null; notes: string | null; glCoaId: string | null; glCoding: Record<string, string> | null };
+      type SourceLine = { description: string; partNumber: string | null; category: string | null; commodity: string | null; itemType: "GOODS" | "SERVICES"; pricingType: "QUANTITY" | "AMOUNT"; unit: string | null; quantity: string; unitPrice: string; taxRate: string | null; supplierId: string | null; supplier: { name: string } | null; glAccount: string | null; costCenter: string | null; contractReference: string | null; notes: string | null; startDate: string | null; endDate: string | null; scope: string | null; glCoaId: string | null; glCoding: Record<string, string> | null };
       const srcLines: SourceLine[] = r.lineItems ?? [], codes = codesFrom(r, srcLines);
       setChosenCode(codes.whole);
-      if (srcLines.length > 0) setLines(srcLines.map((li, i) => ({
-        ...EMPTY_LINE,
+      // Dates that have gone are left for the requester to choose again.
+      const ahead = (d: string | null) => (d && !isPast(new Date(d)) ? d.slice(0, 10) : "");
+      if (srcLines.length > 0) setLines(srcLines.map((li, i) => newLine({
         description: li.description, partNumber: li.partNumber ?? "", category: li.category ?? "", commodity: li.commodity ?? "",
-        itemType: li.itemType, pricingType: li.pricingType, unit: li.unit ?? "",
-        quantity: li.pricingType === "AMOUNT" ? "1" : String(li.quantity), unitPrice: li.pricingType === "AMOUNT" ? "0" : String(li.unitPrice),
-        amount: li.pricingType === "AMOUNT" ? String(li.unitPrice) : "0",
+        service: li.itemType === "SERVICES" || li.pricingType === "AMOUNT", fixed: li.pricingType === "AMOUNT", unit: li.unit ?? "", quantity: String(Number(li.quantity)), unitPrice: Number(li.unitPrice) > 0 ? String(Number(li.unitPrice)) : "",
+        startDate: ahead(li.endDate) ? li.startDate?.slice(0, 10) ?? "" : ahead(li.startDate), endDate: ahead(li.endDate), scope: li.scope ?? "",
         taxRate: String(Math.round(Number(li.taxRate ?? 0) * 10000) / 100),
         supplierId: li.supplierId ?? "", supplierSearch: li.supplier?.name ?? fresh?.name ?? "", supplierEmail: li.supplierId ? "" : fresh?.email ?? "",
         glAccount: li.glAccount ?? "", costCenter: li.costCenter ?? "", contractReference: li.contractReference ?? "", notes: li.notes ?? "",
@@ -168,12 +165,13 @@ function IntakeForm() {
     setHeader(h => ({ ...h, [k]: v }));
   }
 
-  function setLine(idx: number, key: keyof LineItem, value: string) {
-    setLines(prev => prev.map((li, i) => i === idx ? { ...li, [key]: value } : li));
-  }
-
-  function addLine() { setLines(prev => [...prev, { ...EMPTY_LINE }]); }
-  function removeLine(idx: number) { setLines(prev => prev.filter((_, i) => i !== idx)); }
+  const setLine = (idx: number, x: Partial<LineItem>) => setLines(prev => prev.map((li, i) => (i === idx ? { ...li, ...x } : li)));
+  /** A new item usually comes from the same place as the last one, so it starts with that supplier and tax. */
+  const addLine = (service: boolean) => { const last = lines[lines.length - 1]; setLines([...lines, newLine({ service, supplierId: last.supplierId, supplierSearch: last.supplierSearch, supplierEmail: last.supplierEmail, taxRate: last.taxRate })]); };
+  const copyLine = (idx: number) => setLines([...lines.slice(0, idx + 1), newLine({ ...lines[idx] }), ...lines.slice(idx + 1)]);
+  const removeLine = (idx: number) => setLines(lines.filter((_, i) => i !== idx));
+  const kind = kindOf(lines.map(l => ({ itemType: l.service ? "SERVICES" : "GOODS" })));
+  const itemsMissing = lines.map(lineProblem).find(Boolean) ?? null;
 
   const filteredSuppliers = useCallback((search: string) =>
     suppliers.filter(s => s.name.toLowerCase().includes(search.toLowerCase())).slice(0, 6),
@@ -181,7 +179,7 @@ function IntakeForm() {
 
   // Totals
   const lineTotals = lines.map(li => {
-    const sub = li.pricingType === "AMOUNT" ? Number(li.amount) : Number(li.quantity) * Number(li.unitPrice);
+    const sub = lineAmount(li);
     const tax = sub * (Number(li.taxRate) / 100);
     return { sub, tax, total: sub + tax };
   });
@@ -201,20 +199,17 @@ function IntakeForm() {
         return v !== undefined && v !== "";
       });
     }
-    if (step === 1) return lines.every(li => li.description.trim() && (li.pricingType === "AMOUNT" ? Number(li.amount) > 0 : Number(li.quantity) > 0));
+    if (step === 1) return !itemsMissing;
     return true;
   }
 
   const payload = () => ({
-    ...header,
+    ...header, requiredDate: kind === "services" && lines.some(l => l.startDate || l.endDate) ? "" : header.requiredDate,
     budget: header.budget ? Number(header.budget) : undefined,
     intakeSource: "FORM", ...(draftId && { draftId }), ...sentCode(account.value),
     customFieldAnswers: Object.keys(customFieldAnswers).length > 0 ? customFieldAnswers : undefined,
     lineItems: lines.map(li => ({
-      description: li.description, partNumber: li.partNumber, category: li.category || header.category, commodity: li.commodity,
-      itemType: li.itemType, pricingType: li.pricingType, unit: li.unit,
-      quantity: li.pricingType === "AMOUNT" ? 1 : Number(li.quantity),
-      unitPrice: Number(li.pricingType === "AMOUNT" ? li.amount : li.unitPrice) || 0,
+      ...sentLine(li), partNumber: li.service ? "" : li.partNumber, category: li.category || header.category, commodity: li.commodity,
       taxRate: (Number(li.taxRate) || 0) / 100,
       // Leaving the supplier empty is fine. A name that isn't on file is a new supplier, never quietly dropped.
       supplierId: li.supplierId, ...(!li.supplierId && li.supplierSearch.trim() && { newSupplier: { name: li.supplierSearch.trim(), email: li.supplierEmail.trim() } }),
@@ -248,8 +243,8 @@ function IntakeForm() {
 
       <div className="flex items-center justify-between mb-8">
         <div>
-          <h1 className="text-xl font-bold text-gray-900">New Purchase Request</h1>
-          <p className="text-sm text-gray-500 mt-0.5">Fill in the details below to submit for approval.</p>
+          <h1 className="text-xl font-bold text-gray-900">New purchase request</h1>
+          <p className="text-sm text-gray-500 mt-0.5">For goods, services or both. Add as many items as you need.</p>
         </div>
         {/* Step indicator */}
         <div className="hidden sm:flex items-center gap-1">
@@ -357,32 +352,18 @@ function IntakeForm() {
             </div>
           </Section>
 
-          <Section title="Delivery & Timing">
+          <Section title="Cost">
             <div className="grid sm:grid-cols-2 gap-4">
-              <Field label="Delivery location">
-                {deliveryAddresses.length > 0 ? (
-                  <select value={header.deliveryLocation} onChange={e => setH("deliveryLocation", e.target.value)} className="input">
-                    <option value="">— Select delivery address —</option>
-                    {header.deliveryLocation && !deliveryAddresses.some(d => d.label === header.deliveryLocation) && <option>{header.deliveryLocation}</option>}
-                    {deliveryAddresses.map(d => <option key={d.code} value={d.label}>{d.label}</option>)}
-                  </select>
-                ) : (
-                  <input value={header.deliveryLocation} onChange={e => setH("deliveryLocation", e.target.value)} className="input" placeholder="Address" />
-                )}
-              </Field>
-              <Field label="Cost center">
+              <Field label="Cost centre">
                 {costCenters.length > 0 ? (
                   <select value={header.costCenter} onChange={e => { setH("costCenter", e.target.value); account.followCentre(); }} className="input">
-                    <option value="">— Select cost center —</option>
+                    <option value="">— Select cost centre —</option>
                     {header.costCenter && !costCenters.some(c => c.label === header.costCenter) && <option>{header.costCenter}</option>}
                     {costCenters.map(c => <option key={c.code} value={c.label}>{c.label}</option>)}
                   </select>
                 ) : (
                   <input value={header.costCenter} onChange={e => setH("costCenter", e.target.value)} className="input" />
                 )}
-              </Field>
-              <Field label="Required by date">
-                <input type="date" value={header.requiredDate} onChange={e => setH("requiredDate", e.target.value)} className="input" />
               </Field>
               <Field label="Approved budget (optional)">
                 <div className="flex items-center border border-gray-300 rounded-lg overflow-hidden focus-within:border-brand focus-within:ring-1 focus-within:ring-brand">
@@ -426,192 +407,92 @@ function IntakeForm() {
         </div>
       )}
 
-      {/* ── STEP 1: Line Items ── */}
+      {/* ── STEP 1: Items ── */}
       {step === 1 && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="font-semibold text-gray-900">Line items</p>
-              <p className="text-sm text-gray-500">Add every item or service you need. Each line can have its own supplier.</p>
-            </div>
-            <button onClick={addLine}
-              className="flex items-center gap-1.5 bg-brand text-white text-sm font-medium px-4 py-2 rounded-xl hover:bg-brand-hover transition-colors shrink-0">
-              <Plus className="size-3.5" /> Add another line
-              {lines.length > 1 && <span className="bg-white/20 text-white text-xs px-1.5 rounded-full">{lines.length}</span>}
-            </button>
+          <div>
+            <h2 className="text-base font-semibold text-gray-900">What do you need?</h2>
+            <p className="mt-1 text-sm text-gray-600">Goods and services can be on the same request, and each can come from a different supplier.</p>
           </div>
 
+          <ol className="space-y-4">
           {lines.map((li, idx) => (
-            <div key={idx} className="bg-white border border-gray-200 rounded-2xl p-5 space-y-3">
-              <div className="flex items-center justify-between mb-1">
-                <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Line {idx + 1}</p>
-                {lines.length > 1 && (
-                  <button onClick={() => removeLine(idx)} className="text-gray-400 hover:text-red-500 transition-colors">
-                    <Trash2 className="size-4" />
-                  </button>
-                )}
+            <li key={li.key} aria-label={`Item ${idx + 1}`} className="space-y-4 rounded-xl border border-gray-200 bg-white p-5">
+              <div className="flex items-center justify-between gap-4">
+                <h3 className="text-sm font-semibold text-gray-900">Item {idx + 1}</h3>
+                <div className="flex gap-4">
+                  <button type="button" onClick={() => copyLine(idx)} aria-label={`Copy item ${idx + 1}`} className={textButton}>Copy</button>
+                  {lines.length > 1 && <button type="button" onClick={() => removeLine(idx)} aria-label={`Remove item ${idx + 1}`} className={textButton}>Remove</button>}
+                </div>
               </div>
 
-              <div className="grid sm:grid-cols-2 gap-3">
-                <div className="sm:col-span-2">
-                  <Field label="Description *">
-                    <input required value={li.description} onChange={e => setLine(idx, "description", e.target.value)}
-                      className="input" placeholder="MacBook Pro 14-inch M4, 16GB RAM, 512GB SSD" />
-                  </Field>
-                </div>
-                <Field label="Part / SKU number">
-                  <input value={li.partNumber} onChange={e => setLine(idx, "partNumber", e.target.value)}
-                    className="input" placeholder="APPLE-MBP14-M4" />
-                </Field>
-                <Field label="Category">
-                  <input value={li.category} onChange={e => setLine(idx, "category", e.target.value)}
-                    className="input" placeholder={header.category || "IT Hardware"} />
-                </Field>
-              </div>
+              <LineFields value={li} units={units.map(u => u.label)} onChange={x => setLine(idx, x)} />
 
-              <div className="grid sm:grid-cols-3 gap-3">
-                <Field label="Goods or service?">
-                  <div className="flex gap-2">
-                    {(["GOODS", "SERVICES"] as const).map(t => (
-                      <button key={t} type="button" onClick={() => setLine(idx, "itemType", t)}
-                        className={`flex-1 py-2 rounded-lg text-xs font-medium border transition-all ${
-                          li.itemType === t ? "bg-brand/10 text-brand border-brand" : "bg-white border-gray-200 text-gray-500 hover:border-gray-300"
-                        }`}>
-                        {t === "GOODS" ? "Goods" : "Service"}
-                      </button>
-                    ))}
-                  </div>
-                </Field>
-                <Field label="Unit of measure">
-                  <select value={li.unit} onChange={e => setLine(idx, "unit", e.target.value)} className="input">
-                    <option value="">— Select unit —</option>
-                    {units.map(u => <option key={u.code} value={u.label}>{u.label}</option>)}
-                  </select>
-                </Field>
-                {li.itemType === "SERVICES" && (
-                  <Field label="Priced by">
-                    <div className="flex gap-2">
-                      {([["QUANTITY", "Quantity"], ["AMOUNT", "Fixed amount"]] as const).map(([t, label]) => (
-                        <button key={t} type="button" onClick={() => setLine(idx, "pricingType", t)}
-                          className={`flex-1 py-2 rounded-lg text-xs font-medium border transition-all ${
-                            li.pricingType === t ? "bg-brand/10 text-brand border-brand" : "bg-white border-gray-200 text-gray-500 hover:border-gray-300"
-                          }`}>
-                          {label}
-                        </button>
-                      ))}
-                    </div>
-                  </Field>
-                )}
-              </div>
-
-              {li.pricingType === "AMOUNT" ? (
-                <div className="grid grid-cols-2 gap-3">
-                  <Field label="Total amount *">
-                    <input required type="number" min="0.01" step="0.01" value={li.amount}
-                      onChange={e => setLine(idx, "amount", e.target.value)} className="input" placeholder="e.g. 50000 for a fixed-fee project" />
-                  </Field>
-                  <Field label="Tax rate (%)">
-                    <input type="number" min="0" max="100" step="0.1" value={li.taxRate}
-                      onChange={e => setLine(idx, "taxRate", e.target.value)} className="input" placeholder="0" />
-                  </Field>
-                </div>
-              ) : (
-                <div className="grid grid-cols-3 gap-3">
-                  <Field label="Quantity *">
-                    <input required type="number" min="0.01" step="0.01" value={li.quantity}
-                      onChange={e => setLine(idx, "quantity", e.target.value)} className="input" />
-                  </Field>
-                  <Field label="Unit price (leave empty if you don't know)">
-                    <input type="number" min="0" step="0.01" value={li.unitPrice}
-                      onChange={e => setLine(idx, "unitPrice", e.target.value)} className="input" />
-                  </Field>
-                  <Field label="Tax rate (%)">
-                    <input type="number" min="0" max="100" step="0.1" value={li.taxRate}
-                      onChange={e => setLine(idx, "taxRate", e.target.value)} className="input" placeholder="0" />
-                  </Field>
-                </div>
-              )}
-
-              {/* Inline supplier search — optional: leave blank to go out for quotes or let Procurement assign one */}
-              <div>
-                <label className="block text-xs font-medium text-gray-700 mb-1">
-                  Supplier <span className="text-gray-400 font-normal">(optional — leave blank if you&apos;re not sure)</span>
-                </label>
-                <div className="relative">
-                  {li.supplierId ? (
-                    /* Selected state — shows name with clear button */
-                    <div className="flex items-center justify-between border-2 border-green-400 bg-green-50 rounded-lg px-3 py-2.5">
-                      <div className="flex items-center gap-2">
-                        <div className="size-5 rounded-full bg-green-500 flex items-center justify-center shrink-0">
-                          <svg className="size-3 text-white" viewBox="0 0 12 12" fill="currentColor"><path d="M10 3L5 8.5 2 5.5"/><path d="M10 3L5 8.5 2 5.5" stroke="white" strokeWidth="1.5" fill="none" strokeLinecap="round"/></svg>
-                        </div>
-                        <span className="text-sm font-medium text-gray-900">{li.supplierSearch}</span>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="min-w-0">
+                  <label htmlFor={`supplier-${li.key}`} className="block text-sm text-gray-600">Supplier (optional)</label>
+                  <div onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setSupplierDropdown(s => (s.idx === idx ? { ...s, open: false } : s)); }} className="relative">
+                    {li.supplierId ? (
+                      <div className={`${field} flex items-center justify-between gap-3`}>
+                        <span id={`supplier-${li.key}`} className="min-w-0 truncate">{li.supplierSearch}</span>
+                        <button type="button" onClick={() => setLine(idx, { supplierId: "", supplierSearch: "", supplierEmail: "" })} aria-label={`Change supplier of item ${idx + 1}`} className={textButton}>Change</button>
                       </div>
-                      <button type="button" onClick={() => { setLine(idx, "supplierId", ""); setLine(idx, "supplierSearch", ""); }}
-                        className="text-xs text-gray-400 hover:text-red-500 transition-colors">
-                        Change
-                      </button>
-                    </div>
-                  ) : (
-                    /* Search state */
-                    <>
-                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-brand" />
-                      <input
-                        value={li.supplierSearch}
-                        onChange={e => { setLine(idx, "supplierSearch", e.target.value); setLine(idx, "supplierId", ""); }}
+                    ) : <>
+                      <input id={`supplier-${li.key}`} value={li.supplierSearch} autoComplete="off"
+                        onChange={e => { setLine(idx, { supplierSearch: e.target.value, supplierId: "" }); setSupplierDropdown({ idx, open: true }); }}
                         onFocus={() => setSupplierDropdown({ idx, open: true })}
-                        onBlur={() => setTimeout(() => setSupplierDropdown(s => ({ ...s, open: false })), 150)}
-                        className="w-full border-2 border-brand/30 focus:border-brand rounded-lg pl-9 pr-3.5 py-2.5 text-sm outline-none transition-colors placeholder:text-gray-400 bg-white"
-                        placeholder="Type a name. It can be someone new" />
+                        className={`${field} placeholder:text-gray-400`} placeholder="Type a name. It can be someone new" />
                       {supplierDropdown.idx === idx && supplierDropdown.open && (
-                        <div className="absolute top-full mt-1 w-full bg-white border border-gray-200 rounded-xl shadow-lg z-10 overflow-hidden">
+                        <div onMouseDown={e => e.preventDefault()} className="absolute top-full z-10 mt-1 w-full overflow-hidden rounded-lg border border-gray-200 bg-white shadow-lg">
                           {filteredSuppliers(li.supplierSearch).length === 0 ? (
                             <p className="px-3 py-3 text-sm text-gray-600">{li.supplierSearch.trim() ? <>&ldquo;{li.supplierSearch.trim()}&rdquo; isn&apos;t on file yet. Carry on, and we&apos;ll set them up as a new supplier.</> : "Type the supplier's name. It can be someone you haven't bought from before."}</p>
-                          ) : (
-                            filteredSuppliers(li.supplierSearch).map(s => (
-                              <button key={s.id} type="button"
-                                onClick={() => { setLine(idx, "supplierId", s.id); setLine(idx, "supplierSearch", s.name); setSupplierDropdown({ idx: -1, open: false }); }}
-                                className="w-full flex items-center gap-2.5 px-3 py-2.5 hover:bg-brand/5 text-left transition-colors border-b border-gray-50 last:border-0">
-                                <div className="size-7 rounded-lg bg-brand/10 flex items-center justify-center text-brand font-bold text-xs shrink-0">
-                                  {s.name[0].toUpperCase()}
-                                </div>
-                                <div>
-                                  <p className="text-sm font-medium text-gray-900">{s.name}</p>
-                                  {s.preferred && <span className="text-[11px] text-moss font-medium">★ Preferred supplier</span>}
-                                </div>
-                              </button>
-                            ))
-                          )}
+                          ) : filteredSuppliers(li.supplierSearch).map(s => (
+                            <button key={s.id} type="button" onClick={() => { setLine(idx, { supplierId: s.id, supplierSearch: s.name, supplierEmail: "" }); setSupplierDropdown({ idx: -1, open: false }); }}
+                              className="block w-full border-b border-gray-100 px-3 py-2.5 text-left text-sm text-gray-900 last:border-0 hover:bg-brand-soft">
+                              {s.name}{s.preferred && <span className="block text-gray-500">Preferred</span>}
+                            </button>
+                          ))}
                         </div>
                       )}
-                    </>
-                  )}
+                    </>}
+                  </div>
+                  {lines.length > 1 && li.supplierSearch.trim() && lines.some(x => x.supplierSearch.trim() !== li.supplierSearch.trim()) && <button type="button" onClick={() => setLines(lines.map(x => ({ ...x, supplierId: li.supplierId, supplierSearch: li.supplierSearch, supplierEmail: li.supplierEmail })))} className={`mt-1.5 text-left ${textButton}`}>Use for every item</button>}
                 </div>
+                {!li.supplierId && li.supplierSearch.trim() && <label className="block min-w-0 text-sm text-gray-600">New supplier&apos;s email (optional)<input type="email" value={li.supplierEmail} onChange={e => setLine(idx, { supplierEmail: e.target.value })} className={`${field} placeholder:text-gray-400`} placeholder="sales@example.com" /></label>}
+                <label className="block min-w-0 text-sm text-gray-600">Tax (%, optional)<input type="number" inputMode="decimal" min="0" max="100" step="0.1" value={li.taxRate} onChange={e => setLine(idx, { taxRate: e.target.value })} className={field} /></label>
+                {!li.service && <label className="block min-w-0 text-sm text-gray-600">Part number (optional)<input value={li.partNumber} maxLength={100} onChange={e => setLine(idx, { partNumber: e.target.value })} className={field} /></label>}
+                <label className="block min-w-0 text-sm text-gray-600">Contract number (optional)<input value={li.contractReference} maxLength={200} onChange={e => setLine(idx, { contractReference: e.target.value })} className={field} /></label>
               </div>
 
-              {!li.supplierId && li.supplierSearch.trim() && (
-                <Field label={`New supplier: ${li.supplierSearch.trim()}. Their email address, if you have it`}>
-                  <input type="email" value={li.supplierEmail} onChange={e => setLine(idx, "supplierEmail", e.target.value)} className="input" placeholder="sales@example.com" />
-                </Field>
-              )}
-
-              <div className="grid sm:grid-cols-2 gap-3">
-                <Field label="Contract ref">
-                  <input value={li.contractReference} onChange={e => setLine(idx, "contractReference", e.target.value)}
-                    className="input" placeholder="CTR-2026-001" />
-                </Field>
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <ItemCode charts={account.charts} whole={account.value} work={account.work} chosen={li.code} onChange={code => setLine(idx, { code })} />
+                <p className="ml-auto text-sm font-semibold text-gray-900">{money(lineTotals[idx]?.total ?? 0, header.currency)}</p>
               </div>
-
-              <ItemCode charts={account.charts} whole={account.value} work={account.work} chosen={li.code} onChange={code => setLines(prev => prev.map((l, i) => (i === idx ? { ...l, code } : l)))} />
-
-              <div className="flex justify-end pt-1 text-sm">
-                <span className="text-gray-400 mr-2">Line total:</span>
-                <span className="font-semibold text-gray-800">
-                  {money(lineTotals[idx]?.total ?? 0, header.currency)}
-                </span>
-              </div>
-            </div>
+            </li>
           ))}
+          </ol>
+          <div className="flex flex-wrap gap-2.5">
+            {[false, true].map(s => <button key={String(s)} type="button" disabled={lines.length >= 200} onClick={() => addLine(s)} className={`inline-flex items-center gap-1.5 ${secondary}`}><Plus aria-hidden="true" className="size-4" />{s ? "Add a service" : "Add goods"}</button>)}
+          </div>
+
+          <Section title={kind === "services" ? "Where the work happens" : "Delivery"}>
+            <div className="grid sm:grid-cols-2 gap-4">
+              <Field label={kind === "services" ? "Place (optional)" : "Deliver to"}>
+                {deliveryAddresses.length > 0 ? (
+                  <select value={header.deliveryLocation} onChange={e => setH("deliveryLocation", e.target.value)} className="input">
+                    <option value="">Not set</option>
+                    {header.deliveryLocation && !deliveryAddresses.some(d => d.label === header.deliveryLocation) && <option>{header.deliveryLocation}</option>}
+                    {deliveryAddresses.map(d => <option key={d.code} value={d.label}>{d.label}</option>)}
+                  </select>
+                ) : (
+                  <input value={header.deliveryLocation} onChange={e => setH("deliveryLocation", e.target.value)} className="input" placeholder="Address" />
+                )}
+              </Field>
+              {(kind !== "services" || !lines.some(l => l.startDate || l.endDate)) && <Field label={kind === "both" ? "Goods needed by" : "Needed by"}>
+                <input type="date" value={header.requiredDate} onChange={e => setH("requiredDate", e.target.value)} className="input" />
+              </Field>}
+            </div>
+          </Section>
 
           {/* Grand total */}
           <div className={`rounded-2xl p-5 border ${overBudget ? "border-red-200 bg-red-50" : "border-gray-200 bg-white"}`}>
@@ -654,11 +535,11 @@ function IntakeForm() {
               {lines.some(l => l.supplierSearch) && <ReviewRow label="Supplier" value={[...new Set(lines.map(l => l.supplierSearch.trim()).filter(Boolean))].join(", ")} />}
               {header.businessUnit && <ReviewRow label="Business unit" value={header.businessUnit} />}
               {header.department && <ReviewRow label="Department" value={header.department} />}
-              {header.costCenter && <ReviewRow label="Cost center" value={header.costCenter} />}
+              {header.costCenter && <ReviewRow label="Cost centre" value={header.costCenter} />}
               {codeText(null) && <ReviewRow label="Account code"><span className="text-right font-medium text-gray-800">{codeText(null)}</span></ReviewRow>}
               {header.project && <ReviewRow label="Project" value={header.project} />}
-              {header.requiredDate && <ReviewRow label="Required by" value={day(new Date(header.requiredDate))} />}
-              {header.deliveryLocation && <ReviewRow label="Delivery" value={header.deliveryLocation} />}
+              {payload().requiredDate && <ReviewRow label={kind === "both" ? "Goods needed by" : "Needed by"} value={day(new Date(header.requiredDate))} />}
+              {header.deliveryLocation && <ReviewRow label={kind === "services" ? "Where" : "Deliver to"} value={header.deliveryLocation} />}
               {header.budget && <ReviewRow label="Approved budget" value={money(Number(header.budget), header.currency)} />}
             </div>
             {header.businessJustification && (
@@ -681,28 +562,28 @@ function IntakeForm() {
             )}
           </div>
 
-          <div className="bg-white border border-gray-200 rounded-2xl overflow-hidden">
+          <div className="bg-white border border-gray-200 rounded-2xl overflow-x-auto">
             <div className="px-5 py-3.5 border-b border-gray-100">
-              <p className="font-semibold text-gray-900">{lines.length} line item{lines.length > 1 ? "s" : ""}</p>
+              <p className="font-semibold text-gray-900">{lines.length} item{lines.length > 1 ? "s" : ""}</p>
             </div>
             <table className="w-full text-sm">
               <thead><tr className="border-b border-gray-100 text-xs text-gray-500 text-left">
                 <th className="px-5 py-2.5 font-medium">Description</th>
                 <th className="px-5 py-2.5 font-medium">Type</th>
-                <th className="px-5 py-2.5 font-medium">Qty / Unit</th>
-                <th className="px-5 py-2.5 font-medium">Unit price</th>
+                <th className="px-5 py-2.5 font-medium">How much</th>
+                <th className="px-5 py-2.5 font-medium">Price each</th>
                 <th className="px-5 py-2.5 font-medium text-right">Total</th>
               </tr></thead>
               <tbody>
                 {lines.map((li, i) => (
                   <tr key={i} className="border-b border-gray-50 last:border-0">
-                    <td className="px-5 py-2.5 text-gray-800">{li.description}{li.code && <span className="block text-xs text-gray-500">{codeText(li.code)}</span>}</td>
-                    <td className="px-5 py-2.5 text-gray-500 text-xs">{li.itemType === "SERVICES" ? "Service" : "Goods"}</td>
+                    <td className="px-5 py-2.5 text-gray-800">{li.description}{linePeriod(li) && <span className="block text-xs text-gray-500">{linePeriod(li)}</span>}{li.service && li.scope.trim() && <span className="block whitespace-pre-line text-xs text-gray-500">{li.scope.trim()}</span>}{new Set(lines.map(l => l.supplierSearch.trim())).size > 1 && <span className="block text-xs text-gray-500">{li.supplierSearch.trim() ? `From ${li.supplierSearch.trim()}` : "No supplier chosen"}</span>}{li.code && <span className="block text-xs text-gray-500">{codeText(li.code)}</span>}</td>
+                    <td className="px-5 py-2.5 text-gray-500 text-xs">{li.service ? "Service" : "Goods"}</td>
                     <td className="px-5 py-2.5 text-gray-500">
-                      {li.pricingType === "AMOUNT" ? "Fixed amount" : `${li.quantity}${li.unit ? ` ${li.unit}` : ""}`}
+                      {howMuch({ quantity: li.quantity, unit: li.unit, pricingType: li.fixed ? "AMOUNT" : "QUANTITY" })}
                     </td>
                     <td className="px-5 py-2.5 text-gray-500">
-                      {li.pricingType === "AMOUNT" ? "—" : Number(li.unitPrice) > 0 ? money(Number(li.unitPrice), header.currency) : "Not known yet"}
+                      {li.fixed && Number(li.unitPrice) > 0 ? "—" : Number(li.unitPrice) > 0 ? money(Number(li.unitPrice), header.currency) : "Not known yet"}
                     </td>
                     <td className="px-5 py-2.5 text-gray-800 text-right font-medium">
                       {money(lineTotals[i]?.total ?? 0, header.currency)}
@@ -712,7 +593,7 @@ function IntakeForm() {
               </tbody>
               <tfoot>
                 <tr className="border-t border-gray-200">
-                  <td colSpan={4} className="px-5 py-3 text-right font-bold text-gray-900">Grand Total</td>
+                  <td colSpan={4} className="px-5 py-3 text-right font-bold text-gray-900">Total</td>
                   <td className="px-5 py-3 text-right font-bold text-gray-900">
                     {money(grandTotal, header.currency)}
                   </td>
@@ -754,6 +635,7 @@ function IntakeForm() {
         ) : <div />}
 
         {step === 0 && codeMissing && header.title.trim() && header.category.trim() && <p className="ml-auto mr-4 text-sm text-gray-600">{codeMissing}</p>}
+        {step === 1 && itemsMissing && <p className="ml-auto mr-4 text-sm text-gray-600">{itemsMissing}</p>}
         {step < STEPS.length - 1 ? (
           <button onClick={() => (step === 1 ? review() : setStep(s => s + 1))} disabled={!canProceed()}
             className="flex items-center gap-1.5 bg-brand text-white text-sm font-medium px-5 py-2.5 rounded-xl hover:bg-brand-hover transition-colors disabled:opacity-40">

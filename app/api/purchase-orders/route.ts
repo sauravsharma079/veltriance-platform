@@ -8,6 +8,7 @@ import { purchaseOrderScope } from "@/lib/permissions";
 import { problem } from "@/lib/errors";
 import { moduleGuard } from "@/lib/licensing";
 import { logAudit } from "@/lib/audit";
+import { dueDate, endFrom, inOrder, LINE_ORDER } from "@/lib/lines";
 import { withNumber } from "@/lib/numbering";
 import { aboutSchema, writeDirectOrder } from "@/lib/direct-order";
 import { money } from "@/lib/format";
@@ -52,8 +53,14 @@ const lineSchema = z.object({
   description: z.string().trim().min(1).max(300),
   quantity: z.number("Enter a quantity").positive("Quantities must be more than zero").max(9_999_999),
   unitPrice: z.number("Enter a price").min(0, "Prices can't be below zero").max(9_999_999_999),
+  itemType: z.enum(["GOODS", "SERVICES"]).default("GOODS"), pricingType: z.enum(["QUANTITY", "AMOUNT"]).default("QUANTITY"), unit: z.string().trim().max(50).optional(),
+  startDate: z.string().date().optional(), endDate: z.string().date().optional(), scope: z.string().trim().max(4000).optional(), // for services
   glAccount: z.string().trim().max(60).optional(),
   glCoaId: z.string().max(64).nullish(), glCoding: z.record(z.string().max(4), z.string().max(200)).nullish(), // only when it differs from the rest of the order
+}).refine(l => !l.startDate || !l.endDate || l.endDate >= l.startDate, "The work can't finish before it starts").transform(l => {
+  // One fixed price is always for one of something. Goods have no dates.
+  const { startDate: from, endDate: to, scope, ...rest } = l, work = l.itemType === "SERVICES", fixed = l.pricingType === "AMOUNT", quantity = fixed ? 1 : l.quantity;
+  return { ...rest, quantity, unit: fixed ? undefined : l.unit || undefined, ...(work && { startDate: from, endDate: to ?? endFrom(from ? new Date(from) : null, quantity, fixed ? null : l.unit)?.toISOString().slice(0, 10), scope: scope || undefined }) };
 });
 const createSchema = z.object({
   requisitionId: z.string().min(1).optional(),
@@ -124,10 +131,10 @@ export async function POST(req: NextRequest) {
         cxmlEndpoint: d.routingMethod === "CXML" ? d.supplierEmail : undefined,
         paymentTerms: d.paymentTerms || supplier?.paymentTerms || undefined,
         deliveryAddress: d.deliveryAddress || undefined, notes: d.notes || undefined,
-        expectedDelivery: d.expectedDelivery ? new Date(d.expectedDelivery) : undefined,
-        lineItems: { create: lines.map((l, i) => ({ description: l.description, quantity: l.quantity, unitPrice: l.unitPrice, lineTotal: l.lineTotal, glAccount: l.glAccount, supplierId: supplier?.id, ...(asked ? copyCode(asked.lineItems[i]) : codeFromRequest(requisition, l.description)) })) },
+        expectedDelivery: dueDate(d.expectedDelivery ? new Date(d.expectedDelivery) : null, lines) ?? undefined,
+        lineItems: { create: inOrder(lines).map((l, i) => ({ createdAt: l.createdAt, description: l.description, itemType: l.itemType, pricingType: l.pricingType, unit: l.unit, startDate: l.startDate ? new Date(l.startDate) : undefined, endDate: l.endDate ? new Date(l.endDate) : undefined, scope: l.scope, quantity: l.quantity, unitPrice: l.unitPrice, lineTotal: l.lineTotal, glAccount: l.glAccount, supplierId: supplier?.id, ...(asked ? copyCode(asked.lineItems[i]) : codeFromRequest(requisition, l.description)) })) },
       },
-      include: { supplier: { select: { id: true, name: true, contactEmail: true, contactName: true } }, requisition: { select: { requisitionNumber: true, title: true } }, lineItems: true },
+      include: { supplier: { select: { id: true, name: true, contactEmail: true, contactName: true } }, requisition: { select: { requisitionNumber: true, title: true } }, lineItems: { orderBy: LINE_ORDER } },
     });
     let po: Awaited<ReturnType<typeof save>>, asked: { requisitionId?: string; approved?: boolean } = {};
     if (requisition) po = await withNumber("ORDER", org.id, n => save(prisma, n, requisition!.id));

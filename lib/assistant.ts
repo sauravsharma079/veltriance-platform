@@ -22,7 +22,7 @@ import { ownChange, supplierRights } from "@/lib/supplier-rules";
 export type Found = { text: string; links: { label: string; href: string; detail?: string }[] };
 type Me = { id: string; role: string };
 
-const reqInclude = { requestor: { select: { name: true } }, approvalSteps: { include: { approver: { select: { name: true } } }, orderBy: { sequence: "asc" } }, purchaseOrders: { select: { id: true, poNumber: true, status: true, expectedDelivery: true, changes: WITH_APPROVAL.changes, supplier: { select: { name: true, status: true } } }, orderBy: { createdAt: "asc" } } } as const;
+const reqInclude = { lineItems: { select: { itemType: true } }, requestor: { select: { name: true } }, approvalSteps: { include: { approver: { select: { name: true } } }, orderBy: { sequence: "asc" } }, purchaseOrders: { select: { id: true, poNumber: true, status: true, expectedDelivery: true, changes: WITH_APPROVAL.changes, supplier: { select: { name: true, status: true } } }, orderBy: { createdAt: "asc" } } } as const;
 
 /** What a message is about. Pure. */
 export function intentOf(text: string): { kind: "record"; ref: string } | { kind: "mine" | "approvals" | "buy" | "receive" | "invoice" | "rules" | "unknown" } {
@@ -104,7 +104,7 @@ export async function look(org: Organization, me: Me, text: string, page: { supp
       return r && buys && canSeeRequisition(r, me, await activeDelegators(me.id)) ? { text: `${r.title}. ${headline(r)}.`, links: [{ label: `Open ${what.ref}`, href: `/dashboard/requisitions/${r.id}` }] } : none;
     }
     if (what.ref.startsWith("PO")) {
-      const o = await prisma.purchaseOrder.findFirst({ where: { organizationId: org.id, poNumber: what.ref, ...orderScopeFor(me) }, include: { supplier: { select: { name: true, status: true } }, createdBy: { select: { name: true } }, requisition: WITH_APPROVAL.requisition, changes: WITH_APPROVAL.changes } });
+      const o = await prisma.purchaseOrder.findFirst({ where: { organizationId: org.id, poNumber: what.ref, ...orderScopeFor(me) }, include: { supplier: { select: { name: true, status: true } }, createdBy: { select: { name: true } }, requisition: WITH_APPROVAL.requisition, changes: WITH_APPROVAL.changes, lineItems: { select: { itemType: true } } } });
       return o && buys ? { text: `${orderHeadline({ ...o, receipts: [], invoices: [] })}.`, links: [{ label: `Open ${what.ref}`, href: `/dashboard/purchase-orders/${o.id}` }] } : none;
     }
     const i = buyer && hasModule(org, "INVOICING") ? await prisma.invoice.findFirst({ where: { organizationId: org.id, internalNumber: what.ref }, select: { id: true, status: true, supplier: { select: { name: true } } } }) : null;

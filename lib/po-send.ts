@@ -3,6 +3,8 @@ import { prisma } from "@/lib/prisma";
 import { createClient } from "@/lib/supabase/server";
 import { logAudit } from "@/lib/audit";
 import { sendEmail } from "@/lib/email";
+import { money } from "@/lib/format";
+import { chargeFor, howMuch, LINE_ORDER, termsOf } from "@/lib/lines";
 import { sendBlocker, WITH_APPROVAL } from "@/lib/order-approval";
 import { vendorReadiness } from "@/lib/vendors";
 
@@ -36,7 +38,7 @@ export async function sendPurchaseOrder(opts: {
     where: { id: poId },
     include: {
       supplier: true,
-      lineItems: true,
+      lineItems: { orderBy: LINE_ORDER },
       organization: { select: { name: true } },
       requisition: WITH_APPROVAL.requisition,
       changes: WITH_APPROVAL.changes,
@@ -66,7 +68,7 @@ export async function sendPurchaseOrder(opts: {
     if (!toEmail) return { error: "No supplier email address on file. Add one before sending.", status: 422 };
 
     const linesSummary = po.lineItems
-      .map((li) => `  • ${li.description} — Qty: ${li.quantity}, Unit: ${li.unitPrice}, Total: ${li.lineTotal}`)
+      .map((li) => [`  • ${li.description}: ${li.pricingType === "AMOUNT" ? "fixed price" : `${howMuch(li)} at ${money(Number(li.unitPrice), po.currency)}${li.unit ? "" : " each"}`}, total ${money(Number(li.lineTotal), po.currency)}`, ...termsOf(li).map(t => `    ${t.replace(/\n/g, "\n    ")}`)].join("\n"))
       .join("\n");
 
     const emailBody = `
@@ -76,7 +78,7 @@ ${orderLabel} has been issued by ${po.organization.name}.
 
 PO Number: ${po.poNumber}${isChangeOrder ? `\nChange Order: #${po.changeOrderNumber + 1}` : ""}
 Currency:  ${po.currency}
-Total:     ${po.totalAmount}
+Total:     ${money(Number(po.totalAmount), po.currency)}
 Payment Terms: ${po.paymentTerms ?? "Standard"}
 
 Line Items:
@@ -145,6 +147,8 @@ ${opts.unsigned ? "" : `${actorName}\n`}${po.organization.name}
 
 // ── cXML Order Request builder ───────────────────────────────────────────────
 
+/** The standard codes for time, which is how services are counted. */
+const UOM: Record<string, string> = { hours: "HUR", days: "DAY", weeks: "WEE", months: "MON" };
 function buildCxmlOrderRequest(po: {
   poNumber: string;
   currency: string;
@@ -154,7 +158,7 @@ function buildCxmlOrderRequest(po: {
   notes: string | null;
   supplier: { name: string; contactEmail: string | null } | null;
   organization: { name: string };
-  lineItems: Array<{ description: string; quantity: unknown; unitPrice: unknown; lineTotal: unknown; glAccount: string | null }>;
+  lineItems: Array<{ description: string; quantity: unknown; unitPrice: unknown; lineTotal: unknown; glAccount: string | null; itemType: string; pricingType: string; unit: string | null; startDate: Date | null; endDate: Date | null; scope: string | null }>;
 }, isChangeOrder: boolean): string {
   const now = new Date().toISOString();
   const lines = po.lineItems
@@ -164,8 +168,8 @@ function buildCxmlOrderRequest(po: {
       <ItemID><SupplierPartID>${i + 1}</SupplierPartID></ItemID>
       <ItemDetail>
         <UnitPrice><Money currency="${escapeXml(po.currency)}">${li.unitPrice}</Money></UnitPrice>
-        <Description xml:lang="en">${escapeXml(li.description)}</Description>
-        <UnitOfMeasure>EA</UnitOfMeasure>
+        <Description xml:lang="en">${escapeXml([li.description, ...termsOf(li)].join(". "))}</Description>
+        <UnitOfMeasure>${UOM[chargeFor(li.pricingType === "AMOUNT", li.unit)] ?? "EA"}</UnitOfMeasure>
         <Classification domain="UNSPSC">44000000</Classification>
       </ItemDetail>
     </ItemIn>`

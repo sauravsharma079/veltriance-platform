@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { howMuch, LINE_ORDER, termsOf } from "@/lib/lines";
 import { prisma } from "@/lib/prisma";
 import { NOT_DEACTIVATED } from "@/lib/user-status";
 import { canActOnStep } from "@/lib/approval-matrix";
@@ -17,7 +18,7 @@ async function load(token: string) {
   const user = await prisma.user.findFirst({ where: { id: link.u, ...NOT_DEACTIVATED }, select: { id: true, name: true, role: true, organizationId: true } });
   const req = await prisma.requisition.findFirst({
     where: { id: link.r, organizationId: user?.organizationId ?? "-" },
-    include: { requestor: { select: { name: true } }, organization: { select: { name: true } }, approvalSteps: { orderBy: { sequence: "asc" } }, lineItems: { select: { description: true, quantity: true, unitPrice: true, lineTotal: true, supplier: { select: { name: true } } }, take: 15 } },
+    include: { requestor: { select: { name: true } }, organization: { select: { name: true } }, approvalSteps: { orderBy: { sequence: "asc" } }, lineItems: { orderBy: LINE_ORDER, select: { description: true, itemType: true, pricingType: true, unit: true, startDate: true, endDate: true, scope: true, quantity: true, unitPrice: true, lineTotal: true, supplier: { select: { name: true } } }, take: 15 } },
   });
   if (!user || !req) return null;
   const pending = req.approvalSteps.filter(s => s.status === "PENDING");
@@ -40,7 +41,7 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ token: str
       number: req.requisitionNumber, title: req.title, requestor: req.requestor.name, amount: Number(req.totalAmount), currency: req.currency, status: req.status,
       category: req.category, department: req.department, justification: req.businessJustification, neededBy: req.requiredDate, deliveryLocation: req.deliveryLocation,
       policyException: req.policyException, policyExceptionNote: req.policyExceptionNote,
-      lines: req.lineItems.map(l => ({ description: l.description, quantity: Number(l.quantity), unitPrice: Number(l.unitPrice), total: Number(l.lineTotal), supplier: l.supplier?.name ?? null })),
+      lines: req.lineItems.map(l => ({ description: l.description, quantity: Number(l.quantity), amount: howMuch(l), terms: termsOf(l), unitPrice: Number(l.unitPrice), total: Number(l.lineTotal), supplier: l.supplier?.name ?? null })),
     },
   });
 }

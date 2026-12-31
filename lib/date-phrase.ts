@@ -3,7 +3,7 @@
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
-const NUMBER: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, "couple of": 2, "a couple of": 2 };
+const NUMBER: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, "couple of": 2, "a couple of": 2 };
 const MONTH = "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
 
 const utc = (y: number, m: number, d: number) => new Date(Date.UTC(y, m, d));
@@ -55,4 +55,45 @@ export function parseRequiredDate(text: string | null | undefined, now = new Dat
 /** For a delivery date: a day already gone is a mistake, not a wish. */
 export function isPast(d: Date, now = new Date()): boolean {
   return d.getTime() < Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - 86_400_000; // a day's grace for time zones
+}
+
+// ─── When a service runs ─────────────────────────────────────────────────────
+
+export type Span = { n: number; unit: "day" | "week" | "month" | "year" };
+const SPAN = /(\bin\s+)?\b(\d+|a couple of|couple of|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)[ -](day|week|month|year)s?\b/g;
+
+/** The last day of something that starts on a day and runs for a while: six months from 1 February ends on 31 July. */
+export function lastDay(start: Date, { n, unit }: Span): Date {
+  const Y = start.getUTCFullYear(), M = start.getUTCMonth(), D = start.getUTCDate();
+  if (unit === "day" || unit === "week") return utc(Y, M, D + n * (unit === "week" ? 7 : 1) - 1);
+  const months = n * (unit === "year" ? 12 : 1), days = utc(Y, M + months + 1, 0).getUTCDate();
+  return D > days ? utc(Y, M + months, days) : utc(Y, M + months, D - 1);
+}
+
+/** Like a date something is needed by, except that "March" and "next month" mean the start of it. */
+function startIn(text: string, now: Date): Date | null {
+  const Y = now.getUTCFullYear(), M = now.getUTCMonth(), today = utc(Y, M, now.getUTCDate());
+  if (/\b(end|close) of\b/.test(text)) return parseRequiredDate(text, now);
+  if (/\bnext month\b/.test(text)) return utc(Y, M + 1, 1);
+  if (/\bnext year\b/.test(text)) return utc(Y + 1, 0, 1);
+  if (/\bnext week\b/.test(text)) return utc(Y, M, today.getUTCDate() + ((8 - today.getUTCDay()) % 7 || 7));
+  if (/\bnow|straight ?away|as soon as\b/.test(text)) return today;
+  const m = text.replace(/\b(may) (be|we|i|it)\b/g, "").match(new RegExp(`^\\D*?\\b${MONTH}\\b(?: (\\d{4}))?\\D*$`));
+  if (m) { const mo = MONTHS.indexOf(m[1].slice(0, 3)); return m[2] ? utc(+m[2], mo, 1) : mo === M ? today : utc(mo < M ? Y + 1 : Y, mo, 1); }
+  return parseRequiredDate(text, now);
+}
+
+/** "1 February to 31 July", "March for six months", "6 months". Whatever isn't said is null. */
+export function parsePeriod(text: string | null | undefined, now = new Date()): { start: Date | null; end: Date | null; span: Span | null } {
+  let s = (text ?? "").toLowerCase().replace(/[,.]/g, " ").replace(/(\d)(st|nd|rd|th)\b/g, "$1").replace(/\s+/g, " ").trim(), span: Span | null = null;
+  // "In two weeks" is when it starts. "Two weeks" is how long it lasts.
+  for (const m of s.matchAll(SPAN)) if (!m[1]) { const n = NUMBER[m[2]] ?? Number(m[2]); if (n > 0 && n <= 1000) { span = { n, unit: m[3] as Span["unit"] }; s = s.replace(m[0], " ").replace(/\bfor\s*$/, "").trim(); } break; }
+  const [from, ...rest] = s.split(/\s+(?:to|until|till|through|up to|ending|and ends?|-|–)\s+|^(?:to|until|till|up to|ending)\s+|\s*–\s*/), to = rest.join(" ").trim();
+  let end = to ? parseRequiredDate(to, now) : null, start = from.trim() ? startIn(from.trim(), now) : null;
+  // "1 to 15 March"
+  const bare = from.match(/^\D*(\d{1,2})\D*$/);
+  if (!start && bare && end) start = real(end.getUTCFullYear(), end.getUTCMonth(), +bare[1]);
+  if (start && end && end < start && !/\d{4}/.test(to)) end = utc(end.getUTCFullYear() + 1, end.getUTCMonth(), end.getUTCDate());
+  if (start && !end && span) end = lastDay(start, span);
+  return { start, end, span };
 }

@@ -12,7 +12,7 @@ export type MatchInput = {
     subtotal: number; taxAmount: number; totalAmount: number;
     lines: { poLineId: string | null; description: string; quantity: number; unitPrice: number; lineTotal: number }[];
   };
-  po: { supplierId: string | null; currency: string; status: string; subtotal?: number; taxAmount?: number; lines: { id: string; description: string; quantity: number; unitPrice: number; receivedQty: number }[] } | null;
+  po: { supplierId: string | null; currency: string; status: string; subtotal?: number; taxAmount?: number; lines: { id: string; description: string; quantity: number; unitPrice: number; receivedQty: number; /** Work, which gets done rather than received. */ service?: boolean }[] } | null;
   /** Quantity per PO line already sitting on OTHER live (not rejected) invoices. */
   invoicedElsewhere: Record<string, number>;
   /** Tax already billed on this PO by other live invoices. */
@@ -102,8 +102,8 @@ export function threeWayMatch(input: MatchInput): MatchResult {
       ok = false;
       add(pl.receivedQty === 0 ? "NOT_RECEIVED" : "OVER_INVOICED",
         pl.receivedQty === 0
-          ? `"${pl.description}": nothing has been received yet, so it can't be invoiced.`
-          : `"${pl.description}": invoiced ${l.quantity}${before ? ` (plus ${before} already billed)` : ""} but only ${pl.receivedQty} received.`, true, pl.id);
+          ? `"${pl.description}": ${pl.service ? "nobody has confirmed the work is done yet" : "nothing has been received yet"}, so it can't be invoiced.`
+          : `"${pl.description}": invoiced ${l.quantity}${before ? ` (plus ${before} already billed)` : ""} but only ${pl.receivedQty} ${pl.service ? "done" : "received"}.`, true, pl.id);
     }
     lines.push({ poLineId: pl.id, description: pl.description, ordered: pl.quantity, received: pl.receivedQty, invoicedBefore: before, invoicedNow: l.quantity, poUnitPrice: pl.unitPrice, invoiceUnitPrice: l.unitPrice, priceVariancePct: variance, ok });
   }

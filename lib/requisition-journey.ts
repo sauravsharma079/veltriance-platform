@@ -1,5 +1,6 @@
 import { currentStage } from "@/lib/requisition-access";
 import { ago, day } from "@/lib/format";
+import { kindOf } from "@/lib/lines";
 
 export type JourneyState = "done" | "now" | "next" | "stopped";
 export type JourneyItem = { key: string; state: JourneyState; title: string; detail?: string; quote?: string; href?: string };
@@ -9,10 +10,12 @@ type Req = {
   status: string; createdAt: Date; submittedAt: Date | null; requireSourcing: boolean; sourcingEventId: string | null;
   requestor: { name: string }; approvalSteps: Step[];
   purchaseOrders: { id: string; poNumber: string; status: string; expectedDelivery: Date | null; supplier: { name: string; status?: string } | null; /** Asked about and not decided yet. */ changes?: { id: string }[] }[];
+  lineItems?: { itemType: string }[];
   /** Who the items are to be bought from. */
   suppliers?: { id: string; name: string; status: string; portalInvitedAt: Date | null; portalSubmittedAt: Date | null }[];
 };
 
+const isWork = (r: Req) => !!r.lineItems?.length && kindOf(r.lineItems) === "services";
 export const STAGE: Record<string, string> = { MANAGER: "Manager approval", DIRECTOR: "Director approval", PROCUREMENT: "Procurement approval", FINANCE: "Finance approval", CUSTOM: "Approval" };
 export const OPEN_TO: Record<string, string> = { MANAGER: "any approver", DIRECTOR: "the Procurement team", PROCUREMENT: "the Procurement team", FINANCE: "an admin", CUSTOM: "an admin" };
 const names = (steps: Step[]) => {
@@ -50,7 +53,7 @@ export function journey(r: Req, links: { orders: boolean; sourcing: boolean }): 
   }
   if (r.purchaseOrders.length === 0) {
     const quoting = r.requireSourcing || !!r.sourcingEventId;
-    out.push({ key: "order", state: approved && !quoting ? "now" : "next", title: "Order", detail: approved && !quoting ? "Being raised" : undefined }, { key: "delivery", state: "next", title: "Delivery" });
+    out.push({ key: "order", state: approved && !quoting ? "now" : "next", title: "Order", detail: approved && !quoting ? "Being raised" : undefined }, { key: "delivery", state: "next", title: isWork(r) ? "The work" : "Delivery" });
     return out;
   }
   for (const p of r.purchaseOrders) out.push({
@@ -63,7 +66,7 @@ export function journey(r: Req, links: { orders: boolean; sourcing: boolean }): 
   const arrived = live.filter(p => p.status === "RECEIVED" || p.status === "CLOSED").length;
   const due = live.filter(p => !["RECEIVED", "CLOSED"].includes(p.status)).map(p => p.expectedDelivery).filter((d): d is Date => !!d).sort((a, b) => a.getTime() - b.getTime())[0];
   const some = arrived > 0 || live.some(p => p.status === "PARTIALLY_RECEIVED");
-  out.push({ key: "delivery", state: arrived === live.length ? "done" : live.every(p => p.status === "DRAFT") ? "next" : "now", title: "Delivery", detail: arrived === live.length ? "Everything has arrived" : [some ? "Partly delivered" : "", due ? `Due ${day(due)}` : ""].filter(Boolean).join(". ") || undefined });
+  out.push({ key: "delivery", state: arrived === live.length ? "done" : live.every(p => p.status === "DRAFT") ? "next" : "now", title: isWork(r) ? "The work" : "Delivery", detail: arrived === live.length ? (isWork(r) ? "Done" : "Everything has arrived") : [some ? (isWork(r) ? "Partly done" : "Partly delivered") : "", due ? `Due ${day(due)}` : ""].filter(Boolean).join(". ") || undefined });
   return out;
 }
 
@@ -79,9 +82,9 @@ export function headline(r: Req): string {
   if (r.purchaseOrders.length === 0) return r.requireSourcing || r.sourcingEventId ? "Approved. Suppliers are being asked to quote" : "Approved. The order is being raised";
   const live = r.purchaseOrders.filter(p => p.status !== "CANCELLED");
   if (live.length === 0) return "The order was cancelled";
-  if (live.every(p => p.status === "RECEIVED" || p.status === "CLOSED")) return "Delivered";
+  if (live.every(p => p.status === "RECEIVED" || p.status === "CLOSED")) return isWork(r) ? "Done" : "Delivered";
   const held = live.find(p => p.status === "DRAFT" && p.supplier?.status === "PENDING_APPROVAL");
   if (held && live.every(p => p.status === "DRAFT")) return `Approved. The order goes out once ${held.supplier!.name} is approved as a supplier`;
   if (live.every(p => p.status === "DRAFT") && live.some(p => p.changes?.length)) return "Approved, but the order costs more, so someone has to agree to that";
-  return live.every(p => p.status === "DRAFT") ? "Approved. The order hasn't been sent yet" : "Ordered, awaiting delivery";
+  return live.every(p => p.status === "DRAFT") ? "Approved. The order hasn't been sent yet" : isWork(r) ? "Ordered, and the work isn't finished yet" : "Ordered, awaiting delivery";
 }

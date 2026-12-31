@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { kindOf } from "@/lib/lines";
 import { prisma } from "@/lib/prisma";
 import { sendEmail } from "@/lib/email";
 import { publicBaseUrl } from "@/lib/contracts";
@@ -22,7 +23,7 @@ export function routeFor(issues: Pick<MatchIssue, "code" | "blocking">[], source
   return "goods";
 }
 
-const load = (organizationId: string, id: string) => prisma.invoice.findFirst({ where: { id, organizationId }, include: { supplier: { select: { name: true } }, createdBy: { select: { id: true, name: true } }, purchaseOrder: { select: { id: true, poNumber: true, createdById: true, requisition: { select: { requestorId: true } } } } } });
+const load = (organizationId: string, id: string) => prisma.invoice.findFirst({ where: { id, organizationId }, include: { supplier: { select: { name: true } }, createdBy: { select: { id: true, name: true } }, purchaseOrder: { select: { id: true, poNumber: true, createdById: true, lineItems: { select: { itemType: true } }, requisition: { select: { requestorId: true } } } } } });
 type Loaded = NonNullable<Awaited<ReturnType<typeof load>>>;
 const issuesOf = (i: { matchResult: unknown }) => ((i.matchResult as { issues?: MatchIssue[] } | null)?.issues ?? []).filter(x => x.blocking);
 const routeNow = (i: Loaded | null): Route | null => (i?.status === "EXCEPTION" ? routeFor(issuesOf(i), i.source) : null);
@@ -80,17 +81,18 @@ export const invoiceResolver: AgentDef = {
       if (!inv || !route || route === "person") continue;
       const tool = route === "return" ? "return_invoice" : "ask_about_invoice";
       if (asked.some(a => { const x = a.input as { invoiceId?: string; about?: string }; return x.invoiceId === id && (route === "return" ? !x.about : x.about === route); })) continue;
+      const work = !!inv.purchaseOrder && kindOf(inv.purchaseOrder.lineItems) === "services";
       const wrong = issuesOf(inv).filter(i => route === "goods" || THEIR_FIX.includes(i.code)).map(i => i.message), list = wrong.map(m => `  • ${m}`).join("\n");
       if (route === "return") actions.push({ tool, why: `Invoice ${inv.invoiceNumber} from ${inv.supplier.name} doesn't agree with the order`, input: { invoiceId: id, invoiceNumber: inv.invoiceNumber, supplierName: inv.supplier.name, reason: wrong.join(" ").slice(0, 1500) } });
       else {
         const person = route === "check_entry" ? inv.createdBy : await prisma.user.findFirst({ where: { id: inv.purchaseOrder?.requisition?.requestorId ?? inv.purchaseOrder?.createdById ?? "", organizationId: ctx.organizationId }, select: { id: true, name: true } });
         if (!person || (route === "goods" && !inv.purchaseOrder)) continue;
         actions.push({
-          tool, why: route === "goods" ? `Invoice ${inv.invoiceNumber} is waiting for the delivery on ${inv.purchaseOrder!.poNumber} to be recorded` : `Invoice ${inv.invoiceNumber} from ${inv.supplier.name} may have been typed in wrongly`,
+          tool, why: route === "goods" ? `Invoice ${inv.invoiceNumber} is waiting for the ${work ? "work" : "delivery"} on ${inv.purchaseOrder!.poNumber} to be recorded` : `Invoice ${inv.invoiceNumber} from ${inv.supplier.name} may have been typed in wrongly`,
           input: {
             invoiceId: id, about: route, personId: person.id, personName: person.name,
-            subject: route === "goods" ? `Has ${inv.purchaseOrder!.poNumber} arrived? ${inv.supplier.name} has sent the bill` : `Please check invoice ${inv.invoiceNumber} from ${inv.supplier.name}`,
-            body: route === "goods" ? `${inv.supplier.name} has sent invoice ${inv.invoiceNumber} for ${inv.purchaseOrder!.poNumber}. It can't be paid until the delivery is recorded:\n${list}` : `You entered invoice ${inv.invoiceNumber} from ${inv.supplier.name}, and it doesn't agree with the order:\n${list}\n\nPlease compare it with the original. If it was typed in wrongly, reject it and enter it again. If it's what the supplier sent, ask them for a corrected invoice.`,
+            subject: route === "goods" ? `${work ? `Is the work on ${inv.purchaseOrder!.poNumber} done?` : `Has ${inv.purchaseOrder!.poNumber} arrived?`} ${inv.supplier.name} has sent the bill` : `Please check invoice ${inv.invoiceNumber} from ${inv.supplier.name}`,
+            body: route === "goods" ? `${inv.supplier.name} has sent invoice ${inv.invoiceNumber} for ${inv.purchaseOrder!.poNumber}. It can't be paid until ${work ? "someone confirms the work is done" : "the delivery is recorded"}:\n${list}` : `You entered invoice ${inv.invoiceNumber} from ${inv.supplier.name}, and it doesn't agree with the order:\n${list}\n\nPlease compare it with the original. If it was typed in wrongly, reject it and enter it again. If it's what the supplier sent, ask them for a corrected invoice.`,
           },
         });
       }

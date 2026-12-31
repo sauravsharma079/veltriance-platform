@@ -1,4 +1,5 @@
 import { ago, day } from "@/lib/format";
+import { kindOf } from "@/lib/lines";
 import { approvalOf, isOver } from "@/lib/order-approval";
 import type { JourneyItem } from "@/lib/requisition-journey";
 
@@ -10,7 +11,10 @@ type Order = {
   createdBy: { name: string }; supplier: { name: string; status?: string } | null;
   receipts: { id: string; receiptNumber: string; receivedAt: Date; receivedBy: { name: string }; rejected: number }[];
   invoices: { status: string }[];
+  lineItems?: { itemType: string }[];
 };
+/** Goods arrive, and work gets done. An order with both talks about delivery, which covers them. */
+const isWork = (o: Order) => !!o.lineItems?.length && kindOf(o.lineItems) === "services";
 const LATE = 86_400_000;
 export const daysLate = (o: { status: string; expectedDelivery: Date | null }, now = new Date()) =>
   o.expectedDelivery && ["SENT", "ACKNOWLEDGED", "PARTIALLY_RECEIVED"].includes(o.status) && now.getTime() - o.expectedDelivery.getTime() > LATE ? Math.floor((now.getTime() - o.expectedDelivery.getTime()) / LATE) : 0;
@@ -20,15 +24,15 @@ const approval = (o: Order) => (o.requisition === undefined ? "given" : approval
 
 export function orderHeadline(o: Order, now = new Date()): string {
   const who = o.supplier?.name ?? "the supplier", late = daysLate(o, now);
-  const overdue = late ? `. Delivery is ${late} day${late === 1 ? "" : "s"} late` : "";
+  const overdue = late ? `. ${isWork(o) ? "The work" : "Delivery"} is ${late} day${late === 1 ? "" : "s"} late` : "";
   switch (o.status) {
     case "DRAFT": if (approval(o) === "waiting") return `Waiting for approval${o.supplier ? ` before it goes to ${who}` : ""}`;
       if (approval(o) === "needed") return isOver(whole(o)) ? "Costs more than was approved, so it can't be sent yet" : "Nobody has approved this yet";
       return o.supplier?.status === "PENDING_APPROVAL" ? `Waiting for ${who} to be approved as a supplier` : o.supplier ? `Ready to send to ${who}` : "Choose a supplier, then send it";
     case "SENT": return `Sent to ${who}, waiting for them to confirm${overdue}`;
     case "ACKNOWLEDGED": return `${who} confirmed it${overdue || (o.expectedDelivery ? `. Due ${day(o.expectedDelivery)}` : "")}`;
-    case "PARTIALLY_RECEIVED": return `Some of it has arrived from ${who}${overdue}`;
-    case "RECEIVED": return "Everything has arrived";
+    case "PARTIALLY_RECEIVED": return `${isWork(o) ? `${who} has done part of the work` : o.lineItems && kindOf(o.lineItems) === "both" ? `Part of it is delivered by ${who}` : `Some of it has arrived from ${who}`}${overdue}`;
+    case "RECEIVED": return isWork(o) ? "The work is done" : o.lineItems && kindOf(o.lineItems) === "both" ? "Everything is delivered" : "Everything has arrived";
     case "CLOSED": return "Finished";
     case "CANCELLED": return "Cancelled";
     default: return "";
@@ -50,7 +54,7 @@ export function orderJourney(o: Order, invoicing: boolean, now = new Date()): Jo
 
   const late = daysLate(o, now);
   out.push({
-    key: "delivered", title: "Delivered", state: delivered ? "done" : confirmed || o.receipts.length > 0 ? "now" : "next",
+    key: "delivered", title: isWork(o) ? "Work done" : "Delivered", state: delivered ? "done" : confirmed || o.receipts.length > 0 ? "now" : "next",
     detail: [...[...o.receipts].reverse().map(r => `${r.receiptNumber}: ${r.receivedBy.name}, ${ago(r.receivedAt, now)}${r.rejected ? `, ${r.rejected} rejected` : ""}`), ...(delivered ? [] : [late ? `${late} day${late === 1 ? "" : "s"} late` : o.expectedDelivery ? `Due ${day(o.expectedDelivery)}` : ""])].filter(Boolean).join(". ") || undefined,
   });
   if (invoicing) {

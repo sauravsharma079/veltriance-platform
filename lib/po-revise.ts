@@ -4,6 +4,7 @@ import { rematchInvoicesForPo } from "@/lib/invoicing";
 import { LIVE_ORDER } from "@/lib/order-status";
 import { sendPurchaseOrder } from "@/lib/po-send";
 import { errorDetail, errorMessage } from "@/lib/errors";
+import { LINE_ORDER } from "@/lib/lines";
 
 export type Revision = { paymentTerms?: string; deliveryAddress?: string; notes?: string; expectedDelivery?: Date | null; lineItems: { id: string; quantity: number; unitPrice: number }[] };
 type Line = { id: string; description: string; pricingType: string; quantity: number; unitPrice: number; receivedQty: number };
@@ -33,7 +34,7 @@ export function planRevision(lines: Line[], tax: number, changes: Revision["line
  */
 export async function reviseOrder(opts: { organizationId: string; actor: { id: string; name: string }; poId: string; revision: Revision; /** Set when someone has just approved a bigger total. */ approvedTotal?: number }): Promise<{ status: number; json: unknown }> {
   const { organizationId, actor, poId, revision: v } = opts;
-  const po = await prisma.purchaseOrder.findFirst({ where: { id: poId, organizationId }, include: { lineItems: true } });
+  const po = await prisma.purchaseOrder.findFirst({ where: { id: poId, organizationId }, include: { lineItems: { orderBy: LINE_ORDER } } });
   if (!po) return { status: 404, json: { error: "Not found" } };
   if (!LIVE_ORDER.includes(po.status)) return { status: 422, json: { error: po.status === "DRAFT" ? "This order hasn't been sent yet, so just edit it" : "This order can't be changed any more" } };
 

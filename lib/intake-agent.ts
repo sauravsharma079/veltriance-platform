@@ -6,7 +6,8 @@ import { errorDetail } from "@/lib/errors";
 import { hasModule } from "@/lib/licensing";
 import { llmJson, llmConfigured } from "@/lib/agents/llm";
 import { withNumber } from "@/lib/numbering";
-import { isPast, parseRequiredDate } from "@/lib/date-phrase";
+import { isPast, parsePeriod, parseRequiredDate } from "@/lib/date-phrase";
+import { endFrom, howMuch, inOrder, periodOf } from "@/lib/lines";
 import { publicBaseUrl } from "@/lib/contracts";
 import { signLink } from "@/lib/signed-links";
 import { carry } from "@/lib/inbound-verify";
@@ -65,6 +66,8 @@ export async function handleIntakeMessage(opts: { channel: "email" | "slack"; se
   try { x = await llmJson({ system: `You turn a colleague's message into a purchase request. ${readingRules(facts)}\n- "understood" is false if there is no request in it.`, messages: [{ role: "user", content: body }], schema: extractionSchema, maxTokens: 1500 }); }
   catch (e) { console.error("[intake-agent]", errorDetail(e)); return { text: "I couldn't work that out just now. Please try again in a few minutes, or raise it in the app." }; }
 
+  // One price for a whole job is always a service.
+  x.lines = x.lines.map(l => ({ ...l, service: !!(l.service || l.fixed) }));
   const guess = categories.find(c => c.toLowerCase() === (x.category ?? "").toLowerCase()) ?? null, questions = await questionsFor(orgId, guess);
   if (x.requiredDate && namesEvent(x.requiredDate, body)) x.requiredDate = null;
   const { category, problems } = missingFrom(x, categories, questions, !!opts.earlier);
@@ -78,6 +81,17 @@ export async function handleIntakeMessage(opts: { channel: "email" | "slack"; se
   if (wrong) problems.push("the supplier's own email address, because the one you gave belongs to a colleague");
   const when = parseRequiredDate(x.requiredDate);
   if (x.requiredDate && when && isPast(when)) problems.push(`a later date, because ${x.requiredDate} has passed`);
+  // When each service runs, and who an item comes from when that's not who the rest come from.
+  const lost: string[] = [];
+  const own = await Promise.all(x.lines.map(async l => {
+    const p = l.service ? parsePeriod([l.startDate, l.endDate && !parsePeriod(l.endDate).span ? `to ${l.endDate}` : l.endDate].filter(Boolean).join(" ")) : null;
+    const start = p?.start && !isPast(p.start) ? p.start : null, end = p?.end && !isPast(p.end) ? p.end : endFrom(start, l.quantity, l.fixed ? null : l.unit);
+    const from = l.supplierName && l.supplierName.toLowerCase() !== x.supplierName?.toLowerCase() ? await findSupplier(orgId, l.supplierName, null) : null;
+    if (from && from.kind !== "match") lost.push(`${l.supplierName}, for "${l.description}"`);
+    return { startDate: start, endDate: end && (!start || end >= start) ? end : null, scope: l.service ? l.scope : null, supplierId: from?.kind === "match" ? from.supplier.id : null, elsewhere: !!from };
+  }));
+  // Only one new supplier can be set up from a message. Two would leave an item with the wrong one.
+  if (lost.length && (who?.kind === "new" || who?.kind === "choose")) problems.push(`one supplier for all of it, because I can't set up two new ones from a message. You can choose one for each item in the app`);
   const title = x.title || x.lines[0]?.description || opts.subject || "Your request";
   if (problems.length) {
     const said = `I understood "${title}" but I still need ${problems.join("; ")}.`;
@@ -100,14 +114,15 @@ export async function handleIntakeMessage(opts: { channel: "email" | "slack"; se
         requestorId: user.id, department: user.department, businessUnit: user.businessUnit, costCenter: centre ?? user.costCenter, currency, totalAmount: total, taxAmount: 0,
         deliveryLocation: x.deliveryLocation, requiredDate: when, businessJustification: x.reason,
         customFieldAnswers: { ...answers, ...(added && { [NEW_SUPPLIER]: added }) } as Prisma.InputJsonValue,
-        lineItems: { create: lines.map(l => ({ description: l.description, unit: l.unit || undefined, quantity: l.quantity, unitPrice: l.unitPrice, lineTotal: l.lineTotal, taxRate: 0, taxAmount: 0, itemType: l.service ? "SERVICES" as const : "GOODS" as const, pricingType: l.fixed ? "AMOUNT" as const : "QUANTITY" as const, supplierId: who?.kind === "match" ? who.supplier.id : undefined })) },
+        lineItems: { create: inOrder(lines).map((l, i) => ({ createdAt: l.createdAt, startDate: own[i].startDate, endDate: own[i].endDate, scope: own[i].scope, description: l.description, unit: l.unit || undefined, quantity: l.quantity, unitPrice: l.unitPrice, lineTotal: l.lineTotal, taxRate: 0, taxAmount: 0, itemType: l.service ? "SERVICES" as const : "GOODS" as const, pricingType: l.fixed ? "AMOUNT" as const : "QUANTITY" as const, supplierId: own[i].supplierId ?? (who?.kind === "match" && !own[i].elsewhere ? who.supplier.id : undefined) })) },
       },
     }));
     reqId = created.id; number = created.requisitionNumber;
     await logAudit({ organizationId: orgId, userId: user.id, userName: user.name, action: "CREATED", entity: "REQUISITION", entityId: created.id, entityLabel: number, details: { channel: opts.channel, total } });
   }
   const link = `${publicBaseUrl(opts.origin)}/intake-confirm/${signLink("intake-confirm", { r: reqId, u: user.id }, 3)}`;
-  const items = lines.map(l => `  • ${l.quantity}${l.unit ? ` ${l.unit}` : ""} × ${l.description}${l.unitPrice ? ` @ ${currency} ${l.unitPrice.toLocaleString("en-IN")}` : ", price to be confirmed"}`).join("\n");
+  const items = lines.map((l, i) => `  • ${l.fixed ? `${l.description}, fixed price` : `${howMuch({ ...l, pricingType: null })} × ${l.description}`}${periodOf(own[i]) ? `, ${periodOf(own[i])!.replace(/^(From|Until)/, w => w.toLowerCase())}` : ""}${l.unitPrice ? ` @ ${currency} ${l.unitPrice.toLocaleString("en-IN")}` : ", price to be confirmed"}`).join("\n");
   const from = who?.kind === "match" ? `Supplier: ${who.supplier.name}${who.supplier.status === "PENDING_APPROVAL" ? " (still being set up)" : ""}\n` : x.supplierName ? `Supplier: ${x.supplierName}. They're new, so setting them up starts when you confirm.\n` : "";
-  return { requisitionNumber: number, link, text: `I've prepared ${number}: ${title}\n${items}\nTotal ${currency} ${total.toLocaleString("en-IN")}, ${category}\n${from}\nNothing is sent for approval until you confirm:\n${link}\n\nIt's also saved as a draft in the app, where you can change it first.` };
+  const unknown = lost.length ? `I couldn't match ${lost.join(" or ")} to a supplier on file, so open the draft in the app to choose who that comes from.\n` : "";
+  return { requisitionNumber: number, link, text: `I've prepared ${number}: ${title}\n${items}\nTotal ${currency} ${total.toLocaleString("en-IN")}, ${category}\n${from}${unknown}\nNothing is sent for approval until you confirm:\n${link}\n\nIt's also saved as a draft in the app, where you can change it first.` };
 }

@@ -19,12 +19,14 @@ type Profile = { id: string; name: string; role: "REQUESTOR" | "APPROVER" | "PRO
 
 // ─── What the browser sends back ─────────────────────────────────────────────
 
+const isoDay = z.union([z.literal(""), z.string().date("That isn't a date")]).nullish().transform(v => v || null);
 const short = (n: number) => z.string().max(n).nullable().default(null);
 export const draftSchema = z.object({
   title: short(200), category: short(200), currency: z.string().regex(/^[A-Z]{3}$/), priority: z.enum(["LOW", "MEDIUM", "HIGH", "CRITICAL"]).default("MEDIUM"),
-  lines: z.array(z.object({ description: z.string().max(300), quantity: z.number().positive().max(9_999_999).nullable(), unit: short(50), unitPrice: z.number().nonnegative().max(9_999_999_999).nullable(), service: z.boolean(), fixed: z.boolean(), sku: short(100).optional(), supplierId: short(64).optional(), supplierName: short(200).optional() })).max(50),
+  lines: z.array(z.object({ description: z.string().max(300), quantity: z.number().positive().max(9_999_999).nullable(), unit: short(50), unitPrice: z.number().nonnegative().max(9_999_999_999).nullable(), service: z.boolean(), fixed: z.boolean(), sku: short(100).optional(), supplierId: short(64).optional(), supplierName: short(200).optional(),
+    supplierEmail: short(200).optional(), startDate: isoDay, endDate: isoDay, scope: short(2000).optional() })).max(50),
   supplier: z.discriminatedUnion("kind", [z.object({ kind: z.literal("file"), id: z.string().max(64), name: z.string().max(200), pending: z.boolean() }), z.object({ kind: z.literal("new"), name: z.string().max(200), email: short(200) }), z.object({ kind: z.literal("find") })]).nullable(),
-  unclear: z.object({ name: z.string().max(200), options: z.array(z.object({ id: z.string().max(64), name: z.string().max(200) })).max(10) }).nullable(),
+  unclear: z.object({ name: z.string().max(200), options: z.array(z.object({ id: z.string().max(64), name: z.string().max(200) })).max(10), line: z.number().int().min(0).max(49).optional() }).nullable(),
   requiredDate: short(20), deliveryLocation: short(500), costCenter: short(200), reason: short(1000),
   answers: z.record(z.string().max(100), z.union([z.string().max(2000), z.number(), z.boolean()])).default({}), skipped: z.array(z.string().max(80)).max(200).default([]),
   chart: z.string().max(64).nullish(), codes: z.record(z.string().max(4), z.string().max(200)).optional(),
@@ -82,22 +84,24 @@ const nz = z.string().trim().nullish().catch(null);
 export const heardSchema = z.object({
   understood: z.boolean().default(true), title: nz, category: nz, currency: nz, supplierName: nz, supplierEmail: nz, requiredDate: nz, deliveryLocation: nz, costCenter: nz, reason: nz,
   priority: z.enum(["LOW", "MEDIUM", "HIGH", "CRITICAL"]).nullish().catch(null),
-  lines: z.array(z.object({ description: z.string().trim().min(1).max(300), quantity: z.number().nullish().catch(null), unit: nz, unitPrice: z.number().nullish().catch(null), service: z.boolean().nullish().catch(null), fixed: z.boolean().nullish().catch(null), currency: nz })).max(50).nullish().transform(v => v ?? []),
+  lines: z.array(z.object({ description: z.string().trim().min(1).max(300), quantity: z.number().nullish().catch(null), unit: nz, unitPrice: z.number().nullish().catch(null), service: z.boolean().nullish().catch(null), fixed: z.boolean().nullish().catch(null), currency: nz, supplierName: nz, startDate: nz, endDate: nz, scope: nz })).max(50).nullish().transform(v => v ?? []),
   answers: z.record(z.string(), z.unknown()).nullish().transform(v => v ?? {}),
 });
 
 /** The instructions for reading a purchase request, shared by the assistant and by requests sent by email or Slack. */
 export function readingRules(f: Pick<Facts, "categories" | "addresses" | "costCenters" | "questions">): string {
   return `Reply with ONLY a JSON object:
-{"understood": boolean, "title": string|null, "category": string|null, "currency": string|null, "supplierName": string|null, "supplierEmail": string|null, "requiredDate": string|null, "deliveryLocation": string|null, "costCenter": string|null, "priority": "LOW"|"MEDIUM"|"HIGH"|"CRITICAL"|null, "reason": string|null, "lines": [{"description": string, "quantity": number|null, "unit": string|null, "unitPrice": number|null, "service": boolean, "fixed": boolean, "currency": string|null}], "answers": {}}
+{"understood": boolean, "title": string|null, "category": string|null, "currency": string|null, "supplierName": string|null, "supplierEmail": string|null, "requiredDate": string|null, "deliveryLocation": string|null, "costCenter": string|null, "priority": "LOW"|"MEDIUM"|"HIGH"|"CRITICAL"|null, "reason": string|null, "lines": [{"description": string, "quantity": number|null, "unit": string|null, "unitPrice": number|null, "service": boolean, "fixed": boolean, "currency": string|null, "supplierName": string|null, "startDate": string|null, "endDate": string|null, "scope": string|null}], "answers": {}}
 Rules:
 - Never invent anything. Use null for whatever isn't stated, above all prices, quantities and suppliers.
-- "lines": one for each different thing. "description" is only the thing itself, with any brand or detail they gave, e.g. "Laptop, 16 GB". "unit" is for things that are measured (kg, litres, hours, months) and null for things that are counted. "unitPrice" is for ONE unit: if a total is given for N units, divide it. Write amounts out in full: 60k is 60000, 1.5 lakh is 150000, 2 crore is 20000000. "service" is true for work rather than goods. "fixed" is true only for one agreed price for a whole job. For a price range, use the higher figure.
+- "lines": one for each different thing. "description" is only the thing itself, with any brand or detail they gave, e.g. "Laptop, 16 GB". "unit" is for things that are measured (kg, litres, hours, months) and null for things that are counted. "unitPrice" is for ONE unit: if a total is given for N units, divide it. Write amounts out in full: 60k is 60000, 1.5 lakh is 150000, 2 crore is 20000000. "service" is true for work people do (cleaning, training, installation, consulting) and false for goods. Goods and services in one message are separate lines: "5 ACs and their installation" is two. "fixed" is true only for one agreed price for a whole job. For a price range, use the higher figure.
 - A price per month, week or year with a stated length: "quantity" is how many times how long, and "unit" says so. "3 Slack seats at 10 a month for a year" is description "Slack seat, 3 for 12 months", quantity 36, unit "seat-months", unitPrice 10. "Garden upkeep for 4 months, 9,000 a month" is description "Garden upkeep", quantity 4, unit "months", unitPrice 9000.
 - If something is wanted regularly with no end given, add that to its description and keep the quantity for one time: "8 kg sugar every month" is description "Sugar, every month", quantity 8, unit "kg".
+- For a service only: "startDate" is when the work starts and "endDate" when it ends or how long it lasts, in their words but in English, e.g. "1 March" and "6 months". "scope" is what the work includes, if they list it. The supplier reads it, so never put prices, budgets or reasons in it. All three are null for goods.
+- A line's own "supplierName": only when that line comes from someone else than the rest, e.g. "laptops from Dell, setup by TechServe" gives "Dell" and "TechServe" on their lines and null for the whole request. Otherwise null.
 - "currency": the ISO code, only if a currency or its sign is stated. Each line has its own "currency": the one stated with THAT line's price, or null. Never convert.
 - "supplierName": who they want to buy from, wherever it's mentioned, e.g. "Dell" in "10 laptops and 5 mice from Dell, 60k each".
-- "requiredDate": when they need it, in their words but in English, e.g. "next month" or "15 March". Don't work out the date. When an event takes place isn't when they need it: "for the June fair" gives null. The message may be in another language or a mix.
+- "requiredDate": when they need it, in their words but in English, e.g. "next month" or "15 March". When a service starts goes in "startDate" instead. Don't work out the date. When an event takes place isn't when they need it: "for the June fair" gives null. The message may be in another language or a mix.
 - "title": a short name for the request, at most 80 characters.
 - "reason": who or what it's for, in a few words, if they say: "for the new joiners" gives "For the new joiners".
 - "category": ${f.categories.length ? `exactly one of these, the best fit for the main item, or null if none fits: ${JSON.stringify(f.categories.slice(0, 80))}` : "a short general label"}.
@@ -106,31 +110,44 @@ ${f.addresses.length ? `- "deliveryLocation": one of ${JSON.stringify(f.addresse
 
 async function hear(message: string, d: Draft, asked: string | null, question: string | null, f: Facts): Promise<{ heard: Heard; clear: boolean }> {
   if (llmConfigured()) try {
-    const known = { title: d.title, category: d.category, currency: d.currency, supplierName: d.supplier && d.supplier.kind !== "find" ? d.supplier.name : null, requiredDate: d.requiredDate, deliveryLocation: d.deliveryLocation, costCenter: d.costCenter, reason: d.reason, lines: d.lines.map(({ description, quantity, unit, unitPrice, service, fixed }) => ({ description, quantity, unit, unitPrice, service, fixed })) };
+    const known = { title: d.title, category: d.category, currency: d.currency, supplierName: d.supplier && d.supplier.kind !== "find" ? d.supplier.name : null, requiredDate: d.requiredDate, deliveryLocation: d.deliveryLocation, costCenter: d.costCenter, reason: d.reason, lines: d.lines.map(({ description, quantity, unit, unitPrice, service, fixed, supplierName, startDate, endDate, scope }) => ({ description, quantity, unit, unitPrice, service, fixed, ...(supplierName && { supplierName }), ...(startDate && { startDate }), ...(endDate && { endDate }), ...(scope && { scope }) })) };
     const x = await llmJson({
       system: `You help a colleague write a purchase request by keeping its details up to date. ${readingRules(f)}
 - You're given the request so far. "lines" must be the COMPLETE list after their message: keep the lines they didn't mention exactly as they are, change what they changed, leave out what they removed. Every other field is null unless THIS message sets or changes it.
 - "understood" is false if the message says nothing about the purchase.`,
       messages: [{ role: "user", content: `Request so far: ${JSON.stringify(known)}\n${question ? `They were just asked: ${question}\n` : ""}Their message: ${JSON.stringify(message)}` }],
-      schema: heardSchema, maxTokens: 1500,
+      schema: heardSchema, maxTokens: 2500,
     });
     return { heard: x, clear: x.understood };
   } catch (e) { console.error("[intake assist] reading by pattern instead:", errorDetail(e)); }
   const p = hearByPattern(message, f);
-  // Patterns can't tell a new item from an answer they don't recognise, so after the first message they leave the items alone.
-  if (d.lines.length) { p.lines = []; if (d.lines.some(l => l.unitPrice != null)) p.currency = null; if (asked !== "reason") p.reason = null; }
+  // Patterns can't tell a new item from an answer they don't recognise, so after the first message only "add…" and "also…" bring more.
+  const more = d.lines.length > 0 && /^\s*(please\s+)?(add|also|plus|and)\b/i.test(message) ? (p.lines ?? []) : [];
+  if (d.lines.length) { p.lines = more.length ? [...d.lines, ...more] : []; if (d.lines.some(l => l.unitPrice != null)) p.currency = null; if (asked !== "reason") p.reason = null; if (more.length) p.supplierName = null; }
   return { heard: p, clear: d.lines.length === 0 ? !!p.lines?.length : Object.values(p).some(v => (Array.isArray(v) ? v.length : v)) };
 }
 
 /** Finds out who they mean, and says so if there's something they should know. */
 async function setSupplier(org: Organization, d: Draft, name: string, email: string | null): Promise<{ draft: Draft; notes: string[] }> {
   const wrong = await newSupplierProblem(org.id, email), mail = wrong ? null : email;
-  const found = await findSupplier(org.id, name, mail), base: Draft = { ...d, unclear: null, lines: d.lines.map(l => ({ ...l, supplierId: null, supplierName: null })), skipped: d.skipped.filter(s => s !== "supplierEmail") };
+  const found = await findSupplier(org.id, name, mail), base: Draft = { ...d, unclear: null, lines: d.lines.map(l => ({ ...l, supplierId: null, supplierName: null, supplierEmail: null })), skipped: d.skipped.filter(s => s !== "supplierEmail") };
   switch (found.kind) {
     case "match": return { draft: { ...base, supplier: { kind: "file", id: found.supplier.id, name: found.supplier.name, pending: found.supplier.status === "PENDING_APPROVAL" } }, notes: found.supplier.status === "PENDING_APPROVAL" ? [`${found.supplier.name} is still being set up as a supplier. You can ask for this now, and the order goes to them once they're approved.`] : [] };
     case "refused": return { draft: { ...base, supplier: null }, notes: [refusal(found.supplier)] };
     case "choose": return { draft: { ...base, supplier: null, unclear: { name: name.trim().slice(0, 200), options: found.suppliers.map(s => ({ id: s.id, name: s.name })) } }, notes: [] };
     case "new": return { draft: { ...base, supplier: { kind: "new", name: name.trim().slice(0, 200), email: mail } }, notes: wrong ? [wrong] : [] };
+  }
+}
+
+/** The same for one item that comes from someone else than the rest. */
+async function setLineSupplier(org: Organization, d: Draft, i: number, name: string, email: string | null): Promise<{ draft: Draft; notes: string[] }> {
+  const wrong = await newSupplierProblem(org.id, email), mail = wrong ? null : email, found = await findSupplier(org.id, name, mail), clean = name.trim().slice(0, 200);
+  const put = (x: Partial<Draft["lines"][number]>, unclear: Draft["unclear"] = null): Draft => ({ ...d, unclear, lines: d.lines.map((l, k) => (k === i ? { ...l, supplierId: null, supplierName: null, supplierEmail: null, ...x } : l)), skipped: d.skipped.filter(s => s !== `lineEmail:${i}`) });
+  switch (found.kind) {
+    case "match": return { draft: put({ supplierId: found.supplier.id, supplierName: found.supplier.name }), notes: found.supplier.status === "PENDING_APPROVAL" ? [`${found.supplier.name} is still being set up as a supplier. The order goes to them once they're approved.`] : [] };
+    case "refused": return { draft: put({}, { name: "", options: [], line: i }), notes: [refusal(found.supplier)] };
+    case "choose": return { draft: put({}, { name: clean, options: found.suppliers.map(s => ({ id: s.id, name: s.name })), line: i }), notes: [] };
+    case "new": return { draft: put({ supplierName: clean, supplierEmail: mail }), notes: wrong ? [wrong] : [] };
   }
 }
 
@@ -164,8 +181,14 @@ export async function assist(org: Organization, profile: Profile, turn: Turn): P
       const item = await prisma.catalogItem.findFirst({ where: { id: value, active: true, catalog: { organizationId: org.id, status: "ACTIVE" } }, include: { supplier: { select: { id: true, name: true, status: true } } } });
       if (!item) notes.push("That's no longer in the catalogue.");
       else {
-        const from = item.supplier?.status === "ACTIVE" ? item.supplier : null;
-        d = { ...d, currency: item.currency, category: d.category ?? item.category, lines: d.lines.map((l, k) => (k === i ? { ...l, description: item.name, unitPrice: Number(item.unitPrice), unit: item.unit ?? l.unit, service: item.itemType === "SERVICES", sku: item.sku, supplierId: from?.id ?? null, supplierName: from?.name ?? null } : l)) };
+        const from = item.supplier?.status === "ACTIVE" ? item.supplier : null, service = item.itemType === "SERVICES";
+        d = { ...d, currency: item.currency, category: d.category ?? item.category, lines: d.lines.map((l, k) => (k === i ? { ...l, description: item.name, unitPrice: Number(item.unitPrice), unit: item.unit ?? l.unit, service, ...(!service && { fixed: false, startDate: null, endDate: null, scope: null }), sku: item.sku, supplierId: from?.id ?? null, supplierName: from?.name ?? null, supplierEmail: null } : l)) };
+      }
+    } else if (field.startsWith("lineSupplier:") && d.lines[i]) {
+      if (value === "new" && d.unclear?.name) d = { ...d, unclear: null, lines: d.lines.map((l, k) => (k === i ? { ...l, supplierId: null, supplierName: d.unclear!.name, supplierEmail: null } : l)) };
+      else {
+        const s = await prisma.supplier.findFirst({ where: { id: value, organizationId: org.id, status: { in: ["ACTIVE", "PENDING_APPROVAL"] } }, select: { id: true, name: true } });
+        if (s) d = { ...d, unclear: null, lines: d.lines.map((l, k) => (k === i ? { ...l, supplierId: s.id, supplierName: s.name, supplierEmail: null } : l)) }; else notes.push("That supplier can't be used. Choose another.");
       }
     } else if (field === "supplier") {
       if (value === "new" && d.unclear) d = { ...d, supplier: { kind: "new", name: d.unclear.name, email: null }, unclear: null };
@@ -181,9 +204,10 @@ export async function assist(org: Organization, profile: Profile, turn: Turn): P
     // "Book it to 5200" says nothing else.
     else if (coded && turn.message.split(/\s+/).length <= 8) { /* already done */ }
     // A short reply to "who should it come from?" is a name.
-    else if (asked === "supplier" && turn.message.split(/\s+/).length <= 6 && !/^(change|make|add|remove|actually|instead|wait)\b/i.test(turn.message)) {
+    else if ((asked === "supplier" || asked?.startsWith("lineSupplier:")) && turn.message.split(/\s+/).length <= 6 && !/^(change|make|add|remove|actually|instead|wait)\b/i.test(turn.message)) {
       const email = emailIn(turn.message), name = turn.message.replace(/^(from|it'?s|use|try|go with|let'?s use)\s+/i, "").replace(email ? new RegExp(email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i") : /$^/, "").replace(/[<>(),;.\s]+$/, "").trim();
-      say(await setSupplier(org, d, name || (email?.split("@")[1].split(".")[0] ?? turn.message), email));
+      const who = name || (email?.split("@")[1].split(".")[0] ?? turn.message);
+      say(asked === "supplier" ? await setSupplier(org, d, who, email) : await setLineSupplier(org, d, Number(asked!.split(":")[1]), who, email));
     } else {
       const { heard, clear } = await hear(turn.message, d, asked, ask?.text ?? null, facts);
       if (!clear) notes.push(d.lines.length ? "Sorry, I didn't follow that. You can answer below, or tell me what to change." : "Tell me what you'd like to buy, for example \"10 laptops, about 60,000 each\".");
@@ -194,9 +218,19 @@ export async function assist(org: Organization, profile: Profile, turn: Turn): P
         const email = heard.supplierEmail && turn.message.toLowerCase().includes(heard.supplierEmail.toLowerCase()) ? emailIn(heard.supplierEmail) : null;
         if (heard.supplierName && (start.supplier === null || start.supplier.kind === "find" || start.supplier.name.toLowerCase() !== heard.supplierName.toLowerCase())) say(await setSupplier(org, d, heard.supplierName, email));
         else if (email && d.supplier?.kind === "new") d = { ...d, supplier: { ...d.supplier, email } };
+        // Items that come from someone else. A name that was there before this message isn't news.
+        const lower = (x: string | null | undefined) => x?.trim().toLowerCase() ?? "", whole = lower(d.supplier && d.supplier.kind !== "find" ? d.supplier.name : null);
+        for (const [i, l] of (heard.lines?.length === d.lines.length ? heard.lines : []).entries()) {
+          const name = lower(l.supplierName), before = start.lines.find(x => lower(x.description) === lower(l.description));
+          if (!name || name === whole || name === lower(before?.supplierName)) continue;
+          if (d.unclear) notes.push(`Choose who "${d.lines[i].description}" comes from beside the item.`); else say(await setLineSupplier(org, d, i, l.supplierName!, null));
+        }
+        // Everything from the same new supplier is one supplier, not one for each item.
+        if (!d.supplier && d.lines.length > 0 && d.lines.every(l => l.supplierName && !l.sku && lower(l.supplierName) === lower(d.lines[0].supplierName))) say(await setSupplier(org, d, d.lines[0].supplierName!, d.lines[0].supplierEmail ?? null));
       }
     }
   }
+  for (const [i, l] of d.lines.entries()) if (turn.message && l.supplierEmail && l.supplierEmail !== turn.draft?.lines[i]?.supplierEmail) { const wrong = await newSupplierProblem(org.id, l.supplierEmail); if (wrong) { d = { ...d, lines: d.lines.map((x, k) => (k === i ? { ...x, supplierEmail: null } : x)) }; notes.push(wrong); } }
   if (turn.message && d.supplier?.kind === "new" && d.supplier.email) { const wrong = await newSupplierProblem(org.id, d.supplier.email); if (wrong) { d = { ...d, supplier: { ...d.supplier, email: null } }; notes.push(wrong); } }
 
   // The category or items may have changed, and with them the questions and what the catalogue offers.

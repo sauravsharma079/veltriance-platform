@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { CodeFields, ItemCode, sentCode, useAccountCode, type Chosen } from "@/components/AccountCode";
 import { Err, Field, field, primary, secondary, textButton } from "@/components/FormParts";
 import { Heading } from "@/components/RecordPage";
+import { blankLine, lineAmount, LineFields, lineProblem, sentLine, type LineText } from "@/components/LineFields";
 import { useAction } from "@/components/useAction";
 import { codeProblem } from "@/lib/account-codes";
 import { money } from "@/lib/format";
@@ -76,10 +77,9 @@ export function AskForApproval({ poId, options, suppliers, currency }: { poId: s
   );
 }
 
-type Line = { key: number; description: string; quantity: string; unitPrice: string; code: Chosen | null };
+type Line = LineText & { key: number; code: Chosen | null };
 type Supplier = { id: string; name: string; email: string; terms: string; method: string; endpoint: string };
-const blank = (key: number): Line => ({ key, description: "", quantity: "1", unitPrice: "", code: null });
-const lineTotal = (l: Line) => Math.round((Number(l.quantity) || 0) * (Number(l.unitPrice) || 0) * 100) / 100;
+const blank = (key: number, service = false): Line => ({ ...blankLine(service), key, code: null });
 
 export function NewOrder({ options, suppliers, requests, currency, currencies, from }: { options: AboutOptions; suppliers: Supplier[]; requests: { id: string; number: string; title: string; currency: string; left: number }[]; currency: string; currencies: string[]; from: string }) {
   const router = useRouter(), { run, error, setError, busy } = useAction();
@@ -90,8 +90,9 @@ export function NewOrder({ options, suppliers, requests, currency, currencies, f
   const chosen = requests.find(r => r.id === requestId), supplier = suppliers.find(s => s.id === f.supplierId);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   const account = useOrderCode(about, f.currency);
-  const line = (key: number, k: keyof Line, v: Line[keyof Line]) => setLines(lines.map(l => (l.key === key ? { ...l, [k]: v } : l)));
-  const total = lines.reduce((s, l) => s + lineTotal(l), 0), waiting = busy || leaving;
+  const line = (key: number, x: Partial<Line>) => setLines(lines.map(l => (l.key === key ? { ...l, ...x } : l)));
+  const add = (service: boolean) => setLines([...lines, blank(Math.max(...lines.map(l => l.key)) + 1, service)]), services = lines.every(l => l.service);
+  const total = lines.reduce((s, l) => s + lineAmount(l), 0), waiting = busy || leaving;
 
   function chooseSupplier(id: string) {
     const s = suppliers.find(x => x.id === id);
@@ -100,9 +101,9 @@ export function NewOrder({ options, suppliers, requests, currency, currencies, f
   function problem(): string | null {
     if (!f.supplierId) return "Choose a supplier";
     if (f.method !== "MANUAL" && !f.to.trim()) return f.method === "CXML" ? "Add the supplier's cXML address" : "Add the supplier's email address";
-    if (lines.some(l => !l.description.trim())) return "Describe each item";
-    if (lines.some(l => !(Number(l.quantity) > 0))) return "Quantities must be more than zero";
-    if (lines.some(l => lineTotal(l) <= 0)) return "Every item needs a price";
+    const wrong = lines.map(lineProblem).find(Boolean);
+    if (wrong) return wrong;
+    if (lines.some(l => lineAmount(l) <= 0)) return "Every item needs a price";
     if (chosen && Math.round(total * 100) > Math.round(chosen.left * 100)) return `That's more than ${chosen.number} has left, which is ${money(chosen.left, chosen.currency)}`;
     return chosen ? null : missing(options, about) ?? codeProblem(account.charts, account.value);
   }
@@ -112,7 +113,7 @@ export function NewOrder({ options, suppliers, requests, currency, currencies, f
     const made = await run("make", { url: "/api/purchase-orders", body: {
       ...(chosen ? { requisitionId: chosen.id } : { about: { ...body(options, about), ...sentCode(account.value) } }), supplierId: f.supplierId, routingMethod: f.method, currency: f.currency,
       ...(f.method !== "MANUAL" && { supplierEmail: f.to.trim() }), paymentTerms: f.terms.trim() || undefined, deliveryAddress: f.address.trim() || undefined, notes: f.notes.trim() || undefined, expectedDelivery: f.date || undefined,
-      lineItems: lines.map(l => ({ description: l.description.trim(), quantity: Number(l.quantity), unitPrice: Number(l.unitPrice), ...(!chosen && l.code && (c => c && { glCoaId: c.chartOfAccountId, glCoding: c.glCoding })(sentCode(account.work(l.code)))) })),
+      lineItems: lines.map(l => ({ ...sentLine(l), ...(!chosen && l.code && (c => c && { glCoaId: c.chartOfAccountId, glCoding: c.glCoding })(sentCode(account.work(l.code)))) })),
     } });
     if (made) { setLeaving(true); router.push(`/dashboard/purchase-orders/${(made.purchaseOrder as { id: string }).id}`); }
   }
@@ -135,17 +136,13 @@ export function NewOrder({ options, suppliers, requests, currency, currencies, f
           <ul className="mt-3 space-y-4">
             {lines.map((l, i) => (
               <li key={l.key} className="rounded-xl border border-gray-200 bg-white p-4">
-                <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-                  <div className="col-span-2 sm:col-span-4"><Field label="What are you ordering?"><input value={l.description} maxLength={500} onChange={e => line(l.key, "description", e.target.value)} className={field} /></Field></div>
-                  <Field label="Quantity"><input type="number" inputMode="decimal" min="0" step="any" value={l.quantity} onChange={e => line(l.key, "quantity", e.target.value)} className={field} /></Field>
-                  <Field label="Price each"><input type="number" inputMode="decimal" min="0" step="any" value={l.unitPrice} onChange={e => line(l.key, "unitPrice", e.target.value)} className={field} /></Field>
-                </div>
-                {!chosen && lines.length > 1 && account.charts.length > 0 && <div className="mt-3"><ItemCode charts={account.charts} whole={account.value} work={account.work} chosen={l.code} onChange={c => line(l.key, "code", c)} /></div>}
-                {lines.length > 1 && <div className="mt-3 flex justify-between gap-4 text-sm"><button aria-label={`Remove item ${i + 1}`} onClick={() => setLines(lines.filter(x => x.key !== l.key))} className={textButton}>Remove</button><span className="text-gray-900">{money(lineTotal(l), f.currency)}</span></div>}
+                <LineFields value={l} onChange={x => line(l.key, x)} priced />
+                {!chosen && lines.length > 1 && account.charts.length > 0 && <div className="mt-3"><ItemCode charts={account.charts} whole={account.value} work={account.work} chosen={l.code} onChange={code => line(l.key, { code })} /></div>}
+                {lines.length > 1 && <div className="mt-3 flex justify-between gap-4 text-sm"><button aria-label={`Remove item ${i + 1}`} onClick={() => setLines(lines.filter(x => x.key !== l.key))} className={textButton}>Remove</button><span className="text-gray-900">{money(lineAmount(l), f.currency)}</span></div>}
               </li>
             ))}
           </ul>
-          <button onClick={() => setLines([...lines, blank(Math.max(...lines.map(l => l.key)) + 1)])} className={`mt-3 ${textButton}`}>Add another item</button>
+          <div className="mt-3 flex gap-5"><button onClick={() => add(false)} className={textButton}>Add goods</button><button onClick={() => add(true)} className={textButton}>Add a service</button></div>
         </section>
 
         <section>
@@ -156,8 +153,8 @@ export function NewOrder({ options, suppliers, requests, currency, currencies, f
             <Field label="How to send it"><select value={f.method} onChange={e => setF({ ...f, method: e.target.value, to: e.target.value === "CXML" ? supplier?.endpoint ?? "" : e.target.value === "EMAIL" ? supplier?.email ?? "" : "" })} className={field}><option value="EMAIL">Email</option><option value="CXML">cXML, straight to their system</option><option value="MANUAL">I&apos;ll send it myself</option></select></Field>
             {f.method !== "MANUAL" && <Field label={f.method === "CXML" ? "Supplier's cXML address" : "Supplier's email"}><input type={f.method === "CXML" ? "url" : "email"} value={f.to} onChange={set("to")} className={field} /></Field>}
             <Field label="Payment terms (optional)"><input value={f.terms} maxLength={120} onChange={set("terms")} className={field} /></Field>
-            <Field label="Needed by (optional)"><input type="date" value={f.date} onChange={set("date")} className={field} /></Field>
-            <Field label="Deliver to (optional)" wide><input value={f.address} maxLength={500} onChange={set("address")} className={field} /></Field>
+            <Field label={services ? "Finish by, if no dates above (optional)" : "Needed by (optional)"}><input type="date" value={f.date} onChange={set("date")} className={field} /></Field>
+            <Field label={services ? "Where the work happens (optional)" : "Deliver to (optional)"} wide><input value={f.address} maxLength={500} onChange={set("address")} className={field} /></Field>
             <Field label="Note to the supplier (optional)" wide><textarea rows={2} value={f.notes} maxLength={1000} onChange={set("notes")} className={field} /></Field>
           </div>
           {suppliers.length === 0 && <p className="mt-3 text-sm text-gray-600">No suppliers are approved yet. An order can only go to one who is.</p>}

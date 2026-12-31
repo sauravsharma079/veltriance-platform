@@ -27,7 +27,7 @@ export async function invoiceableSummary(purchaseOrderId: string, excludeInvoice
     po,
     lines: po.lineItems.map(l => {
       const received = num(l.receivedQty), invoiced = billedBy.get(l.id) ?? 0;
-      return { id: l.id, description: l.description, unit: l.unit, ordered: num(l.quantity), unitPrice: num(l.unitPrice), received, invoiced, invoiceable: Math.max(0, Math.round((received - invoiced) * 100) / 100) };
+      return { id: l.id, description: l.description, unit: l.unit, itemType: l.itemType, pricingType: l.pricingType, startDate: l.startDate, endDate: l.endDate, scope: l.scope, ordered: num(l.quantity), unitPrice: num(l.unitPrice), received, invoiced, invoiceable: Math.max(0, Math.round((received - invoiced) * 100) / 100) };
     }),
   };
 }
@@ -45,7 +45,7 @@ export async function matchInvoice(invoiceId: string, { mayApprove = true } = {}
 
   const result = threeWayMatch({
     invoice: { supplierId: inv.supplierId, currency: inv.currency, invoiceDate: inv.invoiceDate, subtotal: num(inv.subtotal), taxAmount: num(inv.taxAmount), totalAmount: num(inv.totalAmount), lines: inv.lines.map(l => ({ poLineId: l.poLineId, description: l.description, quantity: num(l.quantity), unitPrice: num(l.unitPrice), lineTotal: num(l.lineTotal) })) },
-    po: summary ? { supplierId: summary.po.supplierId, currency: summary.po.currency, status: summary.po.status, subtotal: num(summary.po.subtotal), taxAmount: num(summary.po.taxAmount), lines: summary.lines.map(l => ({ id: l.id, description: l.description, quantity: l.ordered, unitPrice: l.unitPrice, receivedQty: l.received })) } : null,
+    po: summary ? { supplierId: summary.po.supplierId, currency: summary.po.currency, status: summary.po.status, subtotal: num(summary.po.subtotal), taxAmount: num(summary.po.taxAmount), lines: summary.lines.map(l => ({ id: l.id, description: l.description, quantity: l.ordered, unitPrice: l.unitPrice, receivedQty: l.received, service: l.itemType === "SERVICES" })) } : null,
     invoicedElsewhere: Object.fromEntries((summary?.lines ?? []).map(l => [l.id, l.invoiced])),
     taxElsewhere: num(taxed?._sum.taxAmount), similarInvoices: similar, supplierStatus: inv.supplier.status,
     tolerances: { pricePct: inv.organization.matchPriceTolerancePct, qtyPct: inv.organization.matchQtyTolerancePct },

@@ -10,6 +10,7 @@ import { purchaseOrderScope } from "@/lib/permissions";
 import { isDirect, isOver, WITH_APPROVAL } from "@/lib/order-approval";
 import { problem } from "@/lib/errors";
 import { failed } from "@/lib/api-error";
+import { LINE_ORDER } from "@/lib/lines";
 
 export async function GET(_: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   try {
@@ -28,7 +29,7 @@ export async function GET(_: NextRequest, ctx: { params: Promise<{ id: string }>
       include: {
         supplier: { select: { id: true, name: true, contactEmail: true, contactName: true } },
         organization: { select: { name: true } },
-        lineItems: true,
+        lineItems: { orderBy: LINE_ORDER },
         requisition: { select: { requisitionNumber: true, title: true } },
         createdBy: { select: { name: true, email: true } },
         chartOfAccount: { select: { name: true, code: true } },
@@ -119,7 +120,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
       include: {
         supplier: { select: { id: true, name: true, contactEmail: true, contactName: true } },
         requisition: { select: { requisitionNumber: true, title: true } },
-        lineItems: true,
+        lineItems: { orderBy: LINE_ORDER },
       },
     });
 

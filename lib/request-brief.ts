@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { day, money } from "@/lib/format";
 import { hasModule } from "@/lib/licensing";
+import { LINE_ORDER } from "@/lib/lines";
 
 // What someone should know before approving a request, looked up from past purchases. Facts only, each one checkable.
 
@@ -17,7 +18,7 @@ export function priceFact(l: { description: string; unitPrice: number }, last: {
 }
 
 export async function requestBrief(requisitionId: string, organizationId: string, now = new Date()): Promise<BriefFact[]> {
-  const req = await prisma.requisition.findFirst({ where: { id: requisitionId, organizationId }, include: { lineItems: { include: { supplier: { select: { id: true, name: true, preferred: true } } } }, organization: { select: { licensedModules: true, licenseExpiresAt: true } } } });
+  const req = await prisma.requisition.findFirst({ where: { id: requisitionId, organizationId }, include: { lineItems: { orderBy: LINE_ORDER, include: { supplier: { select: { id: true, name: true, preferred: true } } } }, organization: { select: { licensedModules: true, licenseExpiresAt: true } } } });
   if (!req) return [];
   const lines = req.lineItems.slice(0, 20), suppliers = [...new Map(lines.filter(l => l.supplier).map(l => [l.supplier!.id, l.supplier!])).values()];
   const [bought, recent, contracts, preferred] = await Promise.all([

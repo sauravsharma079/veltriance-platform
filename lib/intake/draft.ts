@@ -1,18 +1,23 @@
 import type { Answers, Question } from "@/lib/intake/answers";
 import { findCode, likelyCodes, mustCode, plainLabel, workOut, type CodeChart, type Codes, type Coding, type WorkedOut } from "@/lib/account-codes";
-import { isPast, parseRequiredDate } from "@/lib/date-phrase";
+import { isPast, lastDay, parsePeriod, parseRequiredDate } from "@/lib/date-phrase";
 import { day } from "@/lib/format";
+import { endFrom } from "@/lib/lines";
 
 // A request while it's being talked through: what's known, what to ask next, and how an answer changes it.
 // No database and no AI, so the same rules hold whether a message was understood by a model or by a pattern.
 
-export type DraftLine = { description: string; quantity: number | null; unit: string | null; unitPrice: number | null; service: boolean; fixed: boolean; sku?: string | null; supplierId?: string | null; supplierName?: string | null };
+export type DraftLine = { description: string; quantity: number | null; unit: string | null; unitPrice: number | null; service: boolean; fixed: boolean; sku?: string | null;
+  /** When this one comes from someone else than the rest. A name without an id is someone new. */
+  supplierId?: string | null; supplierName?: string | null; supplierEmail?: string | null;
+  /** For a service: the days it runs from and to, and what it includes. */
+  startDate?: string | null; endDate?: string | null; scope?: string | null };
 export type SupplierChoice = { kind: "file"; id: string; name: string; pending: boolean } | { kind: "new"; name: string; email: string | null } | { kind: "find" };
 export type Draft = {
   title: string | null; category: string | null; currency: string; priority: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
   lines: DraftLine[]; supplier: SupplierChoice | null;
   /** A name that could be more than one supplier on file. */
-  unclear: { name: string; options: { id: string; name: string }[] } | null;
+  unclear: { name: string; options: { id: string; name: string }[]; /** The one item it's about. Without a name, someone asked to choose. */ line?: number } | null;
   requiredDate: string | null; deliveryLocation: string | null; costCenter: string | null; reason: string | null;
   answers: Answers; skipped: string[];
   /** The account code, as far as someone chose it. The rest follows the cost centre and category. */
@@ -30,6 +35,13 @@ export type Facts = {
 
 const of = (d: Draft, i: number) => (d.lines.length > 1 ? ` of "${d.lines[i].description}"` : "");
 const forLine = (d: Draft, i: number) => (d.lines.length > 1 ? ` for "${d.lines[i].description}"` : "");
+/** Named by someone for this item alone. */
+export const ownSupplier = (l: DraftLine) => !!(l.supplierId || l.supplierName);
+const NO_SUPPLIER = { supplierId: null, supplierName: null, supplierEmail: null };
+const iso = (x: Date) => x.toISOString().slice(0, 10);
+const goodsIn = (d: Draft) => d.lines.some(l => !l.service);
+/** "the training", or "the training and the installation", for a question about more than one. */
+const work = (d: Draft, which: DraftLine[]) => (d.lines.length === 1 ? "the work" : which.length > 3 ? "the services" : which.map(l => `"${l.description}"`).join(" and "));
 const asOptions = (list: string[]): Option[] => list.map(x => ({ label: x, value: x }));
 
 export const codeOf = (d: Draft, f: Pick<Facts, "charts" | "usual">): WorkedOut => workOut(f.charts ?? [], { chartId: d.chart, codes: d.codes, costCentre: d.costCenter, category: d.category, currency: d.currency, usual: f.usual });
@@ -70,7 +82,7 @@ export function saysCode(d: Draft, message: string, f: Facts): Draft | null {
 export function nextAsk(d: Draft, f: Facts): Ask | null {
   const skipped = (k: string) => d.skipped.includes(k);
   if (d.lines.length === 0) return { field: "what", text: "What do you need?", options: [], placeholder: "10 laptops for the design team, about 60,000 each" };
-  for (let i = 0; i < d.lines.length; i++) if (d.lines[i].quantity == null && !d.lines[i].fixed) return { field: `quantity:${i}`, text: d.lines[i].service ? `How much${of(d, i)} do you need? Say a number of hours or days, or that it's one fixed price.` : `How many${of(d, i)} do you need?`, options: d.lines[i].service ? [{ label: "One fixed price", value: "fixed" }] : [], placeholder: "A number" };
+  for (let i = 0; i < d.lines.length; i++) if (d.lines[i].quantity == null && !d.lines[i].fixed) return { field: `quantity:${i}`, text: d.lines[i].service ? `How much${of(d, i)} do you need? Say a number of hours, days or months, or that it's one fixed price.` : `How many${of(d, i)} do you need?`, options: d.lines[i].service ? [{ label: "One fixed price", value: "fixed" }] : [], placeholder: "A number" };
   if (!d.category) return { field: "category", text: "Which category does this belong to?", options: asOptions(f.categories), placeholder: "Category" };
   for (let i = 0; i < d.lines.length; i++) {
     const l = d.lines[i];
@@ -78,11 +90,23 @@ export function nextAsk(d: Draft, f: Facts): Ask | null {
     if (f.catalog[i]?.length && !skipped(`catalog:${i}`)) return { field: `catalog:${i}`, text: `Your catalogue has ${f.catalog[i].length > 1 ? "these" : "this"}${forLine(d, i)}. Is ${f.catalog[i].length > 1 ? "one of them" : "it"} right?`, options: f.catalog[i], skip: "Something else" };
     if (!skipped(`price:${i}`)) return { field: `price:${i}`, text: l.fixed ? `What's the total price${forLine(d, i)}? A rough figure is fine.` : `About how much is one${forLine(d, i)}? A rough figure is fine.`, options: [], placeholder: `Amount in ${d.currency}`, skip: "I don't know" };
   }
+  if (d.unclear?.line !== undefined && d.lines[d.unclear.line]) {
+    const { name, options, line: i } = d.unclear, same = d.supplier || d.lines.length > 1 ? { skip: "Same as the rest" } : {};
+    return name ? { field: `lineSupplier:${i}`, text: `Which "${name}" do you mean for "${d.lines[i].description}"?`, options: [...options.map(o => ({ label: o.name, value: o.id })), { label: `Neither. ${name} is new`, value: "new" }], ...same }
+      : { field: `lineSupplier:${i}`, text: `Who should "${d.lines[i].description}" come from? It can be someone new.`, options: f.suppliers, placeholder: "Supplier's name", ...same };
+  }
   if (d.unclear) return { field: "supplier", text: `Which "${d.unclear.name}" do you mean?`, options: [...d.unclear.options.map(o => ({ label: o.name, value: o.id })), { label: `Neither. ${d.unclear.name} is new`, value: "new" }] };
-  if (!d.supplier && d.lines.some(l => !l.supplierId)) return { field: "supplier", text: "Who should it come from? Name anyone, even if we haven't bought from them before.", options: f.suppliers, placeholder: "Supplier's name", skip: "Find one for me" };
+  if (!d.supplier && d.lines.some(l => !ownSupplier(l))) return { field: "supplier", text: d.lines.some(ownSupplier) ? "Who should the rest come from? Name anyone, even if we haven't bought from them before." : "Who should it come from? Name anyone, even if we haven't bought from them before.", options: f.suppliers, placeholder: "Supplier's name", skip: "Find one for me" };
   if (d.supplier?.kind === "new" && !d.supplier.email && !skipped("supplierEmail")) return { field: "supplierEmail", text: `${d.supplier.name} is new, so they need to be set up as a supplier first. What's their email address?`, options: [], placeholder: "sales@example.com", skip: "I don't have it" };
-  if (!d.deliveryLocation && !skipped("delivery") && d.lines.some(l => !l.service)) return { field: "delivery", text: "Where should it be delivered?", options: asOptions(f.addresses), placeholder: "Address", skip: "Not sure yet" };
-  if (!d.requiredDate && !skipped("date")) return { field: "date", text: "When do you need it by?", options: [{ label: "Next week", value: "next week" }, { label: "In 2 weeks", value: "in 2 weeks" }, { label: "Next month", value: "next month" }], placeholder: "15 March, next Friday…", skip: "No fixed date" };
+  for (let i = 0; i < d.lines.length; i++) { const l = d.lines[i]; if (l.supplierName && !l.supplierId && !l.supplierEmail && !skipped(`lineEmail:${i}`)) return { field: `lineEmail:${i}`, text: `${l.supplierName} is new, so they need to be set up as a supplier first. What's their email address?`, options: [], placeholder: "sales@example.com", skip: "I don't have it" }; }
+  if (!d.deliveryLocation && !skipped("delivery") && goodsIn(d)) return { field: "delivery", text: "Where should it be delivered?", options: asOptions(f.addresses), placeholder: "Address", skip: "Not sure yet" };
+  if (goodsIn(d) && !d.requiredDate && !skipped("date")) return { field: "date", text: d.lines.some(l => l.service) ? "When do you need the goods by?" : "When do you need it by?", options: [{ label: "Next week", value: "next week" }, { label: "In 2 weeks", value: "in 2 weeks" }, { label: "Next month", value: "next month" }], placeholder: "15 March, next Friday…", skip: "No fixed date" };
+  // A service runs from one day to another. "Training by 15 March" has said enough.
+  const undated = d.lines.filter(l => l.service && !l.startDate && !l.endDate), begun = d.lines.filter(l => l.service && l.startDate && !l.endDate);
+  if (undated.length && !skipped("start") && !(d.requiredDate && !goodsIn(d))) return { field: "start", text: `When should ${work(d, undated)} start? You can say how long it's for too, like "1 March for 6 months".`, options: [{ label: "Next week", value: "next week" }, { label: "Start of next month", value: "next month" }], placeholder: "1 March, 1 March to 31 August…", skip: "No fixed date" };
+  if (begun.length && !skipped("end")) return { field: "end", text: `When does ${work(d, begun)} finish? A date or a length of time is fine.`, options: ["1 month", "3 months", "6 months", "12 months"].map(x => ({ label: x, value: x })), placeholder: "31 August, 2 weeks…", skip: "Not sure yet" };
+  // A fixed price only means something next to what it buys.
+  for (let i = 0; i < d.lines.length; i++) if (d.lines[i].service && d.lines[i].fixed && !d.lines[i].scope && !skipped(`scope:${i}`)) return { field: `scope:${i}`, text: `What should the fixed price${forLine(d, i)} include? The supplier reads this, so it's what they agree to do.`, options: [], placeholder: "What they do, and what you get at the end", skip: "Skip" };
   if (!d.costCenter && f.costCenters.length && !skipped("costCenter")) return { field: "costCenter", text: "Which cost centre pays for it?", options: asOptions(f.costCenters), ...(!codeOf(d, f).open.some(p => p.kind === "centre") && { skip: "I don't know" }) };
   const code = askCode(d, f);
   if (code) return code;
@@ -124,7 +148,29 @@ const UNSURE = /^(skip|not sure|no idea|i? ?(don'?t|do not) (know|have)( it| one
 export type Change = { draft: Draft; notes: string[] };
 const line = (d: Draft, i: number, x: Partial<DraftLine>): Draft => ({ ...d, lines: d.lines.map((l, k) => (k === i ? { ...l, ...x } : l)) });
 
+/** What was skipped for single items. They're counted by position, so they only hold while the items before them stay put. */
+const PER_LINE = /^(price|catalog|scope|lineEmail):/;
+const settled = (d: Draft, lines: DraftLine[]) => (d.lines.every((l, i) => lines[i] && same(lines[i].description, l.description)) ? d.skipped : d.skipped.filter(s => !PER_LINE.test(s)));
+/** An end that follows from the start and the months or weeks doesn't need asking for. */
+const withEnd = (l: DraftLine): DraftLine => { const end = l.service && l.startDate && !l.endDate ? endFrom(new Date(l.startDate), l.quantity, l.unit) : null; return end ? { ...l, endDate: iso(end) } : l; };
+const fit = (l: DraftLine): DraftLine => (l.service ? withEnd(l.fixed ? { ...l, quantity: 1, unit: null } : l) : { ...l, fixed: false, startDate: null, endDate: null, scope: null });
+const retitled = (d: Draft, lines: DraftLine[]) => (!lines.length ? null : !d.title || d.title === titleFor(d.lines) ? titleFor(lines) : d.title);
+
+/** Saves an item as someone filled it in, in place of the one at that position or after the last one. */
+export function putLine(d: Draft, i: number, l: DraftLine): Draft {
+  const old = d.lines[i], renamed = !!old && !same(old.description, l.description);
+  // A different thing, or a different price, isn't the catalogue's any more.
+  const next = fit(old?.sku && (renamed || old.unitPrice !== l.unitPrice) ? { ...l, sku: null, ...NO_SUPPLIER } : l), lines = old ? d.lines.map((x, k) => (k === i ? next : x)) : [...d.lines, next];
+  const again = (s: string) => (old ? PER_LINE.test(s) && Number(s.split(":")[1]) === i && (renamed || (s.startsWith("price:") && old.unitPrice != null)) : next.service && !next.startDate && (s === "start" || s === "end"));
+  return { ...d, lines, title: retitled(d, lines), skipped: d.skipped.filter(s => !again(s)) };
+}
+export function removeLine(d: Draft, i: number): Draft {
+  const lines = d.lines.filter((_, k) => k !== i);
+  return { ...d, lines, title: retitled(d, lines), unclear: d.unclear?.line === undefined ? d.unclear : null, skipped: d.skipped.filter(s => !PER_LINE.test(s)) };
+}
+
 export function skipAsk(d: Draft, field: string): Draft {
+  if (field.startsWith("lineSupplier:")) return { ...d, unclear: null };
   if (field === "supplier") return { ...d, supplier: { kind: "find" }, unclear: null };
   return { ...d, skipped: [...new Set([...d.skipped, field])] };
 }
@@ -134,10 +180,14 @@ export function reopen(d: Draft, field: string): Draft {
   const next = { ...d, skipped: d.skipped.filter(s => s !== field && !(field === "supplier" && s === "supplierEmail") && s !== field.replace("price:", "catalog:")) }, i = Number(field.split(":")[1]);
   switch (field.split(":")[0]) {
     case "quantity": return next.lines[i] ? line(next, i, { quantity: null, fixed: false }) : next;
-    case "price": return next.lines[i] ? line(next, i, { unitPrice: null, sku: null, supplierId: null, supplierName: null }) : next;
-    case "remove": { const lines = next.lines.filter((_, k) => k !== i); return { ...next, lines, title: !lines.length ? null : next.title === titleFor(next.lines) ? titleFor(lines) : next.title, skipped: next.skipped.filter(s => !/^(price|catalog):/.test(s)) }; }
+    case "price": return next.lines[i] ? line(next, i, { unitPrice: null, sku: null, ...(next.lines[i].sku && NO_SUPPLIER) }) : next;
+    case "remove": return removeLine(next, i);
+    case "lineSupplier": return next.lines[i] ? { ...line(next, i, NO_SUPPLIER), unclear: { name: "", options: [], line: i }, skipped: next.skipped.filter(s => s !== `lineEmail:${i}`) } : next;
+    case "start": return { ...next, skipped: next.skipped.filter(s => s !== "end"), lines: next.lines.map(l => ({ ...l, startDate: null, endDate: null })) };
+    case "end": return { ...next, lines: next.lines.map(l => ({ ...l, endDate: null })) };
+    case "scope": return next.lines[i] ? line(next, i, { scope: null }) : next;
     case "category": return { ...next, category: null };
-    case "supplier": return { ...next, supplier: null, unclear: null, lines: next.lines.map(l => ({ ...l, supplierId: null, supplierName: null })) };
+    case "supplier": return { ...next, supplier: null, unclear: null, lines: next.lines.map(l => ({ ...l, ...NO_SUPPLIER })) };
     case "delivery": return { ...next, deliveryLocation: null };
     case "date": return { ...next, requiredDate: null };
     case "costCenter": return { ...next, costCenter: null };
@@ -158,7 +208,8 @@ export function applyAnswer(d: Draft, field: string, raw: string, f: Facts): Cha
     const must = kind === "chart" || (kind === "code" && codeOf(d, f).open.some(p => String(p.position) === key));
     return must ? ok(d, "Your workspace needs this one filled in. Choose the closest, and Procurement can correct it later.") : ok(skipAsk(d, field));
   }
-  if (CHANGES_SOMETHING.test(text)) return null;
+  // What a service includes often starts with "Set up" or "Remove", and that isn't a change of mind.
+  if (kind === "scope" ? /^(actually|wait|sorry|no[, ])/i.test(text) : CHANGES_SOMETHING.test(text)) return null;
   switch (kind) {
     case "quantity": {
       if (/^(one |a )?fixed( price| fee| amount)?$|^one[- ]off$/i.test(text)) return ok(line(d, i, { fixed: true, quantity: 1, unit: null }));
@@ -188,6 +239,21 @@ export function applyAnswer(d: Draft, field: string, raw: string, f: Facts): Cha
       return few <= 4 ? ok(d, `I couldn't find "${text.slice(0, 60)}" among the codes.`) : null;
     }
     case "date": return few <= 6 ? withDate(d, text) : null;
+    case "start": {
+      const p = few <= 14 ? parsePeriod(text) : null;
+      if (!p?.start) return p?.end ? ok({ ...d, lines: d.lines.map(l => (l.service && !l.startDate && !l.endDate ? { ...l, endDate: iso(p.end!) } : l)) }) : null;
+      if (isPast(p.start)) return ok(d, `${day(p.start)} has already passed.`);
+      return ok({ ...d, lines: d.lines.map(l => (l.service && !l.startDate && !l.endDate ? withEnd({ ...l, startDate: iso(p.start!), endDate: p.end ? iso(p.end) : null }) : l)) });
+    }
+    case "end": {
+      if (/^(it'?s )?(a |just )?(one[- ]off|one time|once|same day)$/i.test(text)) return ok({ ...d, lines: d.lines.map(l => (l.service && l.startDate && !l.endDate ? { ...l, endDate: l.startDate } : l)) });
+      const p = few <= 10 ? parsePeriod(text) : null, date = p?.span ? null : p?.end ?? parseRequiredDate(text), early = date && d.lines.find(l => l.service && l.startDate && !l.endDate && date < new Date(l.startDate));
+      if (!p?.span && !date) return null;
+      if (early) return ok(d, `That's before it starts, on ${day(new Date(early.startDate!))}.`);
+      return ok({ ...d, lines: d.lines.map(l => (l.service && l.startDate && !l.endDate ? { ...l, endDate: iso(p!.span ? lastDay(new Date(l.startDate), p!.span) : date!) } : l)) });
+    }
+    case "scope": return d.lines[i] ? ok(line(d, i, { scope: text.slice(0, 2000) })) : null;
+    case "lineEmail": { const e = emailIn(text); return e && d.lines[i] ? ok(line(d, i, { supplierEmail: e })) : null; }
     case "supplierEmail": { const e = emailIn(text); return e && d.supplier?.kind === "new" ? ok({ ...d, supplier: { ...d.supplier, email: e } }) : null; }
     case "reason": return ok({ ...d, reason: text.slice(0, 1000) });
     case "q": {
@@ -214,7 +280,7 @@ function withDate(d: Draft, words: string): Change | null {
 export type Heard = {
   title?: string | null; category?: string | null; currency?: string | null; supplierName?: string | null; supplierEmail?: string | null; requiredDate?: string | null;
   deliveryLocation?: string | null; costCenter?: string | null; priority?: Draft["priority"] | null; reason?: string | null;
-  lines?: { description: string; quantity?: number | null; unit?: string | null; unitPrice?: number | null; service?: boolean | null; fixed?: boolean | null; currency?: string | null }[];
+  lines?: { description: string; quantity?: number | null; unit?: string | null; unitPrice?: number | null; service?: boolean | null; fixed?: boolean | null; currency?: string | null; supplierName?: string | null; startDate?: string | null; endDate?: string | null; scope?: string | null }[];
   answers?: Record<string, unknown>;
 };
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -241,6 +307,14 @@ export function namesEvent(date: string, message: string): boolean {
   return !!month && new RegExp(`\\b(?:the|our|a|this year's)\\s+${month}[a-z]*\\s+[a-z]{3,}`, "i").test(message) && !new RegExp(`\\b(?:by|before|in|until|end of)\\s+${month}`, "i").test(message);
 }
 
+/** When a service runs, from words or dates. What was there before stays unless something new was said. */
+function heardPeriod(l: NonNullable<Heard["lines"]>[number], old: DraftLine | undefined): { startDate: string | null; endDate: string | null; gone: Date | null } {
+  const p = parsePeriod([l.startDate, l.endDate && !/^(to|until|till|for)\b/i.test(l.endDate) && !parsePeriod(l.endDate).span ? `to ${l.endDate}` : l.endDate].filter(Boolean).join(" "));
+  const before = old?.startDate ? new Date(old.startDate) : null, gone = p.start && isPast(p.start) && iso(p.start) !== old?.startDate ? p.start : null, start = gone ? null : p.start ?? before;
+  const end = p.end ?? (p.span && start ? lastDay(start, p.span) : null), kept = old?.endDate && (!start || start <= new Date(old.endDate)) ? old.endDate : null;
+  return { startDate: start ? iso(start) : null, endDate: end && !(start && end < start) && !isPast(end) ? iso(end) : kept, gone };
+}
+
 /** Adds what was heard to the draft. The supplier's name is left to the caller, who can look it up. */
 export function mergeHeard(d: Draft, h: Heard, message: string, f: Facts): Change {
   let next = { ...d };
@@ -252,11 +326,15 @@ export function mergeHeard(d: Draft, h: Heard, message: string, f: Facts): Chang
       // A figure that appears from nowhere was made up, so it's asked about instead.
       const quantity = numbers || l.quantity === old?.quantity ? l.quantity ?? old?.quantity ?? null : old?.quantity ?? null;
       const unitPrice = numbers || l.unitPrice === old?.unitPrice ? (l.unitPrice && l.unitPrice > 0 ? l.unitPrice : null) ?? old?.unitPrice ?? null : old?.unitPrice ?? null;
-      const fixed = l.fixed ?? old?.fixed ?? false;
-      const kept = old && old.unitPrice === unitPrice && same(old.description, l.description);
-      return { description: old && same(old.description, l.description) ? old.description : tidy(l.description.trim().slice(0, 300)), quantity: fixed ? 1 : quantity && quantity > 0 ? quantity : null, unit: fixed ? null : l.unit ?? old?.unit ?? null, unitPrice, service: l.service ?? old?.service ?? false, fixed, ...(kept && { sku: old.sku, supplierId: old.supplierId, supplierName: old.supplierName }) };
+      const asked = l.fixed ?? old?.fixed ?? false, job = asked && (l.quantity ?? 1) === 1, service = job || (l.service ?? old?.service ?? false), fixed = asked && service;
+      const named = old && same(old.description, l.description), kept = named && old.unitPrice === unitPrice;
+      const when = service ? heardPeriod(l, old) : null;
+      if (when?.gone) notes.push(`${day(when.gone)} has already passed.`);
+      return fit({ description: old && same(old.description, l.description) ? old.description : tidy(l.description.trim().slice(0, 300)), quantity: fixed ? 1 : quantity && quantity > 0 ? quantity : null, unit: fixed ? null : l.unit ?? old?.unit ?? null, unitPrice, service, fixed, ...(when && { startDate: when.startDate, endDate: when.endDate, scope: l.scope?.trim().slice(0, 2000) || old?.scope || null }),
+        ...(kept && { sku: old.sku }), ...(named && (kept || !old.sku) && { supplierId: old.supplierId, supplierName: old.supplierName, supplierEmail: old.supplierEmail }) });
     });
-    if (lines.length !== before.length) next.skipped = next.skipped.filter(s => !/^(price|catalog):/.test(s));
+    next.skipped = settled(d, lines);
+    if (lines.some(l => l.service && !l.startDate && !before.some(b => same(b.description, l.description)))) next.skipped = next.skipped.filter(s => s !== "start" && s !== "end");
     // Prices this message didn't touch are still in the request's own currency.
     const untouched = h.lines.some(l => { const old = before.find(b => same(b.description, l.description)); return old?.unitPrice != null && old.unitPrice === l.unitPrice && (code(l.currency) ?? d.currency) === d.currency; });
     const { currency, other } = oneCurrency(h.lines, h.currency, d.currency, untouched ? d.currency : null);
@@ -287,15 +365,45 @@ export function mergeHeard(d: Draft, h: Heard, message: string, f: Facts): Chang
   return { draft: next, notes };
 }
 
+const NOT_A_THING = "k|thousand|lakhs?|lacs?|million|crores?|mn|cr|rupees|dollars|euros|pounds|inr|usd|eur|gbp|each|apiece|days?|weeks?|months?|years?|hours?|jan\\w*|feb\\w*|mar(?:ch)?|apr\\w*|may|june?|july?|aug\\w*|sep\\w*|oct\\w*|nov\\w*|dec\\w*";
+const NEXT_ITEM = new RegExp(`(?:,\\s+(?:and\\s+)?|;\\s*|\\n\\s*(?:[-•*]\\s*)?|\\s+(?:and|plus|also)\\s+)(?=\\d[\\d,]*\\s+(?!(?:${NOT_A_THING})\\b)[a-z])`, "gi");
+/** "10 laptops at 60k and 5 mice at 500" is two items. Only splits where each part starts with how many. */
+function itemsIn(text: string): string[] {
+  const out: string[] = []; let from = 0;
+  for (const m of text.matchAll(NEXT_ITEM)) {
+    // "for our 2 teams and 5 managers" is still about who it's for.
+    if (/\b(for|to|with|between)\b[^,;\n]*$/i.test(text.slice(from, m.index))) continue;
+    out.push(text.slice(from, m.index)); from = m.index + m[0].length;
+  }
+  return [...out, text.slice(from)];
+}
+
 /** Reads a message by its patterns, for when no AI is available. Finds less, but never makes anything up. */
 export function hearByPattern(message: string, f: Pick<Facts, "categories">): Heard {
+  const said = message.trim().replace(/^(?:(?:please|also|and|plus|add)\s+)+/i, ""), parts = itemsIn(said);
+  if (parts.length === 1) return readOne(said, f);
+  const read = parts.map(p => readOne(p, f)), first = <K extends keyof Heard>(k: K) => read.map(x => x[k]).find(v => v != null) ?? null, names = [...new Set(read.map(x => x.supplierName).filter(Boolean))];
+  return {
+    category: first("category"), currency: first("currency"), supplierEmail: first("supplierEmail"), requiredDate: first("requiredDate"), deliveryLocation: first("deliveryLocation"), reason: first("reason"), priority: first("priority"),
+    supplierName: names.length === 1 ? names[0] : null, lines: read.flatMap(x => (x.lines ?? []).map(l => ({ ...l, currency: x.currency, ...(names.length > 1 && { supplierName: x.supplierName }) }))),
+  };
+}
+const SERVICE = /\b(services?|consult\w*|training|maintenance|cleaning|repairs?|installation|support|audit\w*|catering|workshop|coaching|translation|security guards?|housekeeping)\b/i;
+/** "for six months" is how much of a service, unless they already said another number. Years are counted in months. */
+function lasting(m: RegExpMatchArray | null, quantity: number | null): { quantity?: number; unit?: string; endDate?: string } {
+  const span = m && parsePeriod(`${m[1]} ${m[2]}`).span;
+  if (!span) return {};
+  return quantity != null ? { endDate: `${span.n} ${span.unit}s` } : span.unit === "year" ? { quantity: span.n * 12, unit: "months" } : { quantity: span.n, unit: `${span.unit}s` };
+}
+function readOne(message: string, f: Pick<Facts, "categories">): Heard {
   // Leaves out "Hi team," and the signature of a pasted email.
   const body = message.trim().replace(/^(hi|hello|hey|dear)\b[^\n,\d]{0,40}(,|\n)/i, "").replace(/\n\s*(many thanks|thanks|thank you|regards|best|kind regards|best regards|cheers)\b[^\n]{0,30}(\n[\s\S]*)?$/i, "");
   const text = body.replace(/\s+/g, " ").trim(), low = text.toLowerCase();
   let rest = text;
   const take = (re: RegExp) => { const m = rest.match(re); if (m) rest = rest.replace(m[0], " "); return m; };
   const email = emailIn(text); if (email) rest = rest.replace(EMAIL, " ");
-  const supplier = take(/\b(?:from|buy from|supplier(?: is)?|vendor(?: is)?)\s+([A-Z0-9][\w&.'’-]*(?:\s+(?:&|and|[A-Z0-9][\w&.'’-]*))*)/);
+  const supplier = take(/\b(?:from|buy from|supplier(?: is)?|vendor(?: is)?)\s+(?!(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\b|\d)([A-Z0-9][\w&.'’-]*(?:\s+(?:&|and|[A-Z0-9][\w&.'’-]*))*)/);
+  const service = SERVICE.test(text), starts = service ? take(new RegExp(`\\b(?:from|starting(?: on| in| from)?|beginning(?: on| in)?)\\s+((?:the )?(?:\\d{1,2}(?:st|nd|rd|th)?\\s+)?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*(?:\\s+\\d{4})?|next (?:week|month)|tomorrow)`, "i")) : null, lasts = service ? take(/\b(?:for|over)\s+(\d+|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(days?|weeks?|months?|years?)\b/i) : null;
   const when = take(/\b(?:by|before|needed by|due|on)\s+((?:the )?(?:end of|next|this)?\s*(?:\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?|\d{4}-\d{2}-\d{2}|\d{1,2}(?:st|nd|rd|th)? [a-z]{3,9}(?: \d{4})?|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*(?: \d{1,2}(?:st|nd|rd|th)?)?(?: \d{4})?|week|month|quarter|year|mon(?:day)?|tues(?:day)?|wed(?:nesday)?|thu(?:rs(?:day)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?|tomorrow|today))\b/i)
     ?? take(/\b(next week|next month|this month|this week|tomorrow|today|asap|urgently|in \w+ (?:days?|weeks?|months?))\b/i);
   const cost = take(new RegExp(`(?:\\b(?:at|for|around|about|approx(?:imately)?|costing|budget(?: of)?|@|roughly)\\s*)?${AMOUNT}\\s*(each|per (?:unit|piece|item|head|month|hour|day|licen[cs]e)|apiece|a piece|total|in total|altogether)`, "i"))
@@ -311,7 +419,7 @@ export function hearByPattern(message: string, f: Pick<Facts, "categories">): He
   return {
     category: f.categories.find(c => low.includes(c.toLowerCase())) ?? null, currency: amount?.currency ?? null, supplierName: supplier?.[1].replace(/[.,]+$/, "") ?? null, supplierEmail: email,
     requiredDate: when?.[1] ?? null, deliveryLocation: place?.[1].trim() ?? null, reason: why?.[1]?.trim() ?? null, priority: /\b(urgent|urgently|asap|emergency|critical)\b/i.test(low) ? "HIGH" : null,
-    lines: thing.length >= 2 ? [{ description: tidy(thing), quantity, unitPrice: amount ? (total && quantity ? Math.round((amount.value / quantity) * 100) / 100 : amount.value) : null, service: /\b(service|consult|training|maintenance|cleaning|repair|installation|support|audit)\w*/i.test(thing) }] : [],
+    lines: thing.length >= 2 ? [{ description: tidy(thing), quantity, unitPrice: amount ? (total && quantity ? Math.round((amount.value / quantity) * 100) / 100 : amount.value) : null, ...(service ? { service: true, startDate: starts?.[1] ?? null, ...lasting(lasts, quantity) } : { service: false }) }] : [],
   };
 }
 
@@ -327,7 +435,8 @@ export function asRequest(d: Draft) {
     ...(Object.keys(d.answers).length && { customFieldAnswers: d.answers }),
     lineItems: d.lines.map(l => ({
       description: l.description, itemType: l.service ? "SERVICES" : "GOODS", pricingType: l.fixed ? "AMOUNT" : "QUANTITY", unit: l.unit, quantity: l.quantity ?? 1, unitPrice: l.unitPrice ?? 0, partNumber: l.sku,
-      supplierId: l.supplierId ?? (s?.kind === "file" ? s.id : null), ...(!l.supplierId && s?.kind === "new" && { newSupplier: { name: s.name, email: s.email } }),
+      ...(l.service && { startDate: l.startDate, endDate: l.endDate, scope: l.scope }),
+      ...(ownSupplier(l) ? { supplierId: l.supplierId ?? null, ...(!l.supplierId && { newSupplier: { name: l.supplierName!, email: l.supplierEmail ?? null } }) } : { supplierId: s?.kind === "file" ? s.id : null, ...(s?.kind === "new" && { newSupplier: { name: s.name, email: s.email } }) }),
     })),
   };
 }

@@ -65,7 +65,7 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
             <Panel title={problems.length ? "What doesn't match" : "Not checked yet"}>
               <ul className="mt-3 space-y-2">{problems.map((p, k) => <li key={k} className="break-words text-sm text-gray-900">{p.message}</li>)}</ul>
               <p className="mt-3 text-sm text-gray-600">
-                {waitsForGoods && inv.purchaseOrder ? <>If the goods have arrived, <Link href={`/dashboard/purchase-orders/${inv.purchaseOrder.id}`} className="text-brand underline underline-offset-2">record the delivery</Link> and this is checked again by itself. </> : null}
+                {waitsForGoods && inv.purchaseOrder ? <>If it has arrived, or the work is done, <Link href={`/dashboard/purchase-orders/${inv.purchaseOrder.id}`} className="text-brand underline underline-offset-2">record that on the order</Link> and this is checked again by itself. </> : null}
                 {codes.has("SUPPLIER_NOT_ACTIVE") && <>It&apos;s checked again by itself if <Link href={`/dashboard/suppliers/${inv.supplier.id}`} className="text-brand underline underline-offset-2">{inv.supplier.name}</Link> is approved. </>}
                 {!admin && "Only an Admin can approve it as it is."}{admin && refused && `${refused}.`}
               </p>

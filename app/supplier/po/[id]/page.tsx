@@ -3,10 +3,12 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { ACCEPT, FILE_HELP } from "@/lib/file-help";
+import { day, money } from "@/lib/format";
+import { howMuch, kindOf, progressOf, termsOf } from "@/lib/lines";
 import { request } from "@/lib/request";
 import { CouldntLoad } from "@/components/LoadProblem";
 
-type Line = { id: string; description: string; unit: string | null; ordered: number; unitPrice: number; received: number; invoiced: number; invoiceable: number };
+type Line = { id: string; description: string; unit: string | null; itemType: string; pricingType: string; startDate: string | null; endDate: string | null; scope: string | null; ordered: number; unitPrice: number; received: number; invoiced: number; invoiceable: number };
 type Data = { buyer: string; po: { id: string; poNumber: string; status: string; currency: string; totalAmount: string; paymentTerms: string | null; notes: string | null; expectedDelivery: string | null }; lines: Line[] };
 const input = "text-sm border border-gray-300 rounded-lg px-3 py-2 bg-white w-full";
 const today = () => new Date().toISOString().slice(0, 10);
@@ -53,7 +55,7 @@ export default function SupplierPo() {
   if (gone) return <div className="p-8 text-sm text-gray-500">This order isn&apos;t available. <Link href="/supplier" className="underline">Back to your portal</Link></div>;
   if (!d && broken) return <div className="p-8"><CouldntLoad /></div>;
   if (!d) return <div className="p-8 text-sm text-gray-400">Loading…</div>;
-  const canBill = d.lines.some(l => l.invoiceable > 0);
+  const work = kindOf(d.lines) === "services", left = d.lines.filter(l => l.received < l.ordered), onlyWork = kindOf(left.length ? left : d.lines) === "services", canBill = d.lines.some(l => l.invoiceable > 0);
   return (
     <div className="min-h-screen bg-canvas"><div className="max-w-3xl mx-auto px-5 py-8">
       <Link href="/supplier" className="text-xs text-gray-500 underline">← All orders</Link>
@@ -62,20 +64,20 @@ export default function SupplierPo() {
       {msg && <div className={`mt-4 text-sm px-4 py-3 rounded-lg border ${msg.ok ? "bg-emerald-50 border-emerald-200 text-emerald-800" : "bg-red-50 border-red-200 text-red-700"}`}>{msg.text}</div>}
 
       <div className="bg-white border border-gray-300 rounded-xl mt-5 divide-y divide-gray-100">
-        {d.lines.map(l => <div key={l.id} className="px-4 py-3 text-sm flex justify-between gap-4"><span className="text-gray-800">{l.description}</span><span className="text-gray-500 text-right shrink-0">{l.ordered}{l.unit ? ` ${l.unit}` : ""} × {l.unitPrice} · delivered {l.received} · billed {l.invoiced}</span></div>)}
+        {d.lines.map(l => <div key={l.id} className="px-4 py-3 text-sm flex justify-between gap-4"><span className="min-w-0 break-words text-gray-800">{l.description}{termsOf(l).map(t => <span key={t} className="mt-0.5 block whitespace-pre-line text-gray-500">{t}</span>)}</span><span className="text-gray-500 text-right shrink-0">{l.pricingType === "AMOUNT" ? `Fixed price, ${money(l.unitPrice, d.po.currency)}` : `${howMuch({ quantity: l.ordered, unit: l.unit })} × ${money(l.unitPrice, d.po.currency)}`}<span className="block">{progressOf({ ...l, quantity: l.ordered })}{l.invoiced > 0 && `, ${l.pricingType === "AMOUNT" ? `${Math.round(l.invoiced * 100)}%` : l.invoiced} billed`}</span></span></div>)}
       </div>
 
       {["SENT", "ACKNOWLEDGED", "PARTIALLY_RECEIVED"].includes(d.po.status) && (
         <div className="bg-white border border-gray-300 rounded-xl p-5 mt-5">
-          <p className="text-sm font-medium text-gray-900">{d.po.status === "SENT" ? "Confirm this order" : "Delivery date"}</p>
+          <p className="text-sm font-medium text-gray-900">{d.po.status === "SENT" ? "Confirm this order" : onlyWork ? "Finish date" : "Delivery date"}</p>
           <div className="flex gap-3 mt-3"><input type="date" className={input} min={today()} value={date} onChange={e => setDate(e.target.value)} /><button onClick={ack} className="text-sm px-4 py-2 rounded-lg bg-gray-900 text-white shrink-0">{d.po.status === "SENT" ? "Confirm order" : "Update date"}</button></div>
-          <p className="text-xs text-gray-400 mt-2">{d.po.expectedDelivery ? `Currently expected ${new Date(d.po.expectedDelivery).toLocaleDateString()}. ` : ""}Tell us when you&apos;ll deliver — we&apos;ll ask the buyer to confirm arrival then.</p>
+          <p className="text-xs text-gray-400 mt-2">{d.po.expectedDelivery ? `Now expected ${day(new Date(d.po.expectedDelivery))}. ` : ""}{onlyWork ? "Tell us when the work will be finished, and we'll ask the buyer to confirm it then." : "Tell us when you'll deliver, and we'll ask the buyer to confirm it arrived then."}</p>
         </div>)}
 
       {canBill && (
         <div className="bg-white border border-gray-300 rounded-xl p-5 mt-5">
           <p className="text-sm font-medium text-gray-900 mb-1">Send an invoice</p>
-          <p className="text-xs text-gray-500 mb-4">You can invoice what has been delivered and not yet billed. Invoices for goods not yet received are held until they arrive.</p>
+          <p className="text-xs text-gray-500 mb-4">{work ? "You can invoice work the buyer has confirmed and that isn't billed yet." : kindOf(d.lines) === "both" ? "You can invoice what the buyer has received or confirmed as done, and that isn't billed yet." : "You can invoice what has been delivered and not yet billed. Invoices for goods not yet received are held until they arrive."}{d.lines.some(l => l.pricingType === "AMOUNT") && " For a fixed price, a quantity of 1 is all of it and 0.5 is half."}</p>
           <div className="grid grid-cols-2 gap-3 mb-4">
             <input className={input} placeholder="Your invoice number" value={inv.number} onChange={e => setInv({ ...inv, number: e.target.value })} />
             <input className={input} placeholder="Tax amount" inputMode="decimal" value={inv.tax} onChange={e => setInv({ ...inv, tax: e.target.value })} />

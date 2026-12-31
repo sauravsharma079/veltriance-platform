@@ -7,6 +7,7 @@ import { logAudit } from "@/lib/audit";
 import { TRANSITIONS, closeOverdueEvents } from "@/lib/sourcing";
 import { sendBidInvite, tellBidders, type BidInvite } from "@/lib/sourcing-invites";
 import { MIN_AWARD_REASON } from "@/lib/sourcing-rules";
+import { dueDate, firstStart, fromRequest, inOrder } from "@/lib/lines";
 import { withNumber } from "@/lib/numbering";
 import { askAboutHigherOrder } from "@/lib/award-approval";
 import { mayRelease } from "@/lib/intake/release";
@@ -189,7 +190,10 @@ export async function createPoFromAward(opts: Actor & { id: string }): Promise<R
   const bid = winner.bid;
   // A sourcing event that began as a requisition raises the PO for that requisition (once), closing the loop.
   const linkReq = event.requisitionId && !(await prisma.purchaseOrder.findFirst({ where: { requisitionId: event.requisitionId }, select: { id: true } })) ? event.requisitionId : undefined;
-  const coded = event.requisitionId ? await prisma.requisition.findFirst({ where: { id: event.requisitionId, organizationId: org.id }, select: CODED_REQUEST }) : null;
+  const coded = event.requisitionId ? await prisma.requisition.findFirst({ where: { id: event.requisitionId, organizationId: org.id }, select: { ...CODED_REQUEST, requiredDate: true, lineItems: true } }) : null;
+  const asked = event.items.map(it => fromRequest(coded?.lineItems, it.description));
+  // Without a date of its own the request went out with the day the work starts, which isn't when it's finished.
+  const needed = !coded?.requiredDate && event.requiredDate?.getTime() === firstStart(asked.map(l => l ?? {}))?.getTime() ? null : event.requiredDate;
   try {
     const po = await withNumber("ORDER", org.id, poNumber => prisma.$transaction(async tx => {
       const created = await tx.purchaseOrder.create({
@@ -197,15 +201,17 @@ export async function createPoFromAward(opts: Actor & { id: string }): Promise<R
           organizationId: org.id, poNumber, supplierId: winner.supplierId, createdById: profile.id, requisitionId: linkReq,
           chartOfAccountId: coded?.chartOfAccountId ?? undefined, glCoding: (coded?.glCoding as Prisma.InputJsonValue) ?? undefined,
           currency: event.currency, subtotal: bid.totalAmount, taxAmount: 0, totalAmount: bid.totalAmount,
-          deliveryAddress: event.deliveryLocation, expectedDelivery: event.requiredDate ?? undefined,
+          deliveryAddress: event.deliveryLocation, expectedDelivery: dueDate(needed, asked.map(l => l ?? {})) ?? undefined,
           routingMethod: winner.supplier!.poTransmissionMethod ?? "EMAIL", cxmlEndpoint: winner.supplier!.cxmlEndpoint ?? undefined,
           supplierEmail: winner.email, paymentTerms: bid.paymentTerms ?? winner.supplier!.paymentTerms ?? undefined,
           notes: `Awarded from ${event.eventNumber}: ${event.title}`, // The supplier reads this, so why they were chosen stays on the sourcing event.
           lineItems: {
-            create: event.items.map(it => {
+            create: inOrder(event.items).map((it, i) => {
               const line = bid.lines.find(l => l.itemId === it.id);
               const unitPrice = line ? Number(line.unitPrice) : 0;
-              return { description: it.description, unit: it.unit, quantity: it.quantity, unitPrice, lineTotal: unitPrice * Number(it.quantity), supplierId: winner.supplierId, ...codeFromRequest(coded, it.description) };
+              // The quote asked for the item. What kind it is, and when the work runs, come from the request.
+              const l = asked[i], fixed = l?.pricingType === "AMOUNT" && Number(it.quantity) === 1;
+              return { createdAt: it.createdAt, description: it.description, ...(l && { itemType: l.itemType, pricingType: fixed ? "AMOUNT" as const : "QUANTITY" as const, startDate: l.startDate, endDate: l.endDate, scope: l.scope }), unit: fixed ? null : it.unit, quantity: it.quantity, unitPrice, lineTotal: unitPrice * Number(it.quantity), supplierId: winner.supplierId, ...codeFromRequest(coded, it.description) };
             }),
           },
         },

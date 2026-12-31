@@ -562,6 +562,10 @@ model RequisitionLineItem {
   costCenter          String?
   contractReference   String?
   notes               String?
+  // For services: when the work runs, and what it includes. The supplier reads all three.
+  startDate           DateTime?
+  endDate             DateTime?
+  scope               String?     @db.Text
   glCoaId             String?
   glCoding            Json?
   createdAt           DateTime    @default(now())
@@ -778,6 +782,10 @@ model PurchaseOrderLineItem {
   glCoding        Json?
   glAccount       String?
   receivedQty     Decimal       @default(0) @db.Decimal(12, 2)
+  // For services, copied from the request.
+  startDate       DateTime?
+  endDate         DateTime?
+  scope           String?       @db.Text
   createdAt       DateTime      @default(now())
   receiptLines    GoodsReceiptLine[]
   invoiceLines    InvoiceLine[]

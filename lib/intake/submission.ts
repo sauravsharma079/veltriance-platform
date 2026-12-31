@@ -13,6 +13,7 @@ import { isPrivateKey, unanswered, type Answers } from "@/lib/intake/answers";
 import { questionsFor } from "@/lib/intake/questions";
 import { findSupplier, newSupplierProblem, refusal } from "@/lib/intake/supplier";
 import { nameKey } from "@/lib/intake/supplier-match";
+import { endFrom, inOrder, LINE_ORDER } from "@/lib/lines";
 import { withNumber } from "@/lib/numbering";
 import { planRequisition, type RequestPlan } from "@/lib/orchestrator";
 import { routeApproved } from "@/lib/requisition-approval";
@@ -36,6 +37,8 @@ const lineSchema = z.object({
   taxRate: z.coerce.number().min(0).max(1).default(0),
   supplierId: id, newSupplier: z.object({ name: z.string().trim().min(2, "Give the new supplier's name").max(200), email: z.union([z.literal(""), z.email("The new supplier's email address isn't valid")]).nullish().transform(v => v?.toLowerCase() || null) }).nullish(),
   partNumber: text(100), category: text(200), commodity: text(200), glAccount: text(200), costCenter: text(200), contractReference: text(200), notes: text(2000),
+  // For services: when the work runs, and what it includes.
+  startDate: text(60), endDate: text(60), scope: text(4000),
   glCoaId: id, glCoding: coding,
 }).transform(l => (l.pricingType === "AMOUNT" ? { ...l, quantity: 1 } : l));
 
@@ -56,7 +59,7 @@ export const requestSchema = z.object({
 });
 export type RequestInput = z.infer<typeof requestSchema>;
 type Profile = Pick<User, "id" | "name" | "role" | "managerId" | "department" | "businessUnit" | "costCenter">;
-type Line = RequestInput["lineItems"][number] & { lineTotal: number; taxAmount: number };
+type Line = Omit<RequestInput["lineItems"][number], "startDate" | "endDate"> & { startDate?: Date; endDate?: Date; lineTotal: number; taxAmount: number };
 export type NewSupplier = { name: string; email: string | null };
 export type Prepared = {
   data: RequestInput; lines: Line[]; total: number; tax: number; unpriced: boolean; requiredDate: Date | null; answers: Answers | undefined;
@@ -92,6 +95,18 @@ async function withCodes(organizationId: string, profile: Profile, data: Request
   return { data: { ...data, chartOfAccountId: used ? all.chart!.id : undefined, glCoding: used ? all.codes : undefined, lineItems } };
 }
 
+type Period = { startDate?: Date; endDate?: Date };
+/** When a service runs. Goods have no such thing. */
+function periodFor(l: RequestInput["lineItems"][number]): Period | { error: string } {
+  if (l.itemType !== "SERVICES") return { startDate: undefined, endDate: undefined };
+  const start = parseRequiredDate(l.startDate), end = parseRequiredDate(l.endDate) ?? endFrom(start, l.quantity, l.pricingType === "AMOUNT" ? null : l.unit);
+  const unread = l.startDate && !start ? l.startDate : l.endDate && !end ? l.endDate : null;
+  if (unread) return { error: `"${unread}", for "${l.description}", isn't a date we recognise. Try something like 15 March` };
+  if (start && end && end < start) return { error: `"${l.description}" finishes before it starts. Check the dates` };
+  if (end && isPast(end)) return { error: `The dates for "${l.description}" have already passed. Choose later ones` };
+  return { startDate: start ?? undefined, endDate: end ?? undefined };
+}
+
 /** Checks a request and works out its route. Changes nothing. */
 export async function prepareRequest(org: Organization, profile: Profile, data: RequestInput, opts: { /** An order already on file that this request is for, so budgets don't count it twice. */ excludeOrderId?: string } = {}): Promise<{ ok: true; request: Prepared } | ({ ok: false } & Refused)> {
   const no = (error: string, status = 422, code?: string) => ({ ok: false as const, error, status, ...(code && { code }) });
@@ -104,6 +119,9 @@ export async function prepareRequest(org: Organization, profile: Profile, data: 
   const requiredDate = parseRequiredDate(data.requiredDate);
   if (data.requiredDate && !requiredDate) return no(`"${data.requiredDate}" isn't a date we recognise. Try something like 15 March`);
   if (requiredDate && isPast(requiredDate)) return no("The date it's needed by has already passed. Choose a later one");
+
+  const when = data.lineItems.map(periodFor), odd = when.find(w => "error" in w);
+  if (odd && "error" in odd) return no(odd.error!);
 
   // A supplier typed by name: use the one on file if that's who they mean, otherwise keep them as new.
   const added = new Map<string, NewSupplier>(), found = new Map<string, string>(), similar: Prepared["similar"] = [];
@@ -122,9 +140,10 @@ export async function prepareRequest(org: Organization, profile: Profile, data: 
     if (wrong) return no(wrong);
     added.set(key, { name: l.newSupplier.name, email: l.newSupplier.email });
   }
-  const lines: Line[] = data.lineItems.map(l => {
+  const lines: Line[] = data.lineItems.map((l, i) => {
     const lineTotal = cents(l.quantity * l.unitPrice);
-    return { ...l, supplierId: l.supplierId ?? (l.newSupplier ? found.get(nameKey(l.newSupplier.name)) : undefined), lineTotal, taxAmount: cents(lineTotal * l.taxRate) };
+    const { startDate, endDate } = when[i] as Period;
+    return { ...l, startDate, endDate, scope: l.itemType === "SERVICES" ? l.scope : undefined, supplierId: l.supplierId ?? (l.newSupplier ? found.get(nameKey(l.newSupplier.name)) : undefined), lineTotal, taxAmount: cents(lineTotal * l.taxRate) };
   });
   const supplierIds = [...new Set(lines.flatMap(l => (l.supplierId ? [l.supplierId] : [])))];
   const suppliers = supplierIds.length ? await prisma.supplier.findMany({ where: { id: { in: supplierIds }, organizationId: org.id }, select: { id: true, name: true, status: true, contactEmail: true, portalInvitedAt: true } }) : [];
@@ -173,10 +192,10 @@ export async function submitRequest(org: Organization, profile: Profile, r: Prep
       deliveryLocation: d.deliveryLocation, requiredDate: r.requiredDate, currency: d.currency, totalAmount: r.total, taxAmount: r.tax, businessJustification: d.businessJustification,
       policyException: d.policyException || plan.policyException, policyExceptionNote: [d.policyExceptionNote, plan.policyExceptionNote].filter(Boolean).join(" ") || undefined,
       requireSourcing: plan.decision.requireSourcing, chartOfAccountId: d.chartOfAccountId, glCoding: d.glCoding, customFieldAnswers: (order ? { ...r.answers, ...order.keep } : r.answers) as Prisma.InputJsonValue | undefined, submittedAt: new Date(),
-      lineItems: { create: r.lines.map(({ newSupplier, ...l }) => ({ ...l, category: l.category ?? d.category, costCenter: l.costCenter ?? d.costCenter, supplierId: l.supplierId ?? (newSupplier ? ids.get(nameKey(newSupplier.name)) : undefined) })) },
+      lineItems: { create: inOrder(r.lines).map(({ newSupplier, ...l }) => ({ ...l, category: l.category ?? d.category, costCenter: l.costCenter ?? d.costCenter, supplierId: l.supplierId ?? (newSupplier ? ids.get(nameKey(newSupplier.name)) : undefined) })) },
       approvalSteps: { create: approvalRows(steps, managerId, profile.id) },
     },
-    include: { lineItems: true, approvalSteps: true },
+    include: { lineItems: { orderBy: LINE_ORDER }, approvalSteps: true },
   });
   let requisition: Awaited<ReturnType<typeof save>>;
   try {

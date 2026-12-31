@@ -9,6 +9,7 @@ import { approvalQueue } from "@/lib/approval-queue";
 import { decisionFacts } from "@/lib/decision-facts";
 import { age, ago, day, money } from "@/lib/format";
 import { hasModule } from "@/lib/licensing";
+import { howMuch, termsOf } from "@/lib/lines";
 import { prisma } from "@/lib/prisma";
 import { STAGE } from "@/lib/requisition-journey";
 import { getCurrentUser } from "@/lib/supabase/server";
@@ -89,7 +90,7 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
                           <ul className="mt-3 divide-y divide-gray-100 border-y border-gray-100">
                             {opened.lineItems.slice(0, 5).map(l => (
                               <li key={l.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-6 py-2.5 text-sm">
-                                <span className="min-w-0 break-words text-gray-900">{l.description}<span className="block text-gray-500">{l.supplier?.name ?? "No supplier chosen"}{l.pricingType === "AMOUNT" ? "" : `, ${Number(l.quantity)}${l.unit ? ` ${l.unit}` : ""} × ${money(Number(l.unitPrice), r.currency)}`}</span></span>
+                                <span className="min-w-0 break-words text-gray-900">{l.description}<span className="block text-gray-500">{l.supplier?.name ?? "No supplier chosen"}{l.pricingType === "AMOUNT" ? ", fixed price" : `, ${howMuch(l)} × ${money(Number(l.unitPrice), r.currency)}`}</span>{termsOf(l).map(t => <span key={t} className="block whitespace-pre-line text-gray-500">{t}</span>)}</span>
                                 <span className="text-gray-900">{money(Number(l.lineTotal), r.currency)}</span>
                               </li>
                             ))}

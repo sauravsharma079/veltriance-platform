@@ -14,6 +14,7 @@ import { hasModule } from "@/lib/licensing";
 import { higherOrderFacts } from "@/lib/decision-facts";
 import { INCREASE_LIMIT_PCT, cancelBlocker, changeApprovers, unpack } from "@/lib/order-change";
 import { orderHeadline, orderJourney } from "@/lib/order-journey";
+import { howMuch, isService, kindOf, progressOf, termsOf } from "@/lib/lines";
 import { INVOICE_WORDS, LIVE_ORDER } from "@/lib/order-status";
 import { approvalOf, isDirect, isOver, WITH_APPROVAL } from "@/lib/order-approval";
 import { orderScopeFor } from "@/lib/permissions";
@@ -54,13 +55,13 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
     chartsFor(organization.id, true),
   ]);
   const lines = po.lineItems.map(l => ({ ...l, ordered: Number(l.quantity), received: Number(l.receivedQty), remaining: Math.max(0, Math.round((Number(l.quantity) - Number(l.receivedQty)) * 100) / 100) }));
-  const started = lines.some(l => l.received > 0);
+  const started = lines.some(l => l.received > 0), open = lines.filter(l => l.remaining > 0), waiting = kindOf(open), all = kindOf(lines);
   const total = Number(po.totalAmount), tax = Number(po.taxAmount), subtotal = Number(po.subtotal);
   const j = { ...po, receipts: po.receipts.map(r => ({ ...r, rejected: r.lines.reduce((s, l) => s + Number(l.quantityRejected), 0) })) };
-  const problems = po.receipts.flatMap(r => r.lines.filter(l => Number(l.quantityRejected) > 0).map(l => ({ id: l.id, text: `${Number(l.quantityRejected)} × ${lines.find(x => x.id === l.poLineId)?.description ?? "item"} rejected: ${l.rejectionReason ?? "no reason given"}`, when: r.receivedAt })));
+  const problems = po.receipts.flatMap(r => r.lines.filter(l => Number(l.quantityRejected) > 0).map(l => ({ id: l.id, text: (x => `${x?.pricingType === "AMOUNT" ? `${Math.round(Number(l.quantityRejected) * 100)}% of` : `${Number(l.quantityRejected)}${x && isService(x) && x.unit ? ` ${x.unit} of` : " ×"}`} ${x?.description ?? "item"} ${x && isService(x) ? "not accepted" : "rejected"}: ${l.rejectionReason ?? "no reason given"}`)(lines.find(x => x.id === l.poLineId)), when: r.receivedAt })));
   const details = ([
     ["Supplier contact", [po.supplier?.contactName, po.supplierEmail ?? po.supplier?.contactEmail].filter(Boolean).join(", ")], ["Payment terms", po.paymentTerms], ["Due", po.expectedDelivery && day(po.expectedDelivery)],
-    ["Deliver to", po.deliveryAddress], ["Sent by", po.issuedAt && { EMAIL: "Email", CXML: "cXML", MANUAL: "Outside the platform" }[po.routingMethod]],
+    [all === "services" ? "Where" : "Deliver to", po.deliveryAddress], ["Sent by", po.issuedAt && { EMAIL: "Email", CXML: "cXML", MANUAL: "Outside the platform" }[po.routingMethod]],
   ] as [string, string | null | undefined][]).filter(([, v]) => v);
   const deciding = approvers.some(a => a.id === profile.id);
   const changeText = change ? describeChange(po, unpack(change.revision)) : [];
@@ -116,7 +117,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
                 po={{ id: po.id, supplierId: po.supplierId, supplierEmail: po.supplierEmail, paymentTerms: po.paymentTerms, deliveryAddress: po.deliveryAddress, notes: po.notes, expectedDelivery: isoDay(po.expectedDelivery), cxmlEndpoint: po.cxmlEndpoint, routingMethod: po.routingMethod }} />
             </Panel>
           )}
-          {canReceive && <Panel title={started ? "Has the rest arrived?" : "Has it arrived?"}><ReceiveGoods poId={po.id} started={started} lines={lines.filter(l => l.remaining > 0).map(l => ({ id: l.id, description: l.description, unit: l.unit, remaining: l.remaining }))} /></Panel>}
+          {canReceive && <Panel title={waiting === "services" ? (started ? "Is the rest of the work done?" : "Is the work done?") : waiting === "both" ? "Has it been delivered and done?" : started ? "Has the rest arrived?" : "Has it arrived?"}><ReceiveGoods poId={po.id} started={started} lines={open.map(l => ({ id: l.id, description: l.description, unit: l.unit, remaining: l.remaining, service: isService(l), fixed: l.pricingType === "AMOUNT" }))} /></Panel>}
 
           <section>
             <Heading>{lines.length === 1 ? "1 item" : `${lines.length} items`}</Heading>
@@ -125,11 +126,12 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
                 <li key={l.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-6 py-3.5">
                   <div className="min-w-0">
                     <p className="break-words text-sm font-medium text-gray-900">{l.description}</p>
-                    {!draft && po.status !== "CANCELLED" && <p className={`mt-0.5 text-sm ${l.received > 0 && l.remaining > 0 ? "text-amber-800" : "text-gray-500"}`}>{l.remaining === 0 ? "All delivered" : l.received > 0 ? `${l.received} of ${l.ordered} delivered` : "Not delivered yet"}</p>}
+                    {!draft && po.status !== "CANCELLED" && <p className={`mt-0.5 text-sm ${l.received > 0 && l.remaining > 0 ? "text-amber-800" : "text-gray-500"}`}>{progressOf(l)}</p>}
+                    {termsOf(l).map(t => <p key={t} className="mt-0.5 whitespace-pre-line break-words text-sm text-gray-500">{t}</p>)}
                   </div>
                   <div className="text-right">
                     <p className="text-sm font-medium text-gray-900">{money(Number(l.lineTotal), po.currency)}</p>
-                    <p className="mt-0.5 text-sm text-gray-500">{l.pricingType === "AMOUNT" ? "Fixed amount" : `${l.ordered}${l.unit ? ` ${l.unit}` : ""} × ${money(Number(l.unitPrice), po.currency)}`}</p>
+                    <p className="mt-0.5 text-sm text-gray-500">{l.pricingType === "AMOUNT" ? "Fixed price" : `${howMuch(l)} × ${money(Number(l.unitPrice), po.currency)}`}</p>
                   </div>
                 </li>
               ))}
@@ -143,7 +145,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
           {/* An order nobody has asked about yet is coded in the form for its approvers. */}
           {!unasked && <AccountCodeSection on="order" id={po.id} charts={charts} lines={po.lineItems} chartId={po.chartOfAccountId} canChange={buyer && po.status !== "CANCELLED"} />}
 
-          {problems.length > 0 && <section><Heading>Delivery problems</Heading><ul className="mt-2 space-y-1.5">{problems.map(p => <li key={p.id} className="break-words text-sm text-gray-700">{p.text} <span className="text-gray-500">({ago(p.when)})</span></li>)}</ul></section>}
+          {problems.length > 0 && <section><Heading>{all === "goods" ? "Delivery problems" : "Problems"}</Heading><ul className="mt-2 space-y-1.5">{problems.map(p => <li key={p.id} className="break-words text-sm text-gray-700">{p.text} <span className="text-gray-500">({ago(p.when)})</span></li>)}</ul></section>}
 
           {invoicing && po.invoices.length > 0 && (
             <section>
@@ -170,7 +172,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
           <div className="flex flex-wrap items-start gap-2.5">
             <a href={`/api/purchase-orders/${po.id}/download`} target="_blank" rel="noopener noreferrer" className="inline-flex h-10 items-center rounded-lg border border-gray-300 bg-white px-4 text-sm font-medium text-gray-700 transition-colors hover:border-gray-400">Open printable copy</a>
             {live && buyer && !change && <ChangeOrder po={{ id: po.id, currency: po.currency, subtotal, taxRate: subtotal > 0 ? tax / subtotal : 0, approvedTotal: Number(po.approvedTotal ?? po.totalAmount), limitPct: INCREASE_LIMIT_PCT, supplier: po.supplier?.name ?? "The supplier", paymentTerms: po.paymentTerms ?? "", deliveryAddress: po.deliveryAddress ?? "", notes: po.notes ?? "", expectedDelivery: isoDay(po.expectedDelivery) }}
-              lines={lines.map(l => ({ id: l.id, description: l.description, unit: l.unit, quantity: l.ordered, unitPrice: Number(l.unitPrice), received: l.received, fixed: l.pricingType === "AMOUNT" }))} />}
+              lines={lines.map(l => ({ id: l.id, description: l.description, unit: l.unit, quantity: l.ordered, unitPrice: Number(l.unitPrice), received: l.received, fixed: l.pricingType === "AMOUNT", service: isService(l) }))} />}
             {invoicing && !draft && po.status !== "CANCELLED" && <Link href={`/dashboard/invoices/new?po=${po.id}`} className="inline-flex h-10 items-center rounded-lg border border-gray-300 bg-white px-4 text-sm font-medium text-gray-700 transition-colors hover:border-gray-400">Enter an invoice</Link>}
             {cancellable && <CancelOrder poId={po.id} tells={draft ? null : po.supplierEmail ?? po.supplier?.contactEmail ? `${po.supplier?.name ?? "The supplier"} is told by email, with your reason.` : "There's no email address for this supplier, so you'll need to tell them yourself."} />}
           </div>

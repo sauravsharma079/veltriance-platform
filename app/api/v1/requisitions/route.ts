@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { validateApiRequest } from "@/lib/api-auth";
 import { failed } from "@/lib/api-error";
+import { LINE_ORDER } from "@/lib/lines";
 
 function err(msg:string, status=400) { return NextResponse.json({ error:msg }, { status }); }
 
@@ -19,7 +20,7 @@ export async function GET(req: NextRequest) {
       prisma.requisition.findMany({
         where: { organizationId: auth.organizationId, ...(status?{status:status as any}:{}), ...(priority?{priority:priority as any}:{}) },
         orderBy: { createdAt: "desc" }, skip: offset, take: limit,
-        include: { requestor: { select: { name:true, email:true } }, lineItems: { select: { description:true, quantity:true, unitPrice:true, glAccount:true } } },
+        include: { requestor: { select: { name:true, email:true } }, lineItems: { orderBy: LINE_ORDER, select: { description:true, quantity:true, unitPrice:true, glAccount:true } } },
       }),
       prisma.requisition.count({ where: { organizationId: auth.organizationId, ...(status?{status:status as any}:{}) } }),
     ]);

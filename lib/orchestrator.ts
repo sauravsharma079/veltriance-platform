@@ -6,6 +6,7 @@ import { checkBudgets, type BudgetCheckResult } from "@/lib/budget";
 import { evaluatePolicies, type PolicyDecision, type PolicyFacts } from "@/lib/policy";
 import { hasModule } from "@/lib/licensing";
 import { newSigningToken, publicBaseUrl } from "@/lib/contracts";
+import { firstStart, kindOf, LINE_ORDER, termsOf } from "@/lib/lines";
 import { withNumber } from "@/lib/numbering";
 import { transitionEvent } from "@/lib/sourcing-actions";
 import { signLink } from "@/lib/signed-links";
@@ -66,7 +67,7 @@ export async function planRequisition(r: {
 export async function startSourcing(opts: { requisitionId: string; organizationId: string }) {
   const req = await prisma.requisition.findUnique({
     where: { id: opts.requisitionId },
-    include: { lineItems: true, requestor: { select: { id: true, name: true, email: true } }, organization: { select: { name: true, agentAutonomy: true } } },
+    include: { lineItems: { orderBy: LINE_ORDER }, requestor: { select: { id: true, name: true, email: true } }, organization: { select: { name: true, agentAutonomy: true } } },
   });
   if (!req || req.organizationId !== opts.organizationId || req.sourcingEventId) return req?.sourcingEventId ? { id: req.sourcingEventId } : null;
 
@@ -92,9 +93,9 @@ export async function startSourcing(opts: { requisitionId: string; organizationI
       data: {
         organizationId: opts.organizationId, eventNumber, title: req.title, type: "RFQ",
         description: briefFor(req), // Suppliers read this. Why it's needed stays on the request, which the sourcing page links to.
-        category: req.category, currency: req.currency, deadline: new Date(Date.now() + 7 * 86_400_000), requiredDate: req.requiredDate, deliveryLocation: req.deliveryLocation,
+        category: req.category, currency: req.currency, deadline: new Date(Date.now() + 7 * 86_400_000), requiredDate: req.requiredDate ?? firstStart(req.lineItems), deliveryLocation: req.deliveryLocation,
         requisitionId: req.id, ownerId: owner.id,
-        items: { create: req.lineItems.map((l, i) => ({ sequence: i + 1, description: l.description, quantity: l.quantity, unit: l.unit, targetPrice: Number(l.unitPrice) > 0 ? l.unitPrice : null })) },
+        items: { create: req.lineItems.map((l, i) => ({ sequence: i + 1, description: l.description, quantity: l.quantity, unit: l.pricingType === "AMOUNT" ? "fixed price" : l.unit, specification: termsOf(l).join("\n") || null, targetPrice: Number(l.unitPrice) > 0 ? l.unitPrice : null })) },
         invites: { create: shortlist.map(s => ({ supplierId: s.id, name: s.name, contactName: s.contactName, email: s.contactEmail!, tokenHash: newSigningToken().tokenHash })) },
       },
     });
@@ -125,7 +126,7 @@ export async function startSourcing(opts: { requisitionId: string; organizationI
 export async function promptDeliveryConfirmations(now = new Date(), organizationId?: string, origin?: string) {
   const due = await prisma.purchaseOrder.findMany({
     where: { status: { in: ["SENT", "ACKNOWLEDGED", "PARTIALLY_RECEIVED"] }, receiptPromptedAt: null, expectedDelivery: { lte: now }, ...(organizationId && { organizationId }) },
-    include: { requisition: { select: { requestorId: true } }, supplier: { select: { name: true } }, organization: { select: { name: true } }, createdBy: { select: { id: true } } },
+    include: { requisition: { select: { requestorId: true } }, lineItems: { select: { itemType: true, quantity: true, receivedQty: true } }, supplier: { select: { name: true } }, organization: { select: { name: true } }, createdBy: { select: { id: true } } },
     take: 200,
   });
   let prompted = 0;
@@ -134,7 +135,8 @@ export async function promptDeliveryConfirmations(now = new Date(), organization
     const u = await prisma.user.findFirst({ where: { id: userId, organizationId: po.organizationId, ...signedIn }, select: { id: true, name: true, email: true } });
     if (!u) continue;
     const link = `${publicBaseUrl(origin)}/receive/${signLink("receive", { p: po.id, u: u.id }, 14)}`;
-    const r = await sendEmail({ to: u.email, subject: `Did it arrive? ${po.poNumber}${po.supplier ? ` from ${po.supplier.name}` : ""}`, text: `Hello ${u.name},\n\nPurchase order ${po.poNumber}${po.supplier ? ` from ${po.supplier.name}` : ""} was due to be delivered by now.\n\nIf everything has arrived, confirm it in one click — no login needed:\n${link}\n\nIf something is missing or wrong, use the same link to say so.\n\n${po.organization.name}` });
+    const from = po.supplier ? ` from ${po.supplier.name}` : "", work = kindOf(po.lineItems.filter(l => Number(l.receivedQty) < Number(l.quantity))) === "services";
+    const r = await sendEmail({ to: u.email, subject: `${work ? "Is the work done?" : "Did it arrive?"} ${po.poNumber}${from}`, text: `Hello ${u.name},\n\n${work ? `The work on purchase order ${po.poNumber}${from} was due to be finished by now.\n\nIf it's all done,` : `Purchase order ${po.poNumber}${from} was due to be delivered by now.\n\nIf everything has arrived,`} confirm it in one click — no login needed:\n${link}\n\nIf something is missing or wrong, use the same link to say so.\n\n${po.organization.name}` });
     // A prompt that couldn't be emailed is retried tomorrow rather than marked as done.
     if (r.sent === false) continue;
     await prisma.purchaseOrder.update({ where: { id: po.id }, data: { receiptPromptedAt: now } });

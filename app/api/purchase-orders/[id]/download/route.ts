@@ -1,3 +1,4 @@
+import { howMuch, LINE_ORDER, termsOf } from "@/lib/lines";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
@@ -19,7 +20,7 @@ export async function GET(_: NextRequest, ctx: { params: Promise<{ id: string }>
 
     const po = await prisma.purchaseOrder.findFirst({
       where: { id, organizationId: org.id, ...scope },
-      include: { lineItems: true, supplier: true, organization: { select: { name: true } } },
+      include: { lineItems: { orderBy: LINE_ORDER }, supplier: true, organization: { select: { name: true } } },
     });
     if (!po) return new NextResponse("PO not found", { status: 404 });
 
@@ -41,8 +42,8 @@ export async function GET(_: NextRequest, ctx: { params: Promise<{ id: string }>
     const rows = LI.map((li, i) => `
       <tr style="background:${i%2===1?"#f9fafb":"white"}">
         <td style="text-align:center;padding:8px 10px;font-size:10px;border-bottom:1px solid #e5e7eb">${i+1}</td>
-        <td style="padding:8px 10px;font-size:10px;border-bottom:1px solid #e5e7eb">${esc(li.description||"—")}${li.itemType==="SERVICES"?'<span style="color:#7c3aed;font-size:8px;margin-left:4px">(Service)</span>':""}</td>
-        <td style="text-align:center;padding:8px 10px;font-size:10px;border-bottom:1px solid #e5e7eb">${li.pricingType==="AMOUNT"?"Fixed":`${esc(li.quantity??1)}${li.unit?` ${esc(li.unit)}`:""}`}</td>
+        <td style="padding:8px 10px;font-size:10px;border-bottom:1px solid #e5e7eb">${esc(li.description||"—")}${li.itemType==="SERVICES"?'<span style="color:#7c3aed;font-size:8px;margin-left:4px">(Service)</span>':""}${termsOf(li).map(t=>`<div style="color:#6b7280;margin-top:3px;white-space:pre-line">${esc(t)}</div>`).join("")}</td>
+        <td style="text-align:center;padding:8px 10px;font-size:10px;border-bottom:1px solid #e5e7eb">${esc(howMuch(li))}</td>
         <td style="text-align:right;padding:8px 10px;font-size:10px;font-family:monospace;border-bottom:1px solid #e5e7eb">${li.pricingType==="AMOUNT"?"—":fmt(li.unitPrice??0)}</td>
         <td style="text-align:right;padding:8px 10px;font-size:10px;font-family:monospace;border-bottom:1px solid #e5e7eb">${fmt(li.lineTotal??0)}</td>
       </tr>`).join("");

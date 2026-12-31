@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentOrganization } from "@/lib/tenant";
+import { LINE_ORDER } from "@/lib/lines";
 
 export async function GET(req: NextRequest) {
   const supabase = await createClient();
@@ -29,7 +30,7 @@ export async function GET(req: NextRequest) {
     where,
     orderBy: { createdAt: "desc" },
     take: 100,
-    include: { requestor: { select: { name: true } }, lineItems: true },
+    include: { requestor: { select: { name: true } }, lineItems: { orderBy: LINE_ORDER } },
   });
 
   return NextResponse.json({ requisitions });

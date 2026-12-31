@@ -2,6 +2,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { publicBaseUrl } from "@/lib/contracts";
 import { day } from "@/lib/format";
+import { kindOf } from "@/lib/lines";
 import { writeToSupplier } from "@/lib/agents/contact";
 import { defineTool, type AgentDef, type Planned } from "@/lib/agents/runtime";
 
@@ -55,7 +56,7 @@ export const orderFollowUp: AgentDef = {
   async plan(ctx) {
     const now = new Date();
     const [orders, earlier] = await Promise.all([
-      prisma.purchaseOrder.findMany({ where: { organizationId: ctx.organizationId, status: { in: ["SENT", "ACKNOWLEDGED", "PARTIALLY_RECEIVED"] }, routingMethod: { not: "MANUAL" }, supplier: { status: "ACTIVE" } }, include: { supplier: { select: { name: true, contactName: true, contactEmail: true } }, organization: { select: { name: true } } }, orderBy: { createdAt: "asc" }, take: 500 }),
+      prisma.purchaseOrder.findMany({ where: { organizationId: ctx.organizationId, status: { in: ["SENT", "ACKNOWLEDGED", "PARTIALLY_RECEIVED"] }, routingMethod: { not: "MANUAL" }, supplier: { status: "ACTIVE" } }, include: { supplier: { select: { name: true, contactName: true, contactEmail: true } }, organization: { select: { name: true } }, lineItems: { select: { itemType: true, quantity: true, receivedQty: true } } }, orderBy: { createdAt: "asc" }, take: 500 }),
       prisma.agentAction.findMany({ where: { organizationId: ctx.organizationId, agentKey: "order-follow-up", status: { not: "FAILED" }, createdAt: { gte: new Date(now.getTime() - 2 * FORGET_AFTER_DAYS * DAY) } }, select: { input: true, createdAt: true } }),
     ]);
     const actions: Planned[] = [];
@@ -63,14 +64,16 @@ export const orderFollowUp: AgentDef = {
       const kind = chaseFor(o, now), mine = earlier.map(e => ({ ...(e.input as { orderId: string; kind: string }), at: e.createdAt })).filter(e => e.orderId === o.id);
       if (!kind || !(o.supplierEmail ?? o.supplier!.contactEmail) || !mayChase(mine, kind, now)) continue;
       const hello = `Dear ${o.supplier!.contactName ?? o.supplier!.name},`, portal = `${publicBaseUrl()}/supplier`;
+      const work = kindOf(o.lineItems.filter(l => Number(l.receivedQty) < Number(l.quantity))) === "services", some = o.status === "PARTIALLY_RECEIVED";
       actions.push({
         tool: "chase_order",
-        why: kind === "confirm" ? `${o.supplier!.name} hasn't confirmed ${o.poNumber}, sent on ${day(o.issuedAt!)}` : `${o.poNumber} from ${o.supplier!.name} was due on ${day(o.expectedDelivery!)}${o.status === "PARTIALLY_RECEIVED" ? " and only part of it has arrived" : " and hasn't been recorded as delivered"}`,
+        why: kind === "confirm" ? `${o.supplier!.name} hasn't confirmed ${o.poNumber}, sent on ${day(o.issuedAt!)}` : `${o.poNumber} from ${o.supplier!.name} was due on ${day(o.expectedDelivery!)}${work ? (some ? " and only part of it is done" : " and the work hasn't been recorded as done") : some ? " and only part of it has arrived" : " and hasn't been recorded as delivered"}`,
         input: {
           orderId: o.id, kind, supplierName: o.supplier!.name,
-          subject: kind === "confirm" ? `Please confirm purchase order ${o.poNumber}` : `When will purchase order ${o.poNumber} arrive?`,
+          subject: kind === "confirm" ? `Please confirm purchase order ${o.poNumber}` : work ? `When will the work on purchase order ${o.poNumber} be finished?` : `When will purchase order ${o.poNumber} arrive?`,
           body: kind === "confirm"
             ? `${hello}\n\nWe sent you purchase order ${o.poNumber} on ${day(o.issuedAt!)} and haven't had your confirmation yet.\n\nPlease confirm it in the supplier portal. Sign in with your email address, no password needed:\n${portal}\n\nIf something in the order isn't right, reply to this email.`
+            : work ? `${hello}\n\nThe work on purchase order ${o.poNumber} was due to be finished on ${day(o.expectedDelivery!)}, and our records show ${some ? "that only part of it is done" : "it isn't done yet"}.\n\nPlease reply with the date we can expect ${some ? "the rest" : "it"} to be finished. If it's already done, please tell us when and who accepted it.`
             : `${hello}\n\nPurchase order ${o.poNumber} was due on ${day(o.expectedDelivery!)}, and our records show ${o.status === "PARTIALLY_RECEIVED" ? "that only part of it has arrived" : "it hasn't arrived"}.\n\nPlease reply with the date we can expect ${o.status === "PARTIALLY_RECEIVED" ? "the rest" : "it"}. If you have already delivered it, please tell us when and who received it.`,
         },
       });

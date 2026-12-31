@@ -6,7 +6,7 @@ import { CouldntLoad } from "@/components/LoadProblem";
 
 type Data = {
   organization: string; approver: string; canDecide: boolean; closedReason: string | null;
-  requisition: { number: string; title: string; requestor: string; amount: number; currency: string; status: string; category: string | null; department: string | null; justification: string | null; neededBy: string | null; deliveryLocation: string | null; policyException: boolean; policyExceptionNote: string | null; lines: { description: string; quantity: number; unitPrice: number; total: number; supplier: string | null }[] };
+  requisition: { number: string; title: string; requestor: string; amount: number; currency: string; status: string; category: string | null; department: string | null; justification: string | null; neededBy: string | null; deliveryLocation: string | null; policyException: boolean; policyExceptionNote: string | null; lines: { description: string; quantity: number; amount: string; terms: string[]; unitPrice: number; total: number; supplier: string | null }[] };
 };
 const btn = "text-sm px-5 py-2.5 rounded-lg disabled:opacity-50";
 
@@ -59,8 +59,8 @@ export default function ApprovePage() {
 
       <div className="mt-4 bg-white border border-gray-300 rounded-xl overflow-x-auto">
         <table className="w-full text-sm">
-          <thead><tr className="text-left text-xs text-gray-400 border-b border-gray-100"><th className="px-4 py-2">Item</th><th className="px-4 py-2 text-right">Qty</th><th className="px-4 py-2 text-right">Unit price</th><th className="px-4 py-2 text-right">Total</th></tr></thead>
-          <tbody className="divide-y divide-gray-50">{r.lines.map((l, i) => <tr key={i}><td className="px-4 py-2 text-gray-800">{l.description}{l.supplier && <p className="text-xs text-gray-400">{l.supplier}</p>}</td><td className="px-4 py-2 text-right text-gray-600">{l.quantity}</td><td className="px-4 py-2 text-right text-gray-600">{l.unitPrice.toLocaleString()}</td><td className="px-4 py-2 text-right text-gray-800">{l.total.toLocaleString()}</td></tr>)}</tbody>
+          <thead><tr className="text-left text-xs text-gray-400 border-b border-gray-100"><th className="px-4 py-2">Item</th><th className="px-4 py-2 text-right">How much</th><th className="px-4 py-2 text-right">Unit price</th><th className="px-4 py-2 text-right">Total</th></tr></thead>
+          <tbody className="divide-y divide-gray-50">{r.lines.map((l, i) => <tr key={i}><td className="px-4 py-2 text-gray-800">{l.description}{l.terms.map(t => <p key={t} className="whitespace-pre-line text-xs text-gray-500">{t}</p>)}{l.supplier && <p className="text-xs text-gray-400">{l.supplier}</p>}</td><td className="px-4 py-2 text-right text-gray-600">{l.amount}</td><td className="px-4 py-2 text-right text-gray-600">{l.unitPrice.toLocaleString()}</td><td className="px-4 py-2 text-right text-gray-800">{l.total.toLocaleString()}</td></tr>)}</tbody>
         </table>
       </div>
 
