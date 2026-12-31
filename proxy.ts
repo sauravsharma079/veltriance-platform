@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@supabase/ssr";
+import { TENANT_HEADER } from "@/lib/constants";
 import { rateLimit, limitFor } from "@/lib/rate-limit";
 
 // The workspace shown when a request doesn't map to any tenant subdomain — the
@@ -42,6 +43,9 @@ export async function proxy(req: NextRequest) {
     const r = rateLimit(`${rule.name}:${ip}`, rule.limit, rule.windowMs);
     if (!r.ok) return NextResponse.json({ error: "Too many requests — please wait a moment and try again." }, { status: 429, headers: { "Retry-After": String(r.retryAfterSec) } });
   }
+  // Pages and routes read the workspace from the request, so it has to be set there, before the request is passed on. Set on
+  // the response it only reaches the browser. This also overwrites anything the caller sent under the same name.
+  req.headers.set(TENANT_HEADER, resolveSlug((req.headers.get("host") ?? "").split(":")[0]));
   let response = NextResponse.next({ request: req });
 
   const supabase = createServerClient(
@@ -62,12 +66,6 @@ export async function proxy(req: NextRequest) {
   );
 
   await supabase.auth.getUser();
-
-  const host     = req.headers.get("host") ?? "";
-  const hostname = host.split(":")[0];
-  const slug     = resolveSlug(hostname);
-
-  response.headers.set("x-tenant-slug", slug);
 
   return response;
 }
