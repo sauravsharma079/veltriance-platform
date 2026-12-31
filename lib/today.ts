@@ -2,7 +2,7 @@ import type { LicenseModule, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { approvalQueue } from "@/lib/approval-queue";
 import { changeApprovers } from "@/lib/order-change";
-import { approvalOf, WITH_APPROVAL } from "@/lib/order-approval";
+import { approvalOf, hasNoPrice, WITH_APPROVAL } from "@/lib/order-approval";
 import { describeAction } from "@/lib/agents/describe";
 import { pendingActions } from "@/lib/agents/runtime";
 import { getAgent } from "@/lib/agents/registry";
@@ -88,7 +88,7 @@ export async function getToday(user: { id: string; role: string; organizationId:
     ...invoices.filter(i => !proposed.has(i.id)).map(i => ({ id: `in-${i.id}`, action: i.status === "EXCEPTION" ? "Resolve" : "Approve", title: `Invoice ${i.invoiceNumber} from ${i.supplier.name}`, detail: i.status === "EXCEPTION" ? "Doesn't match the order or the delivery" : "Matches the order and the delivery", href: `/dashboard/invoices/${i.id}`, since: i.createdAt, amount: Number(i.totalAmount), currency: i.currency })),
     ...vendors.map(v => ({ id: `ve-${v.id}`, action: "Review", title: v.name, detail: "New supplier has finished onboarding", href: `/dashboard/suppliers/${v.id}`, since: v.portalSubmittedAt ?? v.createdAt })),
     ...lists.map(u => ({ id: `su-${u.id}`, action: "Approve", title: `${u.count} supplier${u.count === 1 ? "" : "s"} from ${u.uploadedByName}`, detail: "An uploaded list of suppliers you already work with", href: `/dashboard/suppliers/upload/${u.id}`, since: u.createdAt })),
-    ...noSupplier.map(p => ({ id: `po-${p.id}`, action: !p.supplier ? "Assign" : approvalOf(p) === "given" ? "Send" : "Submit", title: p.supplier ? `${p.poNumber} to ${p.supplier.name}` : `${p.poNumber} has no supplier`, detail: p.supplier ? (approvalOf(p) === "given" ? "Order is ready but hasn't been sent" : "Needs approval before it can be sent") : "Choose who to buy from", href: `/dashboard/purchase-orders/${p.id}`, since: p.createdAt, amount: Number(p.totalAmount), currency: p.currency })),
+    ...noSupplier.map(p => ({ id: `po-${p.id}`, action: !p.supplier ? "Assign" : approvalOf(p) !== "given" ? "Submit" : hasNoPrice(p) ? "Add price" : "Send", title: p.supplier ? `${p.poNumber} to ${p.supplier.name}` : `${p.poNumber} has no supplier`, detail: p.supplier ? (approvalOf(p) !== "given" ? "Needs approval before it can be sent" : hasNoPrice(p) ? "Needs a price before it can be sent" : "Order is ready but hasn't been sent") : "Choose who to buy from", href: `/dashboard/purchase-orders/${p.id}`, since: p.createdAt, amount: Number(p.totalAmount), currency: p.currency })),
     ...late.map(p => ({ id: `la-${p.id}`, action: "Chase", title: `${p.poNumber}${p.supplier ? ` from ${p.supplier.name}` : ""}`, detail: "Delivery is overdue", href: `/dashboard/purchase-orders/${p.id}`, since: p.expectedDelivery!, amount: Number(p.totalAmount), currency: p.currency })),
     ...evaluations.filter(e => !proposed.has(e.id)).map(e => ({ id: `ev-${e.id}`, action: "Award", title: e.title, detail: `Bidding on ${e.eventNumber} has closed`, href: `/dashboard/sourcing/${e.id}`, since: e.updatedAt })),
     ...findings.map(f => ({ id: `fi-${f.id}`, action: "Resolve", title: f.description, detail: `Overdue risk finding on ${f.supplier.name}`, href: `/dashboard/suppliers/${f.supplierId}`, since: f.dueDate! })),

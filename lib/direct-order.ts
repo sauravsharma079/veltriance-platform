@@ -5,7 +5,7 @@ import { copyCode } from "@/lib/account-codes-server";
 import { isPast } from "@/lib/date-phrase";
 import { problem } from "@/lib/errors";
 import { prepareRequest, requestSchema, submitRequest, type RequestInput } from "@/lib/intake/submission";
-import { DIRECT_ORDER } from "@/lib/order-approval";
+import { DIRECT_ORDER, hasNoPrice } from "@/lib/order-approval";
 import { prisma } from "@/lib/prisma";
 
 // An order Procurement writes without a request is approved like any other purchase: a request is made for it, goes through
@@ -58,6 +58,7 @@ export async function askForOrder(o: { org: Organization; profile: Profile; poId
   if (po.status !== "DRAFT") return { status: 409, json: { error: "This order isn't waiting to be sent any more" } };
   if (po.requisitionId) return { status: 409, json: { error: "Someone has already asked for approval" } };
   if (!po.supplierId) return { status: 422, json: { error: "Choose a supplier first, so approvers know who it's from" } };
+  if (hasNoPrice(po)) return { status: 422, json: { error: "Add the price first, so approvers know what they're agreeing to" } };
   const quoted = await prisma.sourcingEvent.count({ where: { organizationId: o.org.id, awardedPoId: po.id } });
   return ask({
     ...o, excludeOrderId: po.id, quoted: quoted > 0,

@@ -32,7 +32,7 @@ export default async function RequisitionPage({ params }: { params: Promise<{ id
         requestor: { select: { name: true, department: true } },
         lineItems: { include: { supplier: { select: { id: true, name: true, status: true, riskLevel: true, portalInvitedAt: true, portalSubmittedAt: true } } }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
         approvalSteps: { include: { approver: { select: { name: true } } }, orderBy: { sequence: "asc" } },
-        purchaseOrders: { select: { id: true, poNumber: true, status: true, expectedDelivery: true, changes: WITH_APPROVAL.changes, supplier: { select: { name: true, status: true } } }, orderBy: { createdAt: "asc" } },
+        purchaseOrders: { select: { id: true, poNumber: true, status: true, expectedDelivery: true, totalAmount: true, changes: WITH_APPROVAL.changes, supplier: { select: { name: true, status: true } } }, orderBy: { createdAt: "asc" } },
       },
     }),
     activeDelegators(profile.id),

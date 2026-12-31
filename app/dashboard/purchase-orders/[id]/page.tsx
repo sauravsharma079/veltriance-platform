@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { AccountCodeSection } from "@/components/AccountCodeSection";
 import { ActivityLog } from "@/components/ActivityLog";
 import { chartsFor } from "@/lib/account-codes-server";
-import { AskToAgree, CancelOrder, ChangeOrder, ReceiveGoods, SendOrder, WithdrawChange } from "@/components/OrderActions";
+import { AskToAgree, CancelOrder, ChangeOrder, PriceOrder, ReceiveGoods, SendOrder, WithdrawChange } from "@/components/OrderActions";
 import { AskForApproval } from "@/components/DirectOrder";
 import { DecisionForm } from "@/components/RequisitionActions";
 import { Facts, Heading, Panel, Progress } from "@/components/RecordPage";
@@ -16,7 +16,7 @@ import { INCREASE_LIMIT_PCT, cancelBlocker, changeApprovers, unpack } from "@/li
 import { orderHeadline, orderJourney } from "@/lib/order-journey";
 import { howMuch, isService, kindOf, progressOf, termsOf } from "@/lib/lines";
 import { INVOICE_WORDS, LIVE_ORDER } from "@/lib/order-status";
-import { approvalOf, isDirect, isOver, WITH_APPROVAL } from "@/lib/order-approval";
+import { approvalOf, canPrice, hasNoPrice, isDirect, isOver, WITH_APPROVAL } from "@/lib/order-approval";
 import { orderScopeFor } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { mayReceive } from "@/lib/receiving";
@@ -66,6 +66,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   const deciding = approvers.some(a => a.id === profile.id);
   const changeText = change ? describeChange(po, unpack(change.revision)) : [];
   const cancellable = buyer && !cancelBlocker({ status: po.status, received: started, liveInvoices: po.invoices.filter(i => i.status !== "REJECTED").length });
+  const unpriced = draft && buyer && !change && canPrice(po) ? lines.filter(l => Number(l.lineTotal) <= 0) : [], nothing = hasNoPrice(po);
   const actionFirst = sendable || unasked || canReceive || deciding;
 
   return (
@@ -77,7 +78,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
           <p className="mt-1 break-words text-sm text-gray-600">{orderHeadline(j)}{po.status === "CANCELLED" && po.cancelReason ? `: ${po.cancelReason}` : ""}</p>
         </div>
         <div className="sm:text-right">
-          <p className="text-2xl font-semibold text-gray-900">{money(total, po.currency)}</p>
+          <p className="text-2xl font-semibold text-gray-900">{nothing ? "No price yet" : money(total, po.currency)}</p>
           {po.requisition && <p className="mt-1 text-sm text-gray-500">For {po.requisition.requestor.name}, <Link href={`/dashboard/requisitions/${po.requisition.id}`} className="text-brand underline-offset-2 hover:underline">{po.requisition.requisitionNumber}</Link></p>}
         </div>
       </header>
@@ -110,8 +111,14 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
               <p className="mt-1 text-sm text-gray-600">{po.routingMethod === "MANUAL" ? "You can send this order once it's approved." : `This order goes to ${po.supplier?.name ?? "the supplier"} by itself once it's approved.`} <Link href={`/dashboard/requisitions/${po.requisition!.id}`} className="font-medium text-brand underline-offset-2 hover:underline">See who is deciding</Link></p>
             </Panel>
           )}
-          {about && <Panel title="Ask for approval"><AskForApproval poId={po.id} currency={po.currency} options={about} suppliers={po.supplierId ? null : suppliers.filter(s => s.status === "ACTIVE").map(s => ({ id: s.id, name: s.name }))} /></Panel>}
-          {sendable && (
+          {unpriced.length > 0 && (
+            <Panel title={unpriced.length === 1 ? "Add the price" : "Add the prices"}>
+              <p className="mt-1 text-sm text-gray-600">{po.requisition ? `${po.requisition.requisitionNumber} was approved without ${nothing ? "a price" : "every price"}. Someone else agrees to the total, and then the order goes to ${po.supplier?.name ?? "the supplier"}.` : "Approvers need to know what this costs before they can decide."}</p>
+              <PriceOrder asks={!!po.requisition} po={{ id: po.id, currency: po.currency, priced: subtotal }} lines={unpriced.map(l => ({ id: l.id, description: l.description, howMuch: l.pricingType === "AMOUNT" ? "Fixed price" : howMuch(l), quantity: Number(l.quantity), fixed: l.pricingType === "AMOUNT" }))} />
+            </Panel>
+          )}
+          {about && !nothing && <Panel title="Ask for approval"><AskForApproval poId={po.id} currency={po.currency} options={about} suppliers={po.supplierId ? null : suppliers.filter(s => s.status === "ACTIVE").map(s => ({ id: s.id, name: s.name }))} /></Panel>}
+          {sendable && !nothing && (
             <Panel title="Send this order">
               <SendOrder fixedSupplier={fixed && !!po.supplierId} suppliers={suppliers.map(s => ({ id: s.id, name: s.name, email: s.contactEmail, terms: s.paymentTerms, endpoint: s.cxmlEndpoint, ready: s.status === "ACTIVE" }))}
                 po={{ id: po.id, supplierId: po.supplierId, supplierEmail: po.supplierEmail, paymentTerms: po.paymentTerms, deliveryAddress: po.deliveryAddress, notes: po.notes, expectedDelivery: isoDay(po.expectedDelivery), cxmlEndpoint: po.cxmlEndpoint, routingMethod: po.routingMethod }} />
@@ -130,8 +137,8 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
                     {termsOf(l).map(t => <p key={t} className="mt-0.5 whitespace-pre-line break-words text-sm text-gray-500">{t}</p>)}
                   </div>
                   <div className="text-right">
-                    <p className="text-sm font-medium text-gray-900">{money(Number(l.lineTotal), po.currency)}</p>
-                    <p className="mt-0.5 text-sm text-gray-500">{l.pricingType === "AMOUNT" ? "Fixed price" : `${howMuch(l)} × ${money(Number(l.unitPrice), po.currency)}`}</p>
+                    <p className="text-sm font-medium text-gray-900">{draft && Number(l.lineTotal) <= 0 ? "No price yet" : money(Number(l.lineTotal), po.currency)}</p>
+                    <p className="mt-0.5 text-sm text-gray-500">{l.pricingType === "AMOUNT" ? "Fixed price" : draft && Number(l.unitPrice) <= 0 ? howMuch(l) : `${howMuch(l)} × ${money(Number(l.unitPrice), po.currency)}`}</p>
                   </div>
                 </li>
               ))}
@@ -161,7 +168,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
             </section>
           )}
 
-          {!sendable && details.length > 0 && (
+          {(!sendable || nothing) && details.length > 0 && (
             <section>
               <Heading>Details</Heading>
               <dl className="mt-3 grid gap-x-8 gap-y-4 sm:grid-cols-2">{details.map(([k, v]) => <div key={k} className="min-w-0"><dt className="text-sm text-gray-500">{k}</dt><dd className="mt-0.5 break-words text-sm text-gray-900">{v}</dd></div>)}</dl>

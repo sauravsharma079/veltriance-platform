@@ -32,12 +32,16 @@ export function approvalOf(o: Order): OrderApproval {
   if (!isOver(o) || (o.approvedTotal !== null && Number(o.approvedTotal) >= Number(o.totalAmount))) return "given";
   return o.changes.length > 0 ? "waiting" : "needed";
 }
+/** Nobody has said what it costs: its request was approved without a price. Sent like this, it would promise the supplier nothing. */
+export const hasNoPrice = (o: { totalAmount?: unknown }): boolean => o.totalAmount != null && Math.round(Number(o.totalAmount) * 100) <= 0;
+/** Whether the buyer can fill in missing prices. Never on an order whose exact total was approved, which a new price would get around. */
+export const canPrice = (o: Order): boolean => !o.requisition || (approvalOf(o) === "given" && !isDirect(o.requisition.customFieldAnswers));
 export function sendBlocker(o: Order): string | null {
   const over = isOver(o), number = o.requisition?.requisitionNumber;
   switch (approvalOf(o)) {
     case "needed": return over ? `This order costs more than ${number} was approved for. Open it and ask for approval first` : "Nobody has approved this order yet. Open it and ask for approval first";
     case "waiting": return over ? `This order costs more than ${number} was approved for, and someone is still deciding whether to agree` : `This order is waiting for approval in ${number}. It can go out once that's approved`;
     case "refused": return `${number} wasn't approved, so this order can't be sent`;
-    default: return null;
+    default: return hasNoPrice(o) ? "This order has no price yet. Open it and add the price first" : null;
   }
 }

@@ -1,6 +1,7 @@
 import { currentStage } from "@/lib/requisition-access";
 import { ago, day } from "@/lib/format";
 import { kindOf } from "@/lib/lines";
+import { hasNoPrice } from "@/lib/order-approval";
 
 export type JourneyState = "done" | "now" | "next" | "stopped";
 export type JourneyItem = { key: string; state: JourneyState; title: string; detail?: string; quote?: string; href?: string };
@@ -9,7 +10,7 @@ type Step = { id: string; stepType: string; stepLabel: string | null; sequence: 
 type Req = {
   status: string; createdAt: Date; submittedAt: Date | null; requireSourcing: boolean; sourcingEventId: string | null;
   requestor: { name: string }; approvalSteps: Step[];
-  purchaseOrders: { id: string; poNumber: string; status: string; expectedDelivery: Date | null; supplier: { name: string; status?: string } | null; /** Asked about and not decided yet. */ changes?: { id: string }[] }[];
+  purchaseOrders: { id: string; poNumber: string; status: string; expectedDelivery: Date | null; supplier: { name: string; status?: string } | null; /** Asked about and not decided yet. */ changes?: { id: string }[]; totalAmount?: unknown }[];
   lineItems?: { itemType: string }[];
   /** Who the items are to be bought from. */
   suppliers?: { id: string; name: string; status: string; portalInvitedAt: Date | null; portalSubmittedAt: Date | null }[];
@@ -59,7 +60,7 @@ export function journey(r: Req, links: { orders: boolean; sourcing: boolean }): 
   for (const p of r.purchaseOrders) out.push({
     key: p.id, state: p.status === "DRAFT" ? (approved ? "now" : "next") : p.status === "CANCELLED" ? "stopped" : "done",
     title: `Order ${p.poNumber}`, ...(links.orders && { href: `/dashboard/purchase-orders/${p.id}` }),
-    detail: p.status === "DRAFT" ? (!approved ? `Goes to ${p.supplier?.name ?? "the supplier"} once this is approved` : p.changes?.length ? "Costs more than was approved, so someone is deciding whether to agree" : !p.supplier ? "Procurement is choosing a supplier" : p.supplier.status === "PENDING_APPROVAL" ? `Goes to ${p.supplier.name} once they're approved` : `Ready to send to ${p.supplier.name}`) : p.status === "CANCELLED" ? "Cancelled" : `Sent to ${p.supplier?.name ?? "the supplier"}${p.status === "SENT" ? "" : ", and confirmed"}`,
+    detail: p.status === "DRAFT" ? (!approved ? `Goes to ${p.supplier?.name ?? "the supplier"} once this is approved` : p.changes?.length ? "Costs more than was approved, so someone is deciding whether to agree" : !p.supplier ? "Procurement is choosing a supplier" : hasNoPrice(p) ? `Procurement is confirming the price with ${p.supplier.name}` : p.supplier.status === "PENDING_APPROVAL" ? `Goes to ${p.supplier.name} once they're approved` : `Ready to send to ${p.supplier.name}`) : p.status === "CANCELLED" ? "Cancelled" : `Sent to ${p.supplier?.name ?? "the supplier"}${p.status === "SENT" ? "" : ", and confirmed"}`,
   });
   const live = r.purchaseOrders.filter(p => p.status !== "CANCELLED");
   if (live.length === 0) return out;

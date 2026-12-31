@@ -49,6 +49,28 @@ export function SendOrder({ po, suppliers, fixedSupplier }: { po: Draft; supplie
   );
 }
 
+/** For items the request left without a price. What they come to is agreed by someone else before anything is sent. */
+export function PriceOrder({ po, lines, asks }: { po: { id: string; currency: string; priced: number }; lines: { id: string; description: string; howMuch: string; quantity: number; fixed: boolean }[]; /** Saving also asks someone to agree. */ asks: boolean }) {
+  const { run, error, busy } = useAction();
+  const [p, setP] = useState<Record<string, string>>({}), [note, setNote] = useState("");
+  const filled = lines.filter(l => Number(p[l.id]) > 0), total = po.priced + filled.reduce((n, l) => n + Math.round(l.quantity * Number(p[l.id]) * 100) / 100, 0);
+  return (
+    <form className="mt-4" onSubmit={async e => { e.preventDefault(); const r = await run("price", { url: `/api/purchase-orders/${po.id}/prices`, body: { prices: filled.map(l => ({ id: l.id, unitPrice: Number(p[l.id]) })) } }); if (typeof r?.note === "string") setNote(r.note); }}>
+      <ul className="space-y-4">
+        {lines.map(l => (
+          <li key={l.id} className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_10rem]">
+            <p className="min-w-0 self-center break-words text-sm font-medium text-gray-900">{l.description}<span className="block font-normal text-gray-500">{l.howMuch}</span></p>
+            <Field label={l.fixed ? "Total price" : "Price each"}><input type="number" inputMode="decimal" min="0" step="0.01" aria-label={`${l.fixed ? "Total price" : "Price each"} for ${l.description}`} value={p[l.id] ?? ""} onChange={e => setP({ ...p, [l.id]: e.target.value })} className={field} /></Field>
+          </li>
+        ))}
+      </ul>
+      {filled.length > 0 && <p className="mt-4 text-sm text-gray-900">The order comes to <strong className="font-semibold">{money(total, po.currency)}</strong> before tax.</p>}
+      <Err>{error ?? note}</Err>
+      <button disabled={busy || filled.length === 0} className={`mt-4 ${primary}`}>{busy ? "Saving…" : asks ? "Save and ask for approval" : "Save"}</button>
+    </form>
+  );
+}
+
 type RLine = { id: string; description: string; unit: string | null; remaining: number; service: boolean; fixed: boolean };
 
 /** Records a delivery, or work that's done. The usual case, all of it, is one click. */

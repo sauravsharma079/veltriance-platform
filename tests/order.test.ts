@@ -2,7 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { cancelBlocker, needsApproval } from "@/lib/order-change";
 import { planRevision } from "@/lib/po-revise";
-import { approvalOf, isDirect, sendBlocker } from "@/lib/order-approval";
+import { approvalOf, canPrice, hasNoPrice, isDirect, sendBlocker } from "@/lib/order-approval";
+import { planPrices } from "@/lib/order-price";
+import { mayRelease } from "@/lib/intake/release";
 import { daysLate, orderHeadline, orderJourney } from "@/lib/order-journey";
 
 const L = (id: string, quantity: number, unitPrice: number, receivedQty = 0, pricingType = "QUANTITY") => ({ id, description: id, pricingType, quantity, unitPrice, receivedQty });
@@ -77,4 +79,15 @@ test("an order waiting for approval says so, and sending comes after", () => {
   assert.equal(states("MANAGER_APPROVAL"), waiting); assert.equal(states(null), waiting); assert.equal(states("PO_CREATED", { totalAmount: 200 }), waiting);
   assert.equal(states("PO_CREATED"), "raised:done sent:now confirmed:next delivered:next");
   assert.match(orderHeadline(o("MANAGER_APPROVAL"), now), /^Waiting for approval/); assert.equal(orderHeadline(o(null), now), "Nobody has approved this yet"); assert.match(orderHeadline(o("PO_CREATED", { totalAmount: 200 }), now), /^Costs more/);
+});
+test("an order without a price can't go out, and can be given one", () => {
+  const req = { id: "r", status: "PO_CREATED", requisitionNumber: "REQ-1", totalAmount: 0, currency: "INR", customFieldAnswers: null }, free = sent("PO_CREATED", { totalAmount: 0, requisition: req });
+  assert.equal(approvalOf(free), "given"); assert.match(sendBlocker(free)!, /no price yet/); assert.ok(canPrice(free)); assert.ok(!hasNoPrice({}), "not known isn't nothing");
+  assert.equal(orderHeadline(order({ status: "DRAFT", issuedAt: null, ...free }), now), "Needs a price before it can be sent");
+  assert.ok(!canPrice(sent("PO_CREATED", { requisition: { ...req, customFieldAnswers: { _directOrder: true } } })), "its exact total was approved"); assert.ok(!canPrice(sent("MANAGER_APPROVAL"))); assert.ok(canPrice(sent(null)));
+  assert.equal(approvalOf({ ...free, totalAmount: 5000 }), "needed", "the real price has to be agreed to");
+  const lines = [{ id: "a", quantity: 10, lineTotal: 0, taxRate: 0.18 }, { id: "b", quantity: 1, lineTotal: 500, taxRate: 0 }];
+  assert.deepEqual(planPrices(lines, 90, [{ id: "a", unitPrice: 100 }]), { set: [{ id: "a", unitPrice: 100, lineTotal: 1000 }], subtotal: 1500, taxAmount: 270, totalAmount: 1770 });
+  for (const p of [[], [{ id: "a", unitPrice: 0 }], [{ id: "b", unitPrice: 9 }], [{ id: "z", unitPrice: 9 }], [{ id: "a", unitPrice: 1 }, { id: "a", unitPrice: 2 }]]) assert.ok("error" in planPrices(lines, 0, p));
+  const held = { totalAmount: 1000, requisition: { totalAmount: 0 }, lineItems: [{ lineTotal: 1000 }] }; assert.ok(!mayRelease(held)); assert.ok(mayRelease({ ...held, approvedTotal: 1000 })); assert.ok(!mayRelease({ ...held, approvedTotal: 900 }));
 });

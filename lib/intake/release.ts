@@ -3,11 +3,11 @@ import { isDirect } from "@/lib/order-approval";
 import { sendPurchaseOrder } from "@/lib/po-send";
 import { tellRequester } from "@/lib/requester-notify";
 
-type HeldOrder = { totalAmount: unknown; requisition: { totalAmount: unknown } | null; lineItems: { lineTotal: unknown }[] };
+type HeldOrder = { totalAmount: unknown; /** What someone has since agreed to, if it's more than the request said. */ approvedTotal?: unknown; requisition: { totalAmount: unknown } | null; lineItems: { lineTotal: unknown }[] };
 
 /** Pure. Only what the approvers agreed to goes out by itself: from a request, fully priced, and for no more than was approved. */
 export function mayRelease(o: HeldOrder): boolean {
-  return !!o.requisition && o.lineItems.length > 0 && o.lineItems.every(l => Number(l.lineTotal) > 0) && Number(o.totalAmount) <= Number(o.requisition.totalAmount) + 0.01;
+  return !!o.requisition && o.lineItems.length > 0 && o.lineItems.every(l => Number(l.lineTotal) > 0) && Number(o.totalAmount) <= Math.max(Number(o.requisition.totalAmount), Number(o.approvedTotal ?? 0)) + 0.01;
 }
 
 /**
