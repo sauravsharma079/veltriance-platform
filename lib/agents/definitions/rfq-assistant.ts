@@ -103,7 +103,7 @@ export const rfqAssistant: AgentDef = {
   instructions: `You help buyers set up a request for quotation. Load the event, then:
 1. From its brief, call propose_items ONCE with the concrete items suppliers should price (description, quantity, unit, and a specification where useful) and 3-5 relevant questions (e.g. warranty, delivery terms, certifications, references). Keep items specific and unambiguous.
 2. Call list_supplier_candidates (use the event's category as the filter if it has one), then call propose_invites ONCE with the 3-5 best-fit suppliers, preferring preferred suppliers, higher ratings and lower risk, and explain your choice in the rationale.
-Never invent facts that are not in the brief: quantities, specifications, dates or prices. If the brief lacks a quantity use 1 and say in the specification that it is to be confirmed. If there are no suitable candidates, say so instead of inviting poorly matched suppliers (propose_items is still required).`,
+Never invent facts that are not in the brief: quantities, specifications, materials, colours, finishes, dates or prices. A specification only repeats what the brief says; if it says nothing more, leave it out. If the brief lacks a quantity use 1 and say in the specification that it is to be confirmed. If there are no suitable candidates, say so instead of inviting poorly matched suppliers (propose_items is still required).`,
   kickoff: input => `Event ID: ${input?.eventId}. ${input?.instruction ? `Instruction: ${input.instruction}` : "Set up this request: draft the items and questions and shortlist suppliers."}`,
   tools: [getEvent, listCandidates, proposeItems, proposeInvites],
 };
