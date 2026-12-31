@@ -12,7 +12,7 @@ import { publicBaseUrl } from "@/lib/contracts";
 import { signLink } from "@/lib/signed-links";
 import { carry } from "@/lib/inbound-verify";
 import { heardSchema, readingRules, workspaceCurrency } from "@/lib/intake/assist";
-import { emailIn, namesEvent, oneCurrency, type Facts } from "@/lib/intake/draft";
+import { emailIn, nameOnly, namesEvent, oneCurrency, pricedAs, type Facts } from "@/lib/intake/draft";
 import { NEW_SUPPLIER, unanswered, type Answers, type Question } from "@/lib/intake/answers";
 import { questionsFor } from "@/lib/intake/questions";
 import { findSupplier, newSupplierProblem } from "@/lib/intake/supplier";
@@ -66,8 +66,8 @@ export async function handleIntakeMessage(opts: { channel: "email" | "slack"; se
   try { x = await llmJson({ system: `You turn a colleague's message into a purchase request. ${readingRules(facts)}\n- "understood" is false if there is no request in it.`, messages: [{ role: "user", content: body }], schema: extractionSchema, maxTokens: 1500 }); }
   catch (e) { console.error("[intake-agent]", errorDetail(e)); return { text: "I couldn't work that out just now. Please try again in a few minutes, or raise it in the app." }; }
 
-  // One price for a whole job is always a service.
-  x.lines = x.lines.map(l => ({ ...l, service: !!(l.service || l.fixed) }));
+  // The same reading of prices as in the assistant.
+  x.lines = x.lines.map(l => ({ ...l, description: nameOnly(l), ...pricedAs(l, body) }));
   const guess = categories.find(c => c.toLowerCase() === (x.category ?? "").toLowerCase()) ?? null, questions = await questionsFor(orgId, guess);
   if (x.requiredDate && namesEvent(x.requiredDate, body)) x.requiredDate = null;
   const { category, problems } = missingFrom(x, categories, questions, !!opts.earlier);

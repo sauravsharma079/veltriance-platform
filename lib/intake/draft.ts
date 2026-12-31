@@ -2,7 +2,7 @@ import type { Answers, Question } from "@/lib/intake/answers";
 import { findCode, likelyCodes, mustCode, plainLabel, workOut, type CodeChart, type Codes, type Coding, type WorkedOut } from "@/lib/account-codes";
 import { isPast, lastDay, parsePeriod, parseRequiredDate } from "@/lib/date-phrase";
 import { day } from "@/lib/format";
-import { endFrom } from "@/lib/lines";
+import { chargeFor, endFrom } from "@/lib/lines";
 
 // A request while it's being talked through: what's known, what to ask next, and how an answer changes it.
 // No database and no AI, so the same rules hold whether a message was understood by a model or by a pattern.
@@ -316,6 +316,22 @@ function heardPeriod(l: NonNullable<Heard["lines"]>[number], old: DraftLine | un
 }
 
 /** Adds what was heard to the draft. The supplier's name is left to the caller, who can look it up. */
+/**
+ * Whether it's work, and whether the price is for the whole of it. The AI calls almost any price fixed, and believing it would
+ * turn six months at 9,000 into 9,000 in all. So something counted is priced for each one, unless they called the price fixed.
+ */
+export function pricedAs(l: Pick<NonNullable<Heard["lines"]>[number], "description" | "quantity" | "unit" | "service" | "fixed">, message: string, old?: DraftLine): { service: boolean; fixed: boolean } {
+  const says = /\b(fixed|flat|lump)\b/i.test(message), timed = chargeFor(false, l.unit) !== "other";
+  const whole = (l.fixed ?? old?.fixed ?? false) && ((l.quantity ?? 1) <= 1 || (says && (!timed || l.quantity === old?.quantity)));
+  const service = l.service || (l.service == null && old ? old.service : whole && (l.service == null || SERVICE.test(l.description)));
+  return { service: !!service, fixed: whole && !!service };
+}
+/** The thing itself, when what's included was added to its name as well. */
+export function nameOnly(l: Pick<NonNullable<Heard["lines"]>[number], "description" | "scope">): string {
+  const name = l.description.trim(), scope = l.scope?.trim().toLowerCase();
+  const short = scope && name.toLowerCase().endsWith(scope) ? name.slice(0, -scope.length).replace(/[\s,;:.(–-]+$/, "") : name;
+  return short.length >= 3 ? short : name;
+}
 export function mergeHeard(d: Draft, h: Heard, message: string, f: Facts): Change {
   let next = { ...d };
   const notes: string[] = [], numbers = NUMBERS.test(message);
@@ -326,11 +342,11 @@ export function mergeHeard(d: Draft, h: Heard, message: string, f: Facts): Chang
       // A figure that appears from nowhere was made up, so it's asked about instead.
       const quantity = numbers || l.quantity === old?.quantity ? l.quantity ?? old?.quantity ?? null : old?.quantity ?? null;
       const unitPrice = numbers || l.unitPrice === old?.unitPrice ? (l.unitPrice && l.unitPrice > 0 ? l.unitPrice : null) ?? old?.unitPrice ?? null : old?.unitPrice ?? null;
-      const asked = l.fixed ?? old?.fixed ?? false, job = asked && (l.quantity ?? 1) === 1, service = job || (l.service ?? old?.service ?? false), fixed = asked && service;
+      const { service, fixed } = pricedAs(l, message, old);
       const named = old && same(old.description, l.description), kept = named && old.unitPrice === unitPrice;
       const when = service ? heardPeriod(l, old) : null;
       if (when?.gone) notes.push(`${day(when.gone)} has already passed.`);
-      return fit({ description: old && same(old.description, l.description) ? old.description : tidy(l.description.trim().slice(0, 300)), quantity: fixed ? 1 : quantity && quantity > 0 ? quantity : null, unit: fixed ? null : l.unit ?? old?.unit ?? null, unitPrice, service, fixed, ...(when && { startDate: when.startDate, endDate: when.endDate, scope: l.scope?.trim().slice(0, 2000) || old?.scope || null }),
+      return fit({ description: old && same(old.description, l.description) ? old.description : tidy(nameOnly(l).slice(0, 300)), quantity: fixed ? 1 : quantity && quantity > 0 ? quantity : null, unit: fixed ? null : l.unit ?? old?.unit ?? null, unitPrice, service, fixed, ...(when && { startDate: when.startDate, endDate: when.endDate, scope: l.scope?.trim().slice(0, 2000) || old?.scope || null }),
         ...(kept && { sku: old.sku }), ...(named && (kept || !old.sku) && { supplierId: old.supplierId, supplierName: old.supplierName, supplierEmail: old.supplierEmail }) });
     });
     next.skipped = settled(d, lines);
@@ -366,13 +382,19 @@ export function mergeHeard(d: Draft, h: Heard, message: string, f: Facts): Chang
 }
 
 const NOT_A_THING = "k|thousand|lakhs?|lacs?|million|crores?|mn|cr|rupees|dollars|euros|pounds|inr|usd|eur|gbp|each|apiece|days?|weeks?|months?|years?|hours?|jan\\w*|feb\\w*|mar(?:ch)?|apr\\w*|may|june?|july?|aug\\w*|sep\\w*|oct\\w*|nov\\w*|dec\\w*";
-const NEXT_ITEM = new RegExp(`(?:,\\s+(?:and\\s+)?|;\\s*|\\n\\s*(?:[-•*]\\s*)?|\\s+(?:and|plus|also)\\s+)(?=\\d[\\d,]*\\s+(?!(?:${NOT_A_THING})\\b)[a-z])`, "gi");
+const WORK = "services?|consult\\w*|training|maintenance|cleaning|repairs?|installation|set-?up|support|audit\\w*|catering|workshop|coaching|translation|security guards?|housekeeping", SERVICE = new RegExp(`\\b(${WORK})\\b`, "i");
+const NEXT_ITEM = new RegExp(`(?:,\\s+(?:and\\s+)?|;\\s*|\\n\\s*(?:[-•*]\\s*)?|\\s+(?:and|plus|also)\\s+)(?=\\d[\\d,]*\\s+(?!(?:${NOT_A_THING})\\b)[a-z]|(?:(?!and\\b)[a-z]+\\s+){0,2}(?:${WORK})\\b[^,;\\n]*\\d)`, "gi");
+/** A price for one of something, which ends what's said about that thing. */
+const PRICED = new RegExp(`(?:\\bat|@)\\s*${AMOUNT}|${AMOUNT}\\s*(?:each|apiece|per\\b|an? (?:piece|hour|day|week|month|year)\\b)`, "i");
 /** "10 laptops at 60k and 5 mice at 500" is two items. Only splits where each part starts with how many. */
 function itemsIn(text: string): string[] {
   const out: string[] = []; let from = 0;
   for (const m of text.matchAll(NEXT_ITEM)) {
     // "for our 2 teams and 5 managers" is still about who it's for.
-    if (/\b(for|to|with|between)\b[^,;\n]*$/i.test(text.slice(from, m.index))) continue;
+    const before = text.slice(from, m.index), counted = /\d/.test(text[m.index + m[0].length] ?? "");
+    if (!/[,;\n]/.test(m[0]) && /\b(for|to|with|between)\b[^,;\n]*$/i.test(before) && !PRICED.test(before)) continue;
+    // "cleaning and maintenance at 9,000" is one thing with one price.
+    if (!counted && !PRICED.test(before)) continue;
     out.push(text.slice(from, m.index)); from = m.index + m[0].length;
   }
   return [...out, text.slice(from)];
@@ -388,7 +410,6 @@ export function hearByPattern(message: string, f: Pick<Facts, "categories">): He
     supplierName: names.length === 1 ? names[0] : null, lines: read.flatMap(x => (x.lines ?? []).map(l => ({ ...l, currency: x.currency, ...(names.length > 1 && { supplierName: x.supplierName }) }))),
   };
 }
-const SERVICE = /\b(services?|consult\w*|training|maintenance|cleaning|repairs?|installation|support|audit\w*|catering|workshop|coaching|translation|security guards?|housekeeping)\b/i;
 /** "for six months" is how much of a service, unless they already said another number. Years are counted in months. */
 function lasting(m: RegExpMatchArray | null, quantity: number | null): { quantity?: number; unit?: string; endDate?: string } {
   const span = m && parsePeriod(`${m[1]} ${m[2]}`).span;
@@ -403,11 +424,12 @@ function readOne(message: string, f: Pick<Facts, "categories">): Heard {
   const take = (re: RegExp) => { const m = rest.match(re); if (m) rest = rest.replace(m[0], " "); return m; };
   const email = emailIn(text); if (email) rest = rest.replace(EMAIL, " ");
   const supplier = take(/\b(?:from|buy from|supplier(?: is)?|vendor(?: is)?)\s+(?!(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\b|\d)([A-Z0-9][\w&.'’-]*(?:\s+(?:&|and|[A-Z0-9][\w&.'’-]*))*)/);
-  const service = SERVICE.test(text), starts = service ? take(new RegExp(`\\b(?:from|starting(?: on| in| from)?|beginning(?: on| in)?)\\s+((?:the )?(?:\\d{1,2}(?:st|nd|rd|th)?\\s+)?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*(?:\\s+\\d{4})?|next (?:week|month)|tomorrow)`, "i")) : null, lasts = service ? take(/\b(?:for|over)\s+(\d+|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(days?|weeks?|months?|years?)\b/i) : null;
+  const service = SERVICE.test(text), by = service && !supplier ? take(/\bby\s+(?!(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec|Mon|Tue|Wed|Thu|Fri|Sat|Sun|Next|The|End)[a-z]*\b)([A-Z][\w&.'’-]*(?:\s+(?:&|[A-Z0-9][\w&.'’-]*))*)/) : null, hours = service ? take(/\b(?:for\s+)?(\d+)\s+hours?\b/i) : null, starts = service ? take(new RegExp(`\\b(?:from|starting(?: on| in| from)?|beginning(?: on| in)?)\\s+((?:the )?(?:\\d{1,2}(?:st|nd|rd|th)?\\s+)?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*(?:\\s+\\d{4})?|next (?:week|month)|tomorrow)`, "i")) : null, lasts = service ? take(/\b(?:for|over)\s+(\d+|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(days?|weeks?|months?|years?)\b/i) : null;
   const when = take(/\b(?:by|before|needed by|due|on)\s+((?:the )?(?:end of|next|this)?\s*(?:\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?|\d{4}-\d{2}-\d{2}|\d{1,2}(?:st|nd|rd|th)? [a-z]{3,9}(?: \d{4})?|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*(?: \d{1,2}(?:st|nd|rd|th)?)?(?: \d{4})?|week|month|quarter|year|mon(?:day)?|tues(?:day)?|wed(?:nesday)?|thu(?:rs(?:day)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?|tomorrow|today))\b/i)
     ?? take(/\b(next week|next month|this month|this week|tomorrow|today|asap|urgently|in \w+ (?:days?|weeks?|months?))\b/i);
-  const cost = take(new RegExp(`(?:\\b(?:at|for|around|about|approx(?:imately)?|costing|budget(?: of)?|@|roughly)\\s*)?${AMOUNT}\\s*(each|per (?:unit|piece|item|head|month|hour|day|licen[cs]e)|apiece|a piece|total|in total|altogether)`, "i"))
-    ?? take(new RegExp(`\\b(?:at|around|about|approx(?:imately)?|costing|budget(?: of)?|@|roughly)\\s*${AMOUNT}`, "i")) ?? take(new RegExp(AMOUNT.replace(")?", ")"), "i"));
+  let whole: RegExpMatchArray | null = null;
+  const cost = take(new RegExp(`(?:\\b(?:at|for|around|about|approx(?:imately)?|costing|budget(?: of)?|@|roughly)\\s*)?${AMOUNT}\\s*(each|per [a-z]+|apiece|an? (?:piece|hour|day|week|month|year)|total|in total|altogether)`, "i"))
+    ?? take(new RegExp(`\\b(?:at|around|about|approx(?:imately)?|costing|budget(?: of)?|@|roughly)\\s*${AMOUNT}`, "i")) ?? (whole = take(new RegExp(`\\bfor\\s*${AMOUNT}(?!\\s*[a-z])`, "i"))) ?? take(new RegExp(AMOUNT.replace(")?", ")"), "i"));
   const why = rest.match(/\b(?:for|because|to)\s+((?:the|our|my|a|an|new|we)\s[^.?!]+)/i); if (why) rest = rest.replace(why[0], " ");
   const place = take(/\b(?:deliver(?:ed|y)?|ship(?:ped)?|sent?) (?:it |them )?(?:to|at) ([^,.;]+?)(?=\s+(?:for|because|at|by|before)\b|[,.;]|$)/i);
   const plain = rest.replace(/^(\W*(hi|hello|hey|please|can you|could you|i'd|i|we|need|want|would|like|to|buy|order|get|purchase|some|a|an)\b)+/gi, "").trim();
@@ -417,9 +439,9 @@ function readOne(message: string, f: Pick<Facts, "categories">): Heard {
   const quantity = m ? Number(m[1].replace(/,/g, "")) : null, amount = cost ? parseAmount(cost[0].replace(/^\D*?(?=[₹$€£\d]|rs|inr|usd)/i, "")) : null;
   const total = !!cost && /total|altogether/i.test(cost[0]);
   return {
-    category: f.categories.find(c => low.includes(c.toLowerCase())) ?? null, currency: amount?.currency ?? null, supplierName: supplier?.[1].replace(/[.,]+$/, "") ?? null, supplierEmail: email,
+    category: f.categories.find(c => low.includes(c.toLowerCase())) ?? null, currency: amount?.currency ?? null, supplierName: (supplier ?? by)?.[1].replace(/[.,]+$/, "") ?? null, supplierEmail: email,
     requiredDate: when?.[1] ?? null, deliveryLocation: place?.[1].trim() ?? null, reason: why?.[1]?.trim() ?? null, priority: /\b(urgent|urgently|asap|emergency|critical)\b/i.test(low) ? "HIGH" : null,
-    lines: thing.length >= 2 ? [{ description: tidy(thing), quantity, unitPrice: amount ? (total && quantity ? Math.round((amount.value / quantity) * 100) / 100 : amount.value) : null, ...(service ? { service: true, startDate: starts?.[1] ?? null, ...lasting(lasts, quantity) } : { service: false }) }] : [],
+    lines: thing.length >= 2 ? [{ description: tidy(thing), quantity, unitPrice: amount ? (total && quantity ? Math.round((amount.value / quantity) * 100) / 100 : amount.value) : null, ...(service ? { service: true, startDate: starts?.[1] ?? null, ...(hours && quantity == null ? { quantity: Number(hours[1]), unit: "hours" } : lasting(lasts, quantity)), ...(whole && !hours && quantity == null && { quantity: 1, unit: null, fixed: true, endDate: lasts ? `${lasts[1]} ${lasts[2]}` : null }) } : { service: false }) }] : [],
   };
 }
 

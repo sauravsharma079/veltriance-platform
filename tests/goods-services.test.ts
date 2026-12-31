@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { lastDay, parsePeriod } from "@/lib/date-phrase";
-import { applyAnswer, asRequest, emptyDraft, hearByPattern, mergeHeard, nextAsk, putLine, removeLine, reopen, skipAsk, type Draft, type DraftLine, type Facts } from "@/lib/intake/draft";
+import { applyAnswer, asRequest, emptyDraft, hearByPattern, mergeHeard, nextAsk, pricedAs, putLine, removeLine, reopen, skipAsk, type Draft, type DraftLine, type Facts } from "@/lib/intake/draft";
 import { asKind, blankLine, lineProblem, sentLine } from "@/components/LineFields";
 import { chargeFor, dueAfterGoods, dueDate, endFrom, howMuch, kindOf, periodOf, progressOf, termsOf, inOrder } from "@/lib/lines";
 import { orderHeadline } from "@/lib/order-journey";
@@ -87,4 +87,29 @@ test("lines can be read back in the order they were entered", () => {
   const saved = inOrder([{ d: "Desk" }, { d: "Chair" }, { d: "Cleaning" }]);
   assert.deepEqual([...saved].reverse().sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime()).map(l => l.d), ["Desk", "Chair", "Cleaning"]);
   assert.ok(saved[2].createdAt.getTime() <= Date.now());
+});
+
+// Replies the real AI gave on 31 December 2026. It calls nearly every price fixed.
+const L = (description: string, quantity: number | null, unit: string | null, unitPrice: number | null, service: boolean, fixed: boolean, more = {}) => ({ description, quantity, unit, unitPrice, service, fixed, ...more });
+test("something counted isn't one fixed price just because the AI says so", () => {
+  const read = (lines: ReturnType<typeof L>[], said: string, d = emptyDraft("INR")) => mergeHeard(d, { lines }, said, F).draft;
+  const said = "Office cleaning for 6 months from 1 February at 9,000 a month, floors and windows five days a week. Also 20 mops at 150 each";
+  const c = read([L("Office cleaning, floors and windows five days a week", 6, "months", 9000, true, true, { startDate: soon(30), endDate: "6 months", scope: "floors and windows five days a week" }), L("Mop", 20, null, 150, false, true)], said);
+  assert.deepEqual(c.lines.map(l => [l.description, l.quantity, l.unit, l.unitPrice, l.service, l.fixed]), [["Office cleaning", 6, "months", 9000, true, false], ["Mop", 20, null, 150, false, false]]);
+  const ac = read([L("AC", 5, null, 45000, false, true), L("Installation", 5, null, 3000, true, true)], "Office ke liye 5 AC chahiye 45k each, aur unka installation bhi, 3k per AC");
+  assert.deepEqual(ac.lines.map(l => [l.quantity, l.unitPrice, l.service, l.fixed]), [[5, 45000, false, false], [5, 3000, true, false]]);
+  const pc = read([L("Laptop", 10, null, 60000, false, true), L("Setup", 1, null, 20000, true, true)], "10 laptops at 60,000 each from Dell, and setup by TechServe for 20,000");
+  assert.deepEqual(pc.lines.map(l => [l.quantity, l.service, l.fixed]), [[10, false, false], [1, true, true]]);
+  assert.deepEqual(pricedAs(L("Projector", 1, null, 30000, false, true), "a projector for 30,000"), { service: false, fixed: false }, "one of something isn't a service");
+  // Turning six months into one price is believed when they say it.
+  assert.equal(read([L("Office cleaning", 6, "months", 50000, true, true)], "make the cleaning a fixed price of 50,000", c).lines[0].quantity, 1);
+  assert.equal(read([L("Setup", 1, null, 25000, true, true)], "make setup 25,000", { ...pc, lines: [pc.lines[1]] }).lines[0].fixed, true);
+});
+test("harder messages without AI", () => {
+  const read = (t: string) => { const h = hearByPattern(t, F); return h.lines!.map(l => [l.description, l.quantity ?? null, l.unit ?? null, l.unitPrice, !!l.service, !!l.fixed, l.supplierName ?? h.supplierName ?? null]); };
+  assert.deepEqual(read("10 laptops at 60,000 each from Dell, and setup by TechServe for 20,000"), [["Laptops", 10, null, 60000, false, false, "Dell"], ["Setup", 1, null, 20000, true, true, "TechServe"]]);
+  assert.deepEqual(read("Office cleaning for 6 months from 1 February at 9,000 a month")[0].slice(0, 6), ["Office cleaning", 6, "months", 9000, true, false]);
+  assert.deepEqual(read("A consultant for 40 hours at 2,500 an hour, and 3 projectors").map(l => l.slice(0, 6)), [["Consultant", 40, "hours", 2500, true, false], ["Projectors", 3, null, null, false, false]]);
+  assert.deepEqual(read("10 laptops for the design team, 5 mice").map(l => l.slice(0, 2)), [["Laptops", 10], ["Mice", 5]]);
+  assert.equal(read("cleaning and maintenance at 9,000 a month").length, 1);
 });
