@@ -2,6 +2,8 @@ import { Prisma } from "@prisma/client";
 import type { Invoice } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { wake } from "@/lib/agents/events";
+import { codesOf, withCodes } from "@/lib/account-codes";
+import { chartsFor, copyCode } from "@/lib/account-codes-server";
 import { logAudit } from "@/lib/audit";
 import { sendEmail } from "@/lib/email";
 import { money } from "@/lib/format";
@@ -86,7 +88,7 @@ export type CreateInvoiceInput = {
 
 const TRIES = 8;
 export async function createInvoice(i: CreateInvoiceInput): Promise<Result> {
-  const po = i.purchaseOrderId ? await prisma.purchaseOrder.findFirst({ where: { id: i.purchaseOrderId, organizationId: i.organizationId }, include: { lineItems: { select: { id: true } } } }) : null;
+  const po = i.purchaseOrderId ? await prisma.purchaseOrder.findFirst({ where: { id: i.purchaseOrderId, organizationId: i.organizationId }, include: { lineItems: { select: { id: true, glCoaId: true, glCoding: true, glAccount: true } } } }) : null;
   if (i.purchaseOrderId && !po) return { status: 422, json: { error: "Purchase order not found" } };
   const supplierId = i.supplierId ?? po?.supplierId ?? undefined;
   if (!supplierId) return { status: 422, json: { error: "Choose the supplier this invoice is from" } };
@@ -98,6 +100,9 @@ export async function createInvoice(i: CreateInvoiceInput): Promise<Result> {
     nextNumber("INVOICE", i.organizationId),
   ]);
   if (!supplier) return { status: 422, json: { error: "Supplier not found" } };
+  // Each line is booked where its order's line was. Something that wasn't on the order goes with the rest of it.
+  const charts = await chartsFor(i.organizationId, true), rest = po && { ...po.lineItems.find(l => codesOf(l) || l.glAccount), id: "" };
+  const codeOf = (id: string | null | undefined) => copyCode(withCodes(charts, po?.lineItems.find(l => l.id === id) ?? rest, po?.chartOfAccountId));
   if (known !== wanted.length) return { status: 422, json: { error: "One of the lines refers to a purchase-order line that doesn't exist" } };
 
   for (let attempt = 0; attempt < TRIES; attempt++) {
@@ -107,7 +112,7 @@ export async function createInvoice(i: CreateInvoiceInput): Promise<Result> {
           organizationId: i.organizationId, internalNumber: attempt ? await nextNumber("INVOICE", i.organizationId, attempt) : firstNumber, invoiceNumber: i.invoiceNumber.trim(),
           supplierId, purchaseOrderId: po?.id ?? null, invoiceDate: i.invoiceDate, dueDate: i.dueDate ?? dueFromTerms(i.invoiceDate, po?.paymentTerms), currency: (i.currency ?? po?.currency ?? "INR").toUpperCase(),
           subtotal: i.subtotal, taxAmount: i.taxAmount, totalAmount: i.totalAmount, notes: i.notes ?? null, createdById: i.actor.id, source: i.source ?? "STAFF",
-          lines: { create: i.lines.map(l => ({ poLineId: l.poLineId ?? null, description: l.description, quantity: l.quantity, unitPrice: l.unitPrice, lineTotal: l.lineTotal })) },
+          lines: { create: i.lines.map(l => ({ poLineId: l.poLineId ?? null, description: l.description, quantity: l.quantity, unitPrice: l.unitPrice, lineTotal: l.lineTotal, ...codeOf(l.poLineId) })) },
         },
       });
       const [m] = await Promise.all([matchInvoice(invoice.id), logAudit({ organizationId: i.organizationId, userId: i.actor.id, userName: i.actor.name, action: "CREATED", entity: "INVOICE", entityId: invoice.id, entityLabel: `${invoice.internalNumber} (${invoice.invoiceNumber})` })]);

@@ -5,7 +5,9 @@ import { Suspense, useState, useEffect, useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, Plus, Trash2, AlertTriangle, CheckCircle, Search } from "lucide-react";
-import { GlCodingPanel } from "@/components/GlCodingPanel";
+import { CodeFields, codesFrom, ItemCode, sentCode, useAccountCode, type Chosen } from "@/components/AccountCode";
+import { CouldntLoad } from "@/components/LoadProblem";
+import { codeProblem, readCode } from "@/lib/account-codes";
 import { DynamicFieldsPanel, CustomFieldDef, FieldAnswers } from "@/components/DynamicFieldsPanel";
 import { mergeUnits } from "@/lib/units";
 import { request } from "@/lib/request";
@@ -32,7 +34,7 @@ type LineItem = {
   quantity: string; unitPrice: string; amount: string; taxRate: string;
   supplierId: string; supplierSearch: string; supplierEmail: string; // a name without an id is someone new
   glAccount: string; costCenter: string; contractReference: string; notes: string;
-  glCoaId: string; glCoding: Record<string, string>;
+  /** Only when this item is booked somewhere else than the rest. */ code: Chosen | null;
 };
 
 const EMPTY_LINE: LineItem = {
@@ -41,7 +43,7 @@ const EMPTY_LINE: LineItem = {
   quantity: "1", unitPrice: "", amount: "", taxRate: "0",
   supplierId: "", supplierSearch: "", supplierEmail: "",
   glAccount: "", costCenter: "", contractReference: "", notes: "",
-  glCoaId: "", glCoding: {},
+  code: null,
 };
 
 const STEPS = ["Header", "Line Items", "Review & Submit"];
@@ -71,6 +73,11 @@ function IntakeForm() {
   const [customFieldAnswers, setCustomFieldAnswers] = useState<FieldAnswers>({});
   const [questionsMissing, setQuestionsMissing] = useState(false);
   const [dynamicFieldDefs, setDynamicFieldDefs] = useState<CustomFieldDef[]>([]);
+
+  // Where it's booked. Filled in from the cost centre and category, and changed by hand when that's wrong.
+  const account = useAccountCode({ category: header.category, costCentre: header.costCenter, currency: header.currency }), setChosenCode = account.setChosen;
+  const codeMissing = codeProblem(account.charts, account.value);
+  const codeText = (c: Chosen | null) => { const w = c ? account.work(c) : account.value, t = readCode(account.charts, { glCoaId: w.chart?.id, glCoding: w.codes }); return t && `${t.words} (${t.codes})`; };
 
   // Line items
   const [lines, setLines] = useState<LineItem[]>([{ ...EMPTY_LINE }]);
@@ -113,12 +120,13 @@ function IntakeForm() {
     const draft = d, s = d.supplier;
     setHeader(h => ({ ...h, title: draft.title ?? "", category: draft.category ?? "", priority: draft.priority, currency: draft.currency, costCenter: draft.costCenter ?? "", deliveryLocation: draft.deliveryLocation ?? "", requiredDate: draft.requiredDate ?? "", businessJustification: draft.reason ?? "" }));
     setCustomFieldAnswers(draft.answers);
+    setChosenCode({ chartId: draft.chart || null, codes: draft.codes ?? {} });
     if (draft.lines.length) setLines(draft.lines.map(l => ({
       ...EMPTY_LINE, description: l.description, partNumber: l.sku ?? "", itemType: l.service ? "SERVICES" : "GOODS", pricingType: l.fixed ? "AMOUNT" : "QUANTITY", unit: l.unit ?? "", quantity: String(l.quantity ?? ""),
       unitPrice: l.fixed || l.unitPrice == null ? "" : String(l.unitPrice), amount: l.fixed && l.unitPrice != null ? String(l.unitPrice) : "",
       supplierId: l.supplierId ?? (s?.kind === "file" ? s.id : ""), supplierSearch: l.supplierName ?? (s && s.kind !== "find" ? s.name : ""), supplierEmail: !l.supplierId && s?.kind === "new" ? s.email ?? "" : "",
     })));
-  }, [handedOver]);
+  }, [handedOver, setChosenCode]);
 
   // Raising a rejected (or any past) request again: pre-fill from it rather than retyping everything.
   // It's a fresh submission — a new requisition number, independently re-checked against today's
@@ -139,8 +147,9 @@ function IntakeForm() {
       const fresh = newSupplierOn(r.customFieldAnswers);
       setCustomFieldAnswers(Object.fromEntries(Object.entries((r.customFieldAnswers ?? {}) as FieldAnswers).filter(([k]) => !k.startsWith("_"))));
       type SourceLine = { description: string; partNumber: string | null; category: string | null; commodity: string | null; itemType: "GOODS" | "SERVICES"; pricingType: "QUANTITY" | "AMOUNT"; unit: string | null; quantity: string; unitPrice: string; taxRate: string | null; supplierId: string | null; supplier: { name: string } | null; glAccount: string | null; costCenter: string | null; contractReference: string | null; notes: string | null; glCoaId: string | null; glCoding: Record<string, string> | null };
-      const srcLines: SourceLine[] = r.lineItems ?? [];
-      if (srcLines.length > 0) setLines(srcLines.map(li => ({
+      const srcLines: SourceLine[] = r.lineItems ?? [], codes = codesFrom(r, srcLines);
+      setChosenCode(codes.whole);
+      if (srcLines.length > 0) setLines(srcLines.map((li, i) => ({
         ...EMPTY_LINE,
         description: li.description, partNumber: li.partNumber ?? "", category: li.category ?? "", commodity: li.commodity ?? "",
         itemType: li.itemType, pricingType: li.pricingType, unit: li.unit ?? "",
@@ -149,11 +158,11 @@ function IntakeForm() {
         taxRate: String(Math.round(Number(li.taxRate ?? 0) * 10000) / 100),
         supplierId: li.supplierId ?? "", supplierSearch: li.supplier?.name ?? fresh?.name ?? "", supplierEmail: li.supplierId ? "" : fresh?.email ?? "",
         glAccount: li.glAccount ?? "", costCenter: li.costCenter ?? "", contractReference: li.contractReference ?? "", notes: li.notes ?? "",
-        glCoaId: li.glCoaId ?? "", glCoding: li.glCoding ?? {},
+        code: codes.own[i],
       })));
       setClonedFrom(r.requisitionNumber ?? null);
     }).catch(() => {});
-  }, [cloneId]);
+  }, [cloneId, setChosenCode]);
 
   function setH<K extends keyof typeof header>(k: K, v: typeof header[K]) {
     setHeader(h => ({ ...h, [k]: v }));
@@ -186,7 +195,7 @@ function IntakeForm() {
 
   function canProceed() {
     if (step === 0) {
-      if (!header.title.trim() || !header.category.trim() || questionsMissing) return false;
+      if (!header.title.trim() || !header.category.trim() || questionsMissing || codeMissing) return false;
       return dynamicFieldDefs.filter(f => f.required).every(f => {
         const v = customFieldAnswers[f.fieldKey];
         return v !== undefined && v !== "";
@@ -199,7 +208,7 @@ function IntakeForm() {
   const payload = () => ({
     ...header,
     budget: header.budget ? Number(header.budget) : undefined,
-    intakeSource: "FORM", ...(draftId && { draftId }),
+    intakeSource: "FORM", ...(draftId && { draftId }), ...sentCode(account.value),
     customFieldAnswers: Object.keys(customFieldAnswers).length > 0 ? customFieldAnswers : undefined,
     lineItems: lines.map(li => ({
       description: li.description, partNumber: li.partNumber, category: li.category || header.category, commodity: li.commodity,
@@ -209,8 +218,8 @@ function IntakeForm() {
       taxRate: (Number(li.taxRate) || 0) / 100,
       // Leaving the supplier empty is fine. A name that isn't on file is a new supplier, never quietly dropped.
       supplierId: li.supplierId, ...(!li.supplierId && li.supplierSearch.trim() && { newSupplier: { name: li.supplierSearch.trim(), email: li.supplierEmail.trim() } }),
-      glAccount: li.glAccount, costCenter: li.costCenter, contractReference: li.contractReference, notes: li.notes, glCoaId: li.glCoaId,
-      glCoding: Object.keys(li.glCoding).length > 0 ? li.glCoding : undefined,
+      glAccount: li.glAccount, costCenter: li.costCenter, contractReference: li.contractReference, notes: li.notes,
+      ...(li.code && (c => c && { glCoaId: c.chartOfAccountId, glCoding: c.glCoding })(sentCode(account.work(li.code)))),
     })),
   });
   const post = (url: string) => request(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload()) });
@@ -363,7 +372,7 @@ function IntakeForm() {
               </Field>
               <Field label="Cost center">
                 {costCenters.length > 0 ? (
-                  <select value={header.costCenter} onChange={e => setH("costCenter", e.target.value)} className="input">
+                  <select value={header.costCenter} onChange={e => { setH("costCenter", e.target.value); account.followCentre(); }} className="input">
                     <option value="">— Select cost center —</option>
                     {header.costCenter && !costCenters.some(c => c.label === header.costCenter) && <option>{header.costCenter}</option>}
                     {costCenters.map(c => <option key={c.code} value={c.label}>{c.label}</option>)}
@@ -384,6 +393,15 @@ function IntakeForm() {
               </Field>
             </div>
           </Section>
+
+          {(account.charts.length > 0 || account.broken) && (
+            <Section title="Account code">
+              {account.broken ? <CouldntLoad what="The account codes" /> : <>
+                <p className="text-sm text-gray-600">Where this is booked in your accounts. It follows the cost centre and category, and you can change it. Single items can have their own on the next page.</p>
+                <CodeFields charts={account.charts} value={account.value} chosen={account.chosen} onChange={c => account.pick(c, label => setH("costCenter", label))} />
+              </>}
+            </Section>
+          )}
 
           <Section title="Justification">
             <Field label="Business justification" hint="Only your team can read this.">
@@ -414,7 +432,7 @@ function IntakeForm() {
           <div className="flex items-center justify-between">
             <div>
               <p className="font-semibold text-gray-900">Line items</p>
-              <p className="text-sm text-gray-500">Add every item or service you need. Each line has its own supplier and GL coding.</p>
+              <p className="text-sm text-gray-500">Add every item or service you need. Each line can have its own supplier.</p>
             </div>
             <button onClick={addLine}
               className="flex items-center gap-1.5 bg-brand text-white text-sm font-medium px-4 py-2 rounded-xl hover:bg-brand-hover transition-colors shrink-0">
@@ -584,17 +602,7 @@ function IntakeForm() {
                 </Field>
               </div>
 
-              {/* Per-line COA coding */}
-              <div className="border border-gray-100 rounded-xl p-3 bg-gray-50/50">
-                <p className="text-[11px] font-semibold text-gray-400 uppercase tracking-wide mb-2">GL / Account coding for this line</p>
-                <GlCodingPanel
-                  chartOfAccountId={li.glCoaId}
-                  glCoding={li.glCoding}
-                  onCoaChange={v => setLines(prev => prev.map((l, i) => i === idx ? { ...l, glCoaId: v, glCoding: {} } : l))}
-                  onCodingChange={v => setLines(prev => prev.map((l, i) => i === idx ? { ...l, glCoding: v } : l))}
-                  compact
-                />
-              </div>
+              <ItemCode charts={account.charts} whole={account.value} work={account.work} chosen={li.code} onChange={code => setLines(prev => prev.map((l, i) => (i === idx ? { ...l, code } : l)))} />
 
               <div className="flex justify-end pt-1 text-sm">
                 <span className="text-gray-400 mr-2">Line total:</span>
@@ -647,6 +655,7 @@ function IntakeForm() {
               {header.businessUnit && <ReviewRow label="Business unit" value={header.businessUnit} />}
               {header.department && <ReviewRow label="Department" value={header.department} />}
               {header.costCenter && <ReviewRow label="Cost center" value={header.costCenter} />}
+              {codeText(null) && <ReviewRow label="Account code"><span className="text-right font-medium text-gray-800">{codeText(null)}</span></ReviewRow>}
               {header.project && <ReviewRow label="Project" value={header.project} />}
               {header.requiredDate && <ReviewRow label="Required by" value={day(new Date(header.requiredDate))} />}
               {header.deliveryLocation && <ReviewRow label="Delivery" value={header.deliveryLocation} />}
@@ -687,7 +696,7 @@ function IntakeForm() {
               <tbody>
                 {lines.map((li, i) => (
                   <tr key={i} className="border-b border-gray-50 last:border-0">
-                    <td className="px-5 py-2.5 text-gray-800">{li.description}</td>
+                    <td className="px-5 py-2.5 text-gray-800">{li.description}{li.code && <span className="block text-xs text-gray-500">{codeText(li.code)}</span>}</td>
                     <td className="px-5 py-2.5 text-gray-500 text-xs">{li.itemType === "SERVICES" ? "Service" : "Goods"}</td>
                     <td className="px-5 py-2.5 text-gray-500">
                       {li.pricingType === "AMOUNT" ? "Fixed amount" : `${li.quantity}${li.unit ? ` ${li.unit}` : ""}`}
@@ -744,6 +753,7 @@ function IntakeForm() {
           </button>
         ) : <div />}
 
+        {step === 0 && codeMissing && header.title.trim() && header.category.trim() && <p className="ml-auto mr-4 text-sm text-gray-600">{codeMissing}</p>}
         {step < STEPS.length - 1 ? (
           <button onClick={() => (step === 1 ? review() : setStep(s => s + 1))} disabled={!canProceed()}
             className="flex items-center gap-1.5 bg-brand text-white text-sm font-medium px-5 py-2.5 rounded-xl hover:bg-brand-hover transition-colors disabled:opacity-40">

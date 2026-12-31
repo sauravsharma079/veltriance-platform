@@ -2,10 +2,12 @@ import { z } from "zod";
 import type { Organization } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { llmConfigured, llmJson } from "@/lib/agents/llm";
+import { plainLabel } from "@/lib/account-codes";
+import { chartsFor, usualCoding } from "@/lib/account-codes-server";
 import { significantWords } from "@/lib/ai/words";
 import { errorDetail, problem } from "@/lib/errors";
 import { money } from "@/lib/format";
-import { applyAnswer, asRequest, emailIn, emptyDraft, hearByPattern, mergeHeard, nextAsk, reopen, skipAsk, type Ask, type Draft, type Facts, type Heard, type Option } from "@/lib/intake/draft";
+import { applyAnswer, asRequest, codeOf, emailIn, emptyDraft, hearByPattern, mergeHeard, nextAsk, reopen, saysCode, skipAsk, type Ask, type Draft, type Facts, type Heard, type Option } from "@/lib/intake/draft";
 import { previewOf, type Preview } from "@/lib/intake/preview";
 import type { Question } from "@/lib/intake/answers";
 import { questionsFor } from "@/lib/intake/questions";
@@ -25,6 +27,7 @@ export const draftSchema = z.object({
   unclear: z.object({ name: z.string().max(200), options: z.array(z.object({ id: z.string().max(64), name: z.string().max(200) })).max(10) }).nullable(),
   requiredDate: short(20), deliveryLocation: short(500), costCenter: short(200), reason: short(1000),
   answers: z.record(z.string().max(100), z.union([z.string().max(2000), z.number(), z.boolean()])).default({}), skipped: z.array(z.string().max(80)).max(200).default([]),
+  chart: z.string().max(64).nullish(), codes: z.record(z.string().max(4), z.string().max(200)).optional(),
 });
 export const turnSchema = z.object({
   draft: draftSchema.nullable(), asked: z.string().max(100).nullable().default(null), message: z.string().trim().max(4000).optional(),
@@ -32,7 +35,8 @@ export const turnSchema = z.object({
   choice: z.object({ field: z.string().max(100), value: z.string().max(500), kind: z.enum(["pick", "skip", "change"]) }).optional(),
 });
 export type Turn = z.infer<typeof turnSchema>;
-export type Reply = { draft: Draft; notes: string[]; ask: Ask | null; preview: Preview | null; /** Why it can't be submitted as it stands. */ stop: string | null };
+export type Reply = { draft: Draft; notes: string[]; ask: Ask | null; preview: Preview | null; /** Why it can't be submitted as it stands. */ stop: string | null; /** The account code so far, a row for each part that isn't the cost centre. */ codes: CodeRow[] };
+export type CodeRow = { field: string; label: string; value: string; code?: string };
 
 // ─── What this workspace knows ───────────────────────────────────────────────
 
@@ -61,14 +65,15 @@ async function catalogFor(organizationId: string, d: Draft): Promise<Record<numb
 }
 
 async function factsFor(org: Organization, d: Draft): Promise<Facts> {
-  const [lookups, questions, catalog, suppliers] = await Promise.all([
+  const [lookups, questions, catalog, suppliers, [charts, usual]] = await Promise.all([
     prisma.lookup.findMany({ where: { organizationId: org.id, active: true, type: { in: ["CATEGORY", "DELIVERY_ADDRESS", "COST_CENTER"] } }, select: { type: true, label: true }, orderBy: { sortOrder: "asc" } }),
     questionsFor(org.id, d.category), catalogFor(org.id, d),
     prisma.supplier.findMany({ where: { organizationId: org.id, status: "ACTIVE", OR: [{ preferred: true }, ...(d.category ? [{ category: { equals: d.category, mode: "insensitive" as const } }] : [])] }, orderBy: [{ preferred: "desc" }, { rating: "desc" }], select: { id: true, name: true, preferred: true, category: true }, take: 30 }),
+    chartsFor(org.id).then(async c => [c, await usualCoding(org.id, c, d.category)] as const),
   ]);
   const list = (t: string) => lookups.filter(l => l.type === t).map(l => l.label);
   const inCategory = suppliers.filter(s => d.category && s.category?.toLowerCase() === d.category.toLowerCase()), offer = (inCategory.length ? inCategory : suppliers).slice(0, 5);
-  return { categories: list("CATEGORY"), addresses: list("DELIVERY_ADDRESS"), costCenters: list("COST_CENTER"), questions, catalog, suppliers: offer.map(s => ({ label: s.name, value: s.id, ...(s.preferred && { detail: "Preferred" }) })) };
+  return { charts, usual, categories: list("CATEGORY"), addresses: list("DELIVERY_ADDRESS"), costCenters: list("COST_CENTER"), questions, catalog, suppliers: offer.map(s => ({ label: s.name, value: s.id, ...(s.preferred && { detail: "Preferred" }) })) };
 }
 
 // ─── Understanding a message ─────────────────────────────────────────────────
@@ -129,6 +134,20 @@ async function setSupplier(org: Organization, d: Draft, name: string, email: str
   }
 }
 
+/** The code as it stands, for the summary beside the conversation. */
+function codeRows(d: Draft, f: Facts): CodeRow[] {
+  const w = codeOf(d, f), rows: CodeRow[] = [];
+  if (!w.chart) return [];
+  if ((f.charts ?? []).length > 1) rows.push({ field: "chart", label: "Accounts", value: w.chart.name });
+  for (const p of w.chart.parts) {
+    const code = w.codes[String(p.position)], hit = p.options.find(o => o.code === code);
+    // The cost centre has a row of its own already.
+    if (p.options.length === 0 || (p.kind === "centre" && d.costCenter && hit?.label === d.costCenter)) continue;
+    if (hit) rows.push({ field: `code:${p.position}`, label: p.name, value: plainLabel(hit), code: hit.code }); else if (!p.needed) rows.push({ field: `code:${p.position}`, label: p.name, value: "Left out" });
+  }
+  return rows;
+}
+
 // ─── One turn ────────────────────────────────────────────────────────────────
 
 /** Takes one message or click and answers with the updated request and the next question, or with what will happen once it's submitted. */
@@ -156,8 +175,11 @@ export async function assist(org: Organization, profile: Profile, turn: Turn): P
       }
     } else { const got = applyAnswer(d, field, value, facts); if (got) say(got); }
   } else if (turn.message) {
-    const asked = turn.asked, ask = asked ? nextAsk(d, facts) : null, plain = asked ? applyAnswer(d, asked, turn.message, facts) : null;
+    const asked = turn.asked, ask = asked ? nextAsk(d, facts) : null, plain = asked ? applyAnswer(d, asked, turn.message, facts) : null, coded = plain ? null : saysCode(d, turn.message, facts);
+    if (coded) d = coded;
     if (plain) say(plain);
+    // "Book it to 5200" says nothing else.
+    else if (coded && turn.message.split(/\s+/).length <= 8) { /* already done */ }
     // A short reply to "who should it come from?" is a name.
     else if (asked === "supplier" && turn.message.split(/\s+/).length <= 6 && !/^(change|make|add|remove|actually|instead|wait)\b/i.test(turn.message)) {
       const email = emailIn(turn.message), name = turn.message.replace(/^(from|it'?s|use|try|go with|let'?s use)\s+/i, "").replace(email ? new RegExp(email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i") : /$^/, "").replace(/[<>(),;.\s]+$/, "").trim();
@@ -180,11 +202,11 @@ export async function assist(org: Organization, profile: Profile, turn: Turn): P
   // The category or items may have changed, and with them the questions and what the catalogue offers.
   facts = await factsFor(org, d);
   if (!d.deliveryLocation && facts.addresses.length === 1 && !d.skipped.includes("delivery") && d.lines.some(l => !l.service)) d = { ...d, deliveryLocation: facts.addresses[0] };
-  const ask = nextAsk(d, facts);
-  if (ask) return { draft: d, notes, ask, preview: null, stop: null };
+  const ask = nextAsk(d, facts), codes = codeRows(d, facts);
+  if (ask) return { draft: d, notes, ask, preview: null, stop: null, codes };
 
   const parsed = requestSchema.safeParse(asRequest(d));
-  if (!parsed.success) return { draft: d, notes, ask: null, preview: null, stop: problem(parsed.error) };
+  if (!parsed.success) return { draft: d, notes, ask: null, preview: null, stop: problem(parsed.error), codes };
   const ready = await prepareRequest(org, profile, parsed.data);
-  return ready.ok === false ? { draft: d, notes, ask: null, preview: null, stop: ready.error } : { draft: d, notes, ask: null, preview: await previewOf(org, profile, ready.request), stop: null };
+  return ready.ok === false ? { draft: d, notes, ask: null, preview: null, stop: ready.error, codes } : { draft: d, notes, ask: null, preview: await previewOf(org, profile, ready.request), stop: null, codes };
 }

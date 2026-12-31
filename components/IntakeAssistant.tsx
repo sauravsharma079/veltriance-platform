@@ -7,11 +7,12 @@ import { AlertTriangle, ArrowUp, X } from "lucide-react";
 import { Err, primary, secondary, textButton } from "@/components/FormParts";
 import { day, money } from "@/lib/format";
 import { asRequest, draftTotal, type Ask, type Draft } from "@/lib/intake/draft";
+import type { CodeRow } from "@/lib/intake/assist";
 import type { Preview } from "@/lib/intake/preview";
 import { request } from "@/lib/request";
 
 type Said = { who: "you" | "us"; text: string };
-type State = { draft: Draft | null; said: Said[]; ask: Ask | null; preview: Preview | null; stop: string | null };
+type State = { draft: Draft | null; said: Said[]; ask: Ask | null; preview: Preview | null; stop: string | null; /** Missing on a draft kept from before. */ codes?: CodeRow[] };
 type Body = { message?: string; choice?: { field: string; value: string; kind: "pick" | "skip" | "change" } };
 
 const START: State = { draft: null, said: [], ask: null, preview: null, stop: null };
@@ -42,7 +43,7 @@ export function IntakeAssistant({ userId, say }: { userId: string; say?: string 
     setBusy(null);
     if (!res.ok || !r?.draft) { keep(before); setFailed({ body, shown }); setError(r?.error ?? "That didn't go through. Please try again."); return; }
     const words = [...r.notes, r.ask?.text ?? (r.stop ? r.stop : "That's everything. Check it, then submit.")];
-    keep({ draft: r.draft, ask: r.ask, preview: r.preview, stop: r.stop, said: [...state.current.said, { who: "us", text: words.join(" ") }] });
+    keep({ draft: r.draft, ask: r.ask, preview: r.preview, stop: r.stop, codes: r.codes, said: [...state.current.said, { who: "us", text: words.join(" ") }] });
     box.current?.focus();
   }, [keep]);
 
@@ -138,7 +139,8 @@ function Summary({ d, s, busy, change, submit }: { d: Draft; s: State; busy: "th
     ["supplier", "Supplier", supplier, d.supplier?.kind === "new" ? `New${d.supplier.email ? `, ${d.supplier.email}` : ""}` : d.supplier?.kind === "file" && d.supplier.pending ? "Still being set up" : undefined],
     ["category", "Category", d.category],
     ["date", "Needed by", d.requiredDate ? day(new Date(d.requiredDate)) : d.skipped.includes("date") ? "No fixed date" : null],
-    ["delivery", "Deliver to", d.deliveryLocation], ["costCenter", "Cost centre", d.costCenter], ["reason", "What it's for", d.reason],
+    ["delivery", "Deliver to", d.deliveryLocation], ["costCenter", "Cost centre", d.costCenter],
+    ...(s.codes ?? []).map((c): [string, string, string | null, string?] => [c.field, c.label, c.value, c.code]), ["reason", "What it's for", d.reason],
   ];
   return (
     <aside aria-label="Your request" className="h-fit rounded-xl border border-gray-200 bg-white lg:sticky lg:top-6">

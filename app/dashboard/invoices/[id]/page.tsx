@@ -1,6 +1,9 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { AccountCodeSection } from "@/components/AccountCodeSection";
 import { ActivityLog } from "@/components/ActivityLog";
+import { codesOf } from "@/lib/account-codes";
+import { chartsFor } from "@/lib/account-codes-server";
 import { ApproveInvoice, AttachFile, CheckAgain, OverrideInvoice, PayInvoice, RejectInvoice } from "@/components/InvoiceActions";
 import { Heading, Panel, Progress } from "@/components/RecordPage";
 import { InvoiceStatusPill } from "@/components/StatusPill";
@@ -20,13 +23,14 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
   if ((profile.role !== "PROCUREMENT" && profile.role !== "ADMIN") || !hasModule(organization, "INVOICING")) notFound();
   const inv = await prisma.invoice.findFirst({
     where: { id, organizationId: organization.id },
-    include: { lines: true, supplier: { select: { id: true, name: true, status: true, contactEmail: true } }, purchaseOrder: { select: { id: true, poNumber: true } }, createdBy: { select: { name: true } } },
+    include: { lines: { orderBy: { id: "asc" }, include: { poLine: { select: { glCoaId: true, glCoding: true, glAccount: true } } } }, supplier: { select: { id: true, name: true, status: true, contactEmail: true } }, purchaseOrder: { select: { id: true, poNumber: true, chartOfAccountId: true } }, createdBy: { select: { name: true } } },
   });
   if (!inv) notFound();
-  const [approver, verdict, original] = await Promise.all([
+  const [approver, verdict, original, charts] = await Promise.all([
     inv.approvedById ? prisma.user.findFirst({ where: { id: inv.approvedById, organizationId: organization.id }, select: { name: true } }) : null,
     UNDECIDED.includes(inv.status) ? invoiceApprovalVerdict({ organizationId: organization.id, creatorId: inv.source === "SUPPLIER" ? "" : inv.createdById, approver: profile }) : null,
     inv.filePath ? openInvoiceFile(inv, 600) : null,
+    chartsFor(organization.id, true),
   ]);
 
   const match = inv.matchResult as unknown as MatchResult | null, admin = profile.role === "ADMIN";
@@ -36,6 +40,9 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
   const waitsForGoods = codes.has("NOT_RECEIVED") || codes.has("OVER_INVOICED");
   const refused = verdict && verdict.allowed === false ? verdict.reason : null;
   const tells = inv.source === "SUPPLIER" && inv.supplier.contactEmail ? `${inv.supplier.name} is told by email.` : null;
+
+  // Invoices from before each item kept its own code are booked where the order was.
+  const coded = inv.lines.map(l => ({ id: l.id, description: l.description, ...(codesOf(l) || l.glAccount ? l : l.poLine) }));
 
   return (
     <div className="max-w-6xl px-4 py-8 md:px-8">
@@ -128,6 +135,8 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
               <dt className="font-semibold text-gray-900">Total</dt><dd className="font-semibold text-gray-900">{money(Number(inv.totalAmount), cur)}</dd>
             </dl>
           </section>
+
+          <AccountCodeSection on="invoice" id={inv.id} charts={charts} lines={coded} chartId={inv.purchaseOrder?.chartOfAccountId} canChange={inv.status !== "REJECTED"} />
 
           <section>
             <Heading>Details</Heading>

@@ -1,4 +1,5 @@
 import { Prisma, RequisitionStatus } from "@prisma/client";
+import { codeFromRequest } from "@/lib/account-codes-server";
 import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
 import { canActOnStep, soleAdminSteps, STATUS_FOR_STEP } from "@/lib/approval-matrix";
@@ -137,8 +138,7 @@ export async function createPurchaseOrder(requisitionId: string, organizationId:
         lineItems: {
           create: lines.map(li => ({
             description: li.description, itemType: li.itemType, pricingType: li.pricingType, unit: li.unit, quantity: li.quantity, unitPrice: li.unitPrice, lineTotal: li.lineTotal,
-            // { "1": "BA01", "2": "CC001", "3": "4500" } → "BA01 - CC001 - 4500"
-            glAccount: (li.glCoding ? Object.values(li.glCoding as Record<string, string>).join(" - ") : null) ?? li.glAccount ?? undefined,
+            ...codeFromRequest({ ...fullReq, lineItems: [li] }, li.description),
             supplierId: li.supplierId ?? undefined,
           })),
         },

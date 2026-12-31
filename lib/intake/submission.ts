@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { type Organization, type Prisma, RequisitionPriority, RequisitionStatus, type User } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { codeProblem, codesOf, fromText, workOut, type Codes } from "@/lib/account-codes";
+import { chartsFor, codeColumns, usualCoding } from "@/lib/account-codes-server";
 import { wake } from "@/lib/agents/events";
 import { notifyCurrentApprovers } from "@/lib/approval-notify";
 import { approvalRows, currentManager, STATUS_FOR_STEP } from "@/lib/approval-matrix";
@@ -67,13 +69,27 @@ export type Refused = { error: string; status: number; code?: string };
 
 const cents = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
-/** Once a chart of accounts is chosen, the parts an Admin marked as needed have to be filled in. */
-async function missingCode(coded: { chart?: string | null; coding?: unknown }[]): Promise<string | null> {
-  const charts = [...new Set(coded.flatMap(c => (c.chart ? [c.chart] : [])))];
-  if (charts.length === 0) return null;
-  const parts = await prisma.coaSegment.findMany({ where: { chartOfAccountId: { in: charts }, isRequired: true }, orderBy: { position: "asc" }, select: { chartOfAccountId: true, position: true, name: true } });
-  for (const c of coded) for (const p of parts) if (p.chartOfAccountId === c.chart && !(c.coding as Record<string, string> | null | undefined)?.[String(p.position)]) return `Choose the ${p.name} in the account code`;
-  return null;
+/** Fills in the account code of the request and of every item, from what was chosen and what can be worked out. */
+async function withCodes(organizationId: string, profile: Profile, data: RequestInput): Promise<{ data: RequestInput } | { error: string }> {
+  const charts = await chartsFor(organizationId);
+  if (charts.length === 0) return { data: { ...data, chartOfAccountId: undefined, glCoding: undefined, lineItems: data.lineItems.map(l => ({ ...l, glCoaId: undefined, glCoding: undefined })) } };
+  const known = { costCentre: data.costCenter ?? profile.costCenter, category: data.category, currency: data.currency, usual: await usualCoding(organizationId, charts, data.category) };
+  const all = workOut(charts, { ...known, chartId: data.chartOfAccountId, codes: data.glCoding });
+  const lineItems: RequestInput["lineItems"] = [];
+  let shared = false;
+  for (const l of data.lineItems) {
+    // An item only has a code of its own when someone gave it one. Otherwise it follows the request.
+    const typed: Codes | null = codesOf(l) ?? (all.chart && fromText(all.chart, l.glAccount)), own = l.glCoaId || typed ? workOut(charts, { ...known, chartId: l.glCoaId ?? all.chart?.id, codes: l.glCoding ?? typed, costCentre: l.costCenter ?? known.costCentre }) : null;
+    shared ||= !own;
+    const wrong = own && codeProblem(charts, own);
+    if (wrong) return { error: data.lineItems.length > 1 ? `${wrong}, for "${l.description}"` : wrong };
+    const { glCoaId: _chart, glCoding: _codes, ...rest } = l, w = own ?? all;
+    lineItems.push({ ...rest, ...(codeColumns(w.chart?.id, w.codes) as { glCoaId?: string; glCoding?: Codes; glAccount?: string }) });
+  }
+  const wrong = shared && codeProblem(charts, all);
+  if (wrong) return { error: wrong };
+  const used = shared && Object.keys(all.codes).length > 0;
+  return { data: { ...data, chartOfAccountId: used ? all.chart!.id : undefined, glCoding: used ? all.codes : undefined, lineItems } };
 }
 
 /** Checks a request and works out its route. Changes nothing. */
@@ -81,8 +97,9 @@ export async function prepareRequest(org: Organization, profile: Profile, data: 
   const no = (error: string, status = 422, code?: string) => ({ ok: false as const, error, status, ...(code && { code }) });
   const outside = await outsideWorkspace(org.id, { suppliers: data.lineItems.map(l => l.supplierId), charts: [data.chartOfAccountId, ...data.lineItems.map(l => l.glCoaId)] });
   if (outside) return no(outside);
-  const uncoded = await missingCode([{ chart: data.chartOfAccountId, coding: data.glCoding }, ...data.lineItems.map(l => ({ chart: l.glCoaId, coding: l.glCoding }))]);
-  if (uncoded) return no(uncoded);
+  const coded = await withCodes(org.id, profile, data);
+  if ("error" in coded) return no(coded.error);
+  data = coded.data;
 
   const requiredDate = parseRequiredDate(data.requiredDate);
   if (data.requiredDate && !requiredDate) return no(`"${data.requiredDate}" isn't a date we recognise. Try something like 15 March`);
@@ -137,7 +154,7 @@ export async function prepareRequest(org: Organization, profile: Profile, data: 
 }
 
 /** Submits it: new suppliers go on file, approvers are told, and anything approved by rule carries straight on. */
-export async function submitRequest(org: Organization, profile: Profile, r: Prepared, origin?: string, order?: { /** Noted beside the answers. */ keep: Record<string, true>; /** Ties the order to its request. If that fails, neither is saved. */ link: (tx: Prisma.TransactionClient, requisitionId: string) => Promise<void> }) {
+export async function submitRequest(org: Organization, profile: Profile, r: Prepared, origin?: string, order?: { /** Noted beside the answers. */ keep: Record<string, true>; /** Ties the order to its request. If that fails, neither is saved. */ link: (tx: Prisma.TransactionClient, requisitionId: string, data: RequestInput) => Promise<void> }) {
   const { data: d, plan } = r, steps = plan.decision.steps;
   if (d.draftId && !(await prisma.requisition.findFirst({ where: { id: d.draftId, organizationId: org.id, requestorId: profile.id, status: "DRAFT" }, select: { id: true } }))) return { ok: false as const, status: 409, error: "This draft has already been submitted" };
 
@@ -156,14 +173,14 @@ export async function submitRequest(org: Organization, profile: Profile, r: Prep
       deliveryLocation: d.deliveryLocation, requiredDate: r.requiredDate, currency: d.currency, totalAmount: r.total, taxAmount: r.tax, businessJustification: d.businessJustification,
       policyException: d.policyException || plan.policyException, policyExceptionNote: [d.policyExceptionNote, plan.policyExceptionNote].filter(Boolean).join(" ") || undefined,
       requireSourcing: plan.decision.requireSourcing, chartOfAccountId: d.chartOfAccountId, glCoding: d.glCoding, customFieldAnswers: (order ? { ...r.answers, ...order.keep } : r.answers) as Prisma.InputJsonValue | undefined, submittedAt: new Date(),
-      lineItems: { create: r.lines.map(({ newSupplier, ...l }) => ({ ...l, category: l.category ?? d.category, costCenter: l.costCenter ?? d.costCenter, glCoaId: l.glCoaId ?? d.chartOfAccountId, glCoding: l.glCoding ?? d.glCoding, supplierId: l.supplierId ?? (newSupplier ? ids.get(nameKey(newSupplier.name)) : undefined) })) },
+      lineItems: { create: r.lines.map(({ newSupplier, ...l }) => ({ ...l, category: l.category ?? d.category, costCenter: l.costCenter ?? d.costCenter, supplierId: l.supplierId ?? (newSupplier ? ids.get(nameKey(newSupplier.name)) : undefined) })) },
       approvalSteps: { create: approvalRows(steps, managerId, profile.id) },
     },
     include: { lineItems: true, approvalSteps: true },
   });
   let requisition: Awaited<ReturnType<typeof save>>;
   try {
-    requisition = await withNumber("REQUEST", org.id, n => (order ? prisma.$transaction(async tx => { const made = await save(tx, n); await order.link(tx, made.id); return made; }) : save(prisma, n)));
+    requisition = await withNumber("REQUEST", org.id, n => (order ? prisma.$transaction(async tx => { const made = await save(tx, n); await order.link(tx, made.id, d); return made; }) : save(prisma, n)));
   } catch (e) {
     if (e instanceof Error && e.message === "ORDER_TAKEN") return { ok: false as const, status: 409, error: "This order was just changed by someone else. Reload the page and try again" };
     throw e;

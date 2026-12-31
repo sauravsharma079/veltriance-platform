@@ -28,7 +28,7 @@ export async function POST(req: NextRequest) {
         const department = (row.department || row.Department || "").trim() || null;
         const justification = (row.justification || row.businessJustification || row.reason || "Bulk uploaded requisition").trim();
         const supplierName = (row.supplier || row.supplierName || "").trim();
-        const glAccount = (row.glAccount || row.gl_account || row.gl || "6100").trim();
+        const glAccount = (row.glAccount || row.gl_account || row.gl || "").trim() || null;
         const deliveryLocation = (row.deliveryLocation || row.delivery_location || row.location || "").trim() || null;
 
         // Find supplier if provided

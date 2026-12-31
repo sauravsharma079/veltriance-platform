@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { AccountCodeSection } from "@/components/AccountCodeSection";
 import { ActivityLog } from "@/components/ActivityLog";
+import { chartsFor } from "@/lib/account-codes-server";
 import { Facts, Heading, Panel, Progress } from "@/components/RecordPage";
 import { DecisionForm, SubmitDraft } from "@/components/RequisitionActions";
 import { RequisitionStatusPill } from "@/components/StatusPill";
@@ -44,12 +46,10 @@ export default async function RequisitionPage({ params }: { params: Promise<{ id
   const stuck = own && inApproval && profile.role !== "ADMIN" && await nobodyCanApprove(organization.id, req.requestorId, req.approvalSteps.filter(s => s.status === "PENDING"));
   const total = Number(req.totalAmount);
 
-  const coaIds = [...new Set(req.lineItems.map(l => l.glCoaId).filter((x): x is string => !!x))];
-  const [coas, facts] = await Promise.all([
-    coaIds.length ? prisma.chartOfAccount.findMany({ where: { id: { in: coaIds }, organizationId: organization.id }, select: { id: true, name: true } }) : [],
+  const [charts, facts] = await Promise.all([
+    chartsFor(organization.id, true),
     deciding ? decisionFacts(req, organization) : [],
   ]);
-  const coaName = new Map(coas.map(c => [c.id, c.name] as const));
 
   const suppliers = suppliersOn(req.lineItems);
 
@@ -113,29 +113,26 @@ export default async function RequisitionPage({ params }: { params: Promise<{ id
           <section>
             <Heading>{req.lineItems.length === 1 ? "1 item" : `${req.lineItems.length} items`}</Heading>
             <ul className="mt-3 divide-y divide-gray-200 border-y border-gray-200">
-              {req.lineItems.map(l => {
-                const gl = l.glCoding ? Object.values(l.glCoding as Record<string, string>).join(" - ") : l.glAccount;
-                const coa = l.glCoaId ? coaName.get(l.glCoaId) : null;
-                return (
+              {req.lineItems.map(l => (
                   <li key={l.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-6 py-3.5">
                     <div className="min-w-0">
                       <p className="break-words text-sm font-medium text-gray-900">{l.description}</p>
                       <p className="mt-0.5 text-sm text-gray-500">{l.supplier?.name ?? newSupplier?.name ?? "No supplier chosen"}{l.contractReference ? `, contract ${l.contractReference}` : ""}</p>
-                      {(gl || coa) && <p className="mt-0.5 break-words text-xs text-gray-500">{coa ? `${coa} ` : ""}{gl && <span className="font-mono">{gl}</span>}</p>}
                     </div>
                     <div className="text-right">
                       <p className="text-sm font-medium text-gray-900">{money(Number(l.lineTotal), req.currency)}</p>
                       <p className="mt-0.5 text-sm text-gray-500">{l.pricingType === "AMOUNT" ? "Fixed amount" : `${Number(l.quantity)}${l.unit ? ` ${l.unit}` : ""} × ${money(Number(l.unitPrice), req.currency)}`}</p>
                     </div>
                   </li>
-                );
-              })}
+              ))}
             </ul>
             <dl className="ml-auto mt-3 grid w-fit grid-cols-[auto_auto] gap-x-8 gap-y-1 text-right text-sm">
               {tax > 0 && <><dt className="text-gray-500">Before tax</dt><dd className="text-gray-700">{money(subtotal, req.currency)}</dd><dt className="text-gray-500">Tax</dt><dd className="text-gray-700">{money(tax, req.currency)}</dd></>}
               <dt className="font-semibold text-gray-900">Total</dt><dd className="font-semibold text-gray-900">{money(total, req.currency)}</dd>
             </dl>
           </section>
+
+          <AccountCodeSection on="request" id={req.id} charts={charts} lines={req.lineItems} chartId={req.chartOfAccountId} canChange={buyer && req.status !== "REJECTED" && req.status !== "CANCELLED"} />
 
           {details.length > 0 && (
             <section>

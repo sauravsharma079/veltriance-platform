@@ -1,4 +1,5 @@
 import type { Answers, Question } from "@/lib/intake/answers";
+import { findCode, likelyCodes, mustCode, plainLabel, workOut, type CodeChart, type Codes, type Coding, type WorkedOut } from "@/lib/account-codes";
 import { isPast, parseRequiredDate } from "@/lib/date-phrase";
 import { day } from "@/lib/format";
 
@@ -14,6 +15,8 @@ export type Draft = {
   unclear: { name: string; options: { id: string; name: string }[] } | null;
   requiredDate: string | null; deliveryLocation: string | null; costCenter: string | null; reason: string | null;
   answers: Answers; skipped: string[];
+  /** The account code, as far as someone chose it. The rest follows the cost centre and category. */
+  chart?: string | null; codes?: Codes;
 };
 export const emptyDraft = (currency: string, costCenter: string | null = null): Draft => ({ title: null, category: null, currency, priority: "MEDIUM", lines: [], supplier: null, unclear: null, requiredDate: null, deliveryLocation: null, costCenter, reason: null, answers: {}, skipped: [] });
 
@@ -22,11 +25,46 @@ export type Ask = { field: string; text: string; options: Option[]; placeholder?
 export type Facts = {
   categories: string[]; addresses: string[]; costCenters: string[]; questions: Question[];
   catalog: Record<number, Option[]>; suppliers: Option[];
+  charts?: CodeChart[]; /** What this category was last booked to. */ usual?: Coding | null;
 };
 
 const of = (d: Draft, i: number) => (d.lines.length > 1 ? ` of "${d.lines[i].description}"` : "");
 const forLine = (d: Draft, i: number) => (d.lines.length > 1 ? ` for "${d.lines[i].description}"` : "");
 const asOptions = (list: string[]): Option[] => list.map(x => ({ label: x, value: x }));
+
+export const codeOf = (d: Draft, f: Pick<Facts, "charts" | "usual">): WorkedOut => workOut(f.charts ?? [], { chartId: d.chart, codes: d.codes, costCentre: d.costCenter, category: d.category, currency: d.currency, usual: f.usual });
+/** Enough to choose from without filling the screen. The rest are found by typing. */
+const SHOWN = 12;
+const optionsFor = (d: Draft, options: { code: string; label: string }[]): Option[] => likelyCodes(options, `${d.category ?? ""} ${d.lines.map(l => l.description).join(" ")}`, SHOWN).map(o => ({ label: plainLabel(o), value: o.code, detail: o.code }));
+
+/** What's still missing from the account code. */
+function askCode(d: Draft, f: Facts): Ask | null {
+  const charts = f.charts ?? [];
+  if (!charts.length) return null;
+  const w = codeOf(d, f);
+  if (!w.chart) return mustCode(charts) || d.chart === "" ? { field: "chart", text: "Which company's accounts does this belong to?", options: charts.map(c => ({ label: c.name, value: c.id, detail: c.code })) } : null;
+  // One someone wants to change is asked about even when it could be left out.
+  const p = w.chart.parts.find(x => w.open.includes(x) || (d.codes?.[String(x.position)] === "" && x.options.length > 0 && !d.skipped.includes(`code:${x.position}`)));
+  if (!p) return null;
+  const many = p.options.length > SHOWN;
+  return {
+    field: `code:${p.position}`, text: `${p.kind === "centre" ? "Which cost centre pays for it?" : p.kind === "account" ? "Which account should it be booked to?" : `Which ${p.name.toLowerCase()} is it for?`}${many ? " These are the likeliest. You can also type a name or code." : ""}`,
+    options: optionsFor(d, p.options), placeholder: many ? "Name or code" : undefined, ...(!p.needed && { skip: "Leave it out" }),
+  };
+}
+
+/** "Book it to account 5200" names a code. A bare number could be a price, so it has to say what it's about. */
+export function saysCode(d: Draft, message: string, f: Facts): Draft | null {
+  const w = codeOf(d, f);
+  if (!w.chart || !/\b(account|gl|ledger|code|book|charge|cost cent(re|er)|project)\b/i.test(message)) return null;
+  const tokens = message.split(/[\s,;()"']+/).map(t => t.replace(/[.?!]+$/, "").toLowerCase()), codes: Codes = {};
+  let costCenter = d.costCenter;
+  for (const p of w.chart.parts) {
+    const hit = p.options.find(o => /\d/.test(o.code) && o.code.length >= 3 && tokens.includes(o.code.toLowerCase()));
+    if (hit && p.kind === "centre" && f.costCenters.includes(hit.label)) costCenter = hit.label; else if (hit) codes[String(p.position)] = hit.code;
+  }
+  return Object.keys(codes).length || costCenter !== d.costCenter ? { ...d, costCenter, ...(Object.keys(codes).length && { chart: w.chart.id, codes: { ...d.codes, ...codes } }) } : null;
+}
 
 /** The one thing to ask next, or null when there's enough to submit. Only asks what can't be worked out. */
 export function nextAsk(d: Draft, f: Facts): Ask | null {
@@ -45,7 +83,9 @@ export function nextAsk(d: Draft, f: Facts): Ask | null {
   if (d.supplier?.kind === "new" && !d.supplier.email && !skipped("supplierEmail")) return { field: "supplierEmail", text: `${d.supplier.name} is new, so they need to be set up as a supplier first. What's their email address?`, options: [], placeholder: "sales@example.com", skip: "I don't have it" };
   if (!d.deliveryLocation && !skipped("delivery") && d.lines.some(l => !l.service)) return { field: "delivery", text: "Where should it be delivered?", options: asOptions(f.addresses), placeholder: "Address", skip: "Not sure yet" };
   if (!d.requiredDate && !skipped("date")) return { field: "date", text: "When do you need it by?", options: [{ label: "Next week", value: "next week" }, { label: "In 2 weeks", value: "in 2 weeks" }, { label: "Next month", value: "next month" }], placeholder: "15 March, next Friday…", skip: "No fixed date" };
-  if (!d.costCenter && f.costCenters.length && !skipped("costCenter")) return { field: "costCenter", text: "Which cost centre pays for it?", options: asOptions(f.costCenters), skip: "I don't know" };
+  if (!d.costCenter && f.costCenters.length && !skipped("costCenter")) return { field: "costCenter", text: "Which cost centre pays for it?", options: asOptions(f.costCenters), ...(!codeOf(d, f).open.some(p => p.kind === "centre") && { skip: "I don't know" }) };
+  const code = askCode(d, f);
+  if (code) return code;
   for (const q of f.questions) if (q.required && (d.answers[q.fieldKey] === undefined || d.answers[q.fieldKey] === "")) return { field: `q:${q.fieldKey}`, text: q.helpText ? `${q.name}? ${q.helpText}` : /[?.]$/.test(q.name) ? q.name : `${q.name}?`, options: q.fieldType === "DROPDOWN" ? asOptions(q.options) : q.fieldType === "CHECKBOX" ? [{ label: "Yes", value: "yes" }, { label: "No", value: "no" }] : [] };
   if (!d.reason && !skipped("reason")) return { field: "reason", text: "What's it for? Approvers decide faster when they know.", options: [], placeholder: "One line is enough", skip: "Skip" };
   return null;
@@ -101,6 +141,8 @@ export function reopen(d: Draft, field: string): Draft {
     case "delivery": return { ...next, deliveryLocation: null };
     case "date": return { ...next, requiredDate: null };
     case "costCenter": return { ...next, costCenter: null };
+    case "chart": return { ...next, chart: "", codes: undefined };
+    case "code": return { ...next, codes: { ...next.codes, [field.slice(5)]: "" } };
     case "reason": return { ...next, reason: null };
     case "q": { const answers = { ...next.answers }; delete answers[field.slice(2)]; return { ...next, answers }; }
     default: return next;
@@ -112,7 +154,10 @@ export function applyAnswer(d: Draft, field: string, raw: string, f: Facts): Cha
   const text = raw.trim(), few = text.split(/\s+/).length, [kind, key] = [field.split(":")[0], field.slice(field.indexOf(":") + 1)], i = Number(key);
   const ok = (draft: Draft, ...notes: string[]): Change => ({ draft, notes });
   const pick = (list: string[]) => list.find(x => x.toLowerCase() === text.toLowerCase());
-  if (UNSURE.test(text) && !["what", "quantity", "category", "q"].includes(kind)) return ok(skipAsk(d, field));
+  if (UNSURE.test(text) && !["what", "quantity", "category", "q"].includes(kind)) {
+    const must = kind === "chart" || (kind === "code" && codeOf(d, f).open.some(p => String(p.position) === key));
+    return must ? ok(d, "Your workspace needs this one filled in. Choose the closest, and Procurement can correct it later.") : ok(skipAsk(d, field));
+  }
   if (CHANGES_SOMETHING.test(text)) return null;
   switch (kind) {
     case "quantity": {
@@ -131,6 +176,17 @@ export function applyAnswer(d: Draft, field: string, raw: string, f: Facts): Cha
     case "category": { const c = pick(f.categories) ?? (f.categories.length ? undefined : few <= 5 ? text : undefined); return c ? ok({ ...d, category: c }) : null; }
     case "delivery": { const a = pick(f.addresses) ?? (f.addresses.length === 0 || few >= 4 ? text : undefined); return a ? ok({ ...d, deliveryLocation: a.slice(0, 500) }) : null; }
     case "costCenter": { const c = pick(f.costCenters); return c ? ok({ ...d, costCenter: c }) : null; }
+    case "chart": { const c = (f.charts ?? []).find(x => x.id === text) ?? findCode((f.charts ?? []).map(x => ({ code: x.code, label: x.name })), text).hit, chart = c && (f.charts ?? []).find(x => x === c || x.code === c.code); return chart ? ok({ ...d, chart: chart.id, codes: undefined }) : null; }
+    case "code": {
+      const w = codeOf(d, f), p = w.chart?.parts.find(x => String(x.position) === key);
+      if (!p) return null;
+      const { hit, close } = findCode(p.options, text);
+      // The cost centre is kept once, on the request, and the code follows it.
+      if (hit && p.kind === "centre" && f.costCenters.includes(hit.label)) return ok({ ...d, costCenter: hit.label });
+      if (hit) return ok({ ...d, chart: w.chart!.id, codes: { ...d.codes, [key]: hit.code } });
+      if (close.length > 1) return ok(d, `More than one fits: ${close.slice(0, 5).map(o => `${plainLabel(o)} (${o.code})`).join(", ")}${close.length > 5 ? " and others" : ""}. Which one?`);
+      return few <= 4 ? ok(d, `I couldn't find "${text.slice(0, 60)}" among the codes.`) : null;
+    }
     case "date": return few <= 6 ? withDate(d, text) : null;
     case "supplierEmail": { const e = emailIn(text); return e && d.supplier?.kind === "new" ? ok({ ...d, supplier: { ...d.supplier, email: e } }) : null; }
     case "reason": return ok({ ...d, reason: text.slice(0, 1000) });
@@ -267,6 +323,7 @@ export function asRequest(d: Draft) {
   return {
     title: d.title ?? (d.lines.length ? titleFor(d.lines) : ""), category: d.category ?? "", currency: d.currency, priority: d.priority, intakeSource: "CHATBOT" as const,
     requiredDate: d.requiredDate, deliveryLocation: d.deliveryLocation, costCenter: d.costCenter, businessJustification: d.reason,
+    chartOfAccountId: d.chart || null, ...(d.codes && Object.keys(d.codes).length && { glCoding: d.codes }),
     ...(Object.keys(d.answers).length && { customFieldAnswers: d.answers }),
     lineItems: d.lines.map(l => ({
       description: l.description, itemType: l.service ? "SERVICES" : "GOODS", pricingType: l.fixed ? "AMOUNT" : "QUANTITY", unit: l.unit, quantity: l.quantity ?? 1, unitPrice: l.unitPrice ?? 0, partNumber: l.sku,

@@ -15,7 +15,7 @@ export function Codes({ charts, lists, currency }: { charts: Chart[]; lists: str
   const [open, setOpen] = useState<string | null>(charts.length === 1 ? charts[0].id : null);
   return (
     <section>
-      <Head title="Account codes" note="How spending is coded for your accounts. Set up one chart for each company you buy for. People choose the codes when they make a request."><button onClick={() => setOpen("add")} className={primary}>Add a chart</button></Head>
+      <Head title="Account codes" note="How spending is coded for your accounts. Set up one chart for each company you buy for. Requests are coded as they're made, and their orders and invoices take the same code."><button onClick={() => setOpen("add")} className={primary}>Add a chart</button></Head>
       {open === "add" && <div className={`${card} mb-5 p-5`}><h3 className="text-base font-semibold text-gray-900">Add a chart of accounts</h3><AddChart currency={currency} onClose={() => setOpen(null)} /></div>}
       {charts.length === 0 ? <Empty>No account codes yet. Requests can be made without them.</Empty> : <ul className={`${card} divide-y divide-gray-100`}>{charts.map(c => (
         <li key={c.id} className="px-5 py-4">
@@ -36,9 +36,10 @@ function ChartDetail({ c, lists }: { c: Chart; lists: string[] }) {
       {c.parts.length === 0 && <p className="mt-1 text-sm text-gray-600">Add the parts your codes are made of, such as cost centre and account.</p>}
       <ol className="mt-3 space-y-3">{c.parts.map((p, i) => (
         <li key={p.id} className="rounded-lg border border-gray-200 p-4">
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2"><p className="min-w-0 flex-1 basis-40 break-words text-sm font-medium text-gray-900">{i + 1}. {p.name}<span className="block font-normal text-gray-600">{p.linkedLookupType ? `Uses the ${listLabel(p.linkedLookupType).toLowerCase()} list` : p.count === 1 ? "1 code" : `${p.count} codes`}</span></p>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2"><p className="min-w-0 flex-1 basis-40 break-words text-sm font-medium text-gray-900">{i + 1}. {p.name}<span className="block font-normal text-gray-600">{p.linkedLookupType ? `Uses the ${listLabel(p.linkedLookupType).toLowerCase().replace(/^gl\b/, "GL")} list` : p.count === 1 ? "1 code" : `${p.count} codes`}</span></p>
             <Tick checked={p.isRequired} onChange={v => run("req", { url, method: "PATCH", body: { segmentId: p.id, isRequired: v } })}>Has to be filled in</Tick>
             {!p.linkedLookupType && <><button onClick={() => setAdding(adding === p.id ? null : p.id)} aria-label={`Add a code to ${p.name}`} className={textButton}>Add a code</button>{p.count > 0 && <button onClick={() => setShown(shown === p.id ? null : p.id)} aria-expanded={shown === p.id} aria-label={`${shown === p.id ? "Hide" : "Show"} codes in ${p.name}`} className={textButton}>{shown === p.id ? "Hide codes" : "Show codes"}</button>}</>}</div>
+          {p.isRequired && p.count === 0 && <p className="mt-2 text-sm text-amber-900">There&apos;s nothing to choose from yet, so nobody is asked for this. {p.linkedLookupType ? "Add entries to the list" : "Add its codes"}, or untick it if you don&apos;t use it.</p>}
           {adding === p.id && <AddCode part={p.id} onClose={() => setAdding(null)} />}
           {shown === p.id && <><ul className="mt-3 max-h-80 divide-y divide-gray-100 overflow-y-auto border-t border-gray-100">{p.values.map(v => <li key={v.id} className="flex flex-wrap items-center gap-3 py-2 text-sm"><span className="min-w-0 flex-1 break-words text-gray-900">{v.code}<span className="ml-2 text-gray-600">{v.description}</span></span><Confirm label="Remove" question={`Stop offering ${v.code}? Requests that already use it keep it.`} yes="Remove" call={{ url, method: "PATCH", body: { removeValueId: v.id } }} /></li>)}</ul>{p.count > p.values.length && <p className="mt-2 text-sm text-gray-600">Showing the first {p.values.length} of {p.count}.</p>}</>}
         </li>))}</ol>

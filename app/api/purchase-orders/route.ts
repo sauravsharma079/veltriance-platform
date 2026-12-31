@@ -12,6 +12,8 @@ import { withNumber } from "@/lib/numbering";
 import { aboutSchema, writeDirectOrder } from "@/lib/direct-order";
 import { money } from "@/lib/format";
 import { vendorReadiness } from "@/lib/vendors";
+import { CODED_REQUEST, codeFromRequest, copyCode } from "@/lib/account-codes-server";
+import type { RequestInput } from "@/lib/intake/submission";
 import { failed } from "@/lib/api-error";
 
 export async function GET(req: NextRequest) {
@@ -51,6 +53,7 @@ const lineSchema = z.object({
   quantity: z.number("Enter a quantity").positive("Quantities must be more than zero").max(9_999_999),
   unitPrice: z.number("Enter a price").min(0, "Prices can't be below zero").max(9_999_999_999),
   glAccount: z.string().trim().max(60).optional(),
+  glCoaId: z.string().max(64).nullish(), glCoding: z.record(z.string().max(4), z.string().max(200)).nullish(), // only when it differs from the rest of the order
 });
 const createSchema = z.object({
   requisitionId: z.string().min(1).optional(),
@@ -86,9 +89,9 @@ export async function POST(req: NextRequest) {
     if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
     const d = parsed.data;
 
-    let requisition: { id: string; requisitionNumber: string } | null = null;
+    let requisition: ({ id: string; requisitionNumber: string } & Parameters<typeof codeFromRequest>[0]) | null = null;
     if (d.requisitionId) {
-      const found = await prisma.requisition.findFirst({ where: { id: d.requisitionId, organizationId: org.id, status: "APPROVED" }, select: { id: true, requisitionNumber: true, requireSourcing: true, sourcingEventId: true, currency: true, totalAmount: true, purchaseOrders: { where: { status: { not: "CANCELLED" } }, select: { totalAmount: true } } } });
+      const found = await prisma.requisition.findFirst({ where: { id: d.requisitionId, organizationId: org.id, status: "APPROVED" }, select: { id: true, requisitionNumber: true, ...CODED_REQUEST, requireSourcing: true, sourcingEventId: true, currency: true, totalAmount: true, purchaseOrders: { where: { status: { not: "CANCELLED" } }, select: { totalAmount: true } } } });
       if (!found) return NextResponse.json({ error: "That requisition isn't approved and waiting for a PO" }, { status: 422 });
       if (found.requireSourcing && !found.sourcingEventId) return NextResponse.json({ error: "This requisition is going out for competitive quotes — a PO can't be raised for it directly" }, { status: 422 });
       const ordered = found.purchaseOrders.reduce((n, o) => n + Number(o.totalAmount), 0), wanted = d.lineItems.reduce((n, l) => n + Math.round(l.quantity * l.unitPrice * 100) / 100, 0);
@@ -110,10 +113,11 @@ export async function POST(req: NextRequest) {
     const lines = d.lineItems.map(li => ({ ...li, lineTotal: Math.round(li.quantity * li.unitPrice * 100) / 100 }));
     const totalAmount = Math.round(lines.reduce((s, l) => s + l.lineTotal * 100, 0)) / 100;
 
-    const save = (db: Prisma.TransactionClient, poNumber: string, requisitionId?: string) => db.purchaseOrder.create({
+    const save = (db: Prisma.TransactionClient, poNumber: string, requisitionId?: string, asked?: RequestInput) => db.purchaseOrder.create({
       data: {
         organizationId: org.id, poNumber, createdById: profile.id,
         requisitionId, supplierId: supplier?.id, status: "DRAFT",
+        chartOfAccountId: (asked ?? requisition)?.chartOfAccountId ?? undefined, glCoding: ((asked ?? requisition)?.glCoding as Prisma.InputJsonValue) ?? undefined,
         routingMethod: d.routingMethod, currency: d.currency,
         subtotal: totalAmount, taxAmount: 0, totalAmount,
         supplierEmail: d.routingMethod === "CXML" ? undefined : (d.supplierEmail || supplier?.contactEmail || undefined),
@@ -121,7 +125,7 @@ export async function POST(req: NextRequest) {
         paymentTerms: d.paymentTerms || supplier?.paymentTerms || undefined,
         deliveryAddress: d.deliveryAddress || undefined, notes: d.notes || undefined,
         expectedDelivery: d.expectedDelivery ? new Date(d.expectedDelivery) : undefined,
-        lineItems: { create: lines.map(l => ({ description: l.description, quantity: l.quantity, unitPrice: l.unitPrice, lineTotal: l.lineTotal, glAccount: l.glAccount, supplierId: supplier?.id })) },
+        lineItems: { create: lines.map((l, i) => ({ description: l.description, quantity: l.quantity, unitPrice: l.unitPrice, lineTotal: l.lineTotal, glAccount: l.glAccount, supplierId: supplier?.id, ...(asked ? copyCode(asked.lineItems[i]) : codeFromRequest(requisition, l.description)) })) },
       },
       include: { supplier: { select: { id: true, name: true, contactEmail: true, contactName: true } }, requisition: { select: { requisitionNumber: true, title: true } }, lineItems: true },
     });
@@ -131,7 +135,7 @@ export async function POST(req: NextRequest) {
       if (!d.about) return NextResponse.json({ error: "Say what this is for and choose a category, so it can be approved" }, { status: 422 });
       const about = d.about;
       // If the number was just taken nothing was saved, so the whole thing is simply tried again.
-      const r = await withNumber("ORDER", org.id, poNumber => writeDirectOrder({ org, profile, about, origin: req.nextUrl.origin, order: { currency: d.currency, supplierId: supplier?.id ?? null, deliveryAddress: d.deliveryAddress, expectedDelivery: d.expectedDelivery, lines: d.lineItems }, create: async (tx, requisitionId) => { po = await save(tx, poNumber, requisitionId); } }));
+      const r = await withNumber("ORDER", org.id, poNumber => writeDirectOrder({ org, profile, about, origin: req.nextUrl.origin, order: { currency: d.currency, supplierId: supplier?.id ?? null, deliveryAddress: d.deliveryAddress, expectedDelivery: d.expectedDelivery, lines: d.lineItems }, create: async (tx, requisitionId, data) => { po = await save(tx, poNumber, requisitionId, data); } }));
       if (r.status !== 201) return NextResponse.json(r.json, { status: r.status });
       asked = r.json;
     }

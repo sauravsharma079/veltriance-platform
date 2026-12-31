@@ -49,6 +49,8 @@ export function describe(row: LogRow): string {
     case "AI_READ": return `${who} had AI read an invoice for${what}`;
     case "CREATED": return `${who} created${what}`;
     case "UPDATED": {
+      const code = req.details?.accountCode as { from?: string; to?: string } | undefined;
+      if (code?.to) return `${who} changed the account code of${req.details?.item ? ` "${req.details.item}" on` : ""}${what} to ${code.to}${req.details?.changedOn ? `, by changing it on ${req.details.changedOn}` : ""}`;
       const fields = (req.details?.fields as string[] | undefined) ?? (req.details?.changeOrder ? ["change order"] : undefined);
       return `${who} updated${what}${fields?.length ? ` (${fields.join(", ")})` : ""}`;
     }

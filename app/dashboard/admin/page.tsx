@@ -110,9 +110,9 @@ async function CodesTab({ org }: { org: Workspace }) {
   const active = { where: { isActive: true } };
   const [charts, types, currency] = await Promise.all([
     prisma.chartOfAccount.findMany({ where: { organizationId: org.id }, orderBy: { name: "asc" }, include: { segments: { orderBy: { position: "asc" }, include: { _count: { select: { values: active } }, values: { ...active, orderBy: { code: "asc" }, take: 500, select: { id: true, code: true, description: true } } } } } }),
-    prisma.lookup.findMany({ where: { organizationId: org.id }, distinct: ["type"], orderBy: { type: "asc" }, select: { type: true } }), workspaceCurrency(org.id),
+    prisma.lookup.groupBy({ by: ["type"], where: { organizationId: org.id, active: true }, orderBy: { type: "asc" }, _count: true }), workspaceCurrency(org.id),
   ]);
-  return <Codes currency={currency} lists={types.map(t => t.type)} charts={charts.map(c => ({ id: c.id, name: c.name, code: c.code, currency: c.currency, companyCode: c.companyCode, isActive: c.isActive, parts: c.segments.map(s => ({ id: s.id, name: s.name, isRequired: s.isRequired, linkedLookupType: s.linkedLookupType, count: s._count.values, values: s.values })) }))} />;
+  return <Codes currency={currency} lists={types.map(t => t.type)} charts={charts.map(c => ({ id: c.id, name: c.name, code: c.code, currency: c.currency, companyCode: c.companyCode, isActive: c.isActive, parts: c.segments.map(s => ({ id: s.id, name: s.name, isRequired: s.isRequired, linkedLookupType: s.linkedLookupType, count: s.linkedLookupType ? types.find(t => t.type === s.linkedLookupType)?._count ?? 0 : s._count.values, values: s.values })) }))} />;
 }
 
 async function CatalogsTab({ org, opened }: { org: Workspace; opened?: string }) {

@@ -40,7 +40,7 @@ export async function DELETE(_req: NextRequest, { params }: P) {
     if ("error" in a) return a.error;
     const coa = await prisma.chartOfAccount.findFirst({ where: { id: (await params).id, organizationId: a.org.id }, select: { id: true, name: true, _count: { select: { requisitions: true, purchaseOrders: true } } } });
     if (!coa) return NextResponse.json({ error: "That chart of accounts no longer exists" }, { status: 404 });
-    if (coa._count.requisitions + coa._count.purchaseOrders > 0 || await prisma.requisitionLineItem.findFirst({ where: { glCoaId: coa.id }, select: { id: true } })) return NextResponse.json({ error: "Requests or orders already use this, so it can't be deleted. Stop offering it instead" }, { status: 409 });
+    if (coa._count.requisitions + coa._count.purchaseOrders > 0 || (await Promise.all([prisma.requisitionLineItem.findFirst({ where: { glCoaId: coa.id }, select: { id: true } }), prisma.purchaseOrderLineItem.findFirst({ where: { glCoaId: coa.id }, select: { id: true } }), prisma.invoiceLine.findFirst({ where: { glCoaId: coa.id }, select: { id: true } })])).some(Boolean)) return NextResponse.json({ error: "Requests or orders already use this, so it can't be deleted. Stop offering it instead" }, { status: 409 });
     await prisma.chartOfAccount.delete({ where: { id: coa.id } });
     await logAudit({ organizationId: a.org.id, userId: a.profile.id, userName: a.profile.name, action: "DELETED", entity: "COA", entityId: coa.id, entityLabel: coa.name });
     return NextResponse.json({ ok: true });

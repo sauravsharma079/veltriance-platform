@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { AccountCodeSection } from "@/components/AccountCodeSection";
 import { ActivityLog } from "@/components/ActivityLog";
+import { chartsFor } from "@/lib/account-codes-server";
 import { AskToAgree, CancelOrder, ChangeOrder, ReceiveGoods, SendOrder, WithdrawChange } from "@/components/OrderActions";
 import { AskForApproval } from "@/components/DirectOrder";
 import { DecisionForm } from "@/components/RequisitionActions";
@@ -30,7 +32,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   const po = await prisma.purchaseOrder.findFirst({
     where: { id, organizationId: organization.id, ...orderScopeFor(profile) },
     include: {
-      supplier: { select: { id: true, name: true, status: true, contactName: true, contactEmail: true } }, createdBy: { select: { name: true } }, chartOfAccount: { select: { name: true, code: true } },
+      supplier: { select: { id: true, name: true, status: true, contactName: true, contactEmail: true } }, createdBy: { select: { name: true } },
       requisition: { select: { ...WITH_APPROVAL.requisition.select, department: true, costCenter: true, category: true, requestor: { select: { name: true } } } },
       lineItems: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
       receipts: { orderBy: { receivedAt: "desc" }, include: { receivedBy: { select: { name: true } }, lines: true } },
@@ -43,12 +45,13 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   const draft = po.status === "DRAFT", live = LIVE_ORDER.includes(po.status);
   const change = po.changes[0] ?? null, approval = draft ? approvalOf(po) : "given", over = draft && isOver(po), fixed = isDirect(po.requisition?.customFieldAnswers) || over;
   const sendable = draft && buyer && approval === "given", unasked = draft && buyer && approval === "needed" && !over;
-  const [approvers, canReceive, suppliers, about, facts] = await Promise.all([
+  const [approvers, canReceive, suppliers, about, facts, charts] = await Promise.all([
     change ? changeApprovers(change).then(a => a.people) : [],
     live ? mayReceive(profile, po) : false,
     sendable || unasked ? prisma.supplier.findMany({ where: { organizationId: organization.id, OR: [{ status: { in: ["ACTIVE", "PENDING_APPROVAL"] } }, { id: po.supplierId ?? "" }] }, orderBy: { name: "asc" }, select: { id: true, name: true, status: true, contactEmail: true, paymentTerms: true, cxmlEndpoint: true } }) : [],
     unasked ? aboutOptions(organization.id, profile) : null,
     over && change ? higherOrderFacts(po, organization.id) : [],
+    chartsFor(organization.id, true),
   ]);
   const lines = po.lineItems.map(l => ({ ...l, ordered: Number(l.quantity), received: Number(l.receivedQty), remaining: Math.max(0, Math.round((Number(l.quantity) - Number(l.receivedQty)) * 100) / 100) }));
   const started = lines.some(l => l.received > 0);
@@ -57,7 +60,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   const problems = po.receipts.flatMap(r => r.lines.filter(l => Number(l.quantityRejected) > 0).map(l => ({ id: l.id, text: `${Number(l.quantityRejected)} × ${lines.find(x => x.id === l.poLineId)?.description ?? "item"} rejected: ${l.rejectionReason ?? "no reason given"}`, when: r.receivedAt })));
   const details = ([
     ["Supplier contact", [po.supplier?.contactName, po.supplierEmail ?? po.supplier?.contactEmail].filter(Boolean).join(", ")], ["Payment terms", po.paymentTerms], ["Due", po.expectedDelivery && day(po.expectedDelivery)],
-    ["Deliver to", po.deliveryAddress], ["Account", po.chartOfAccount && `${po.chartOfAccount.name} (${po.chartOfAccount.code})`], ["Sent by", po.issuedAt && { EMAIL: "Email", CXML: "cXML", MANUAL: "Outside the platform" }[po.routingMethod]],
+    ["Deliver to", po.deliveryAddress], ["Sent by", po.issuedAt && { EMAIL: "Email", CXML: "cXML", MANUAL: "Outside the platform" }[po.routingMethod]],
   ] as [string, string | null | undefined][]).filter(([, v]) => v);
   const deciding = approvers.some(a => a.id === profile.id);
   const changeText = change ? describeChange(po, unpack(change.revision)) : [];
@@ -106,7 +109,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
               <p className="mt-1 text-sm text-gray-600">{po.routingMethod === "MANUAL" ? "You can send this order once it's approved." : `This order goes to ${po.supplier?.name ?? "the supplier"} by itself once it's approved.`} <Link href={`/dashboard/requisitions/${po.requisition!.id}`} className="font-medium text-brand underline-offset-2 hover:underline">See who is deciding</Link></p>
             </Panel>
           )}
-          {about && <Panel title="Ask for approval"><AskForApproval poId={po.id} options={about} suppliers={po.supplierId ? null : suppliers.filter(s => s.status === "ACTIVE").map(s => ({ id: s.id, name: s.name }))} /></Panel>}
+          {about && <Panel title="Ask for approval"><AskForApproval poId={po.id} currency={po.currency} options={about} suppliers={po.supplierId ? null : suppliers.filter(s => s.status === "ACTIVE").map(s => ({ id: s.id, name: s.name }))} /></Panel>}
           {sendable && (
             <Panel title="Send this order">
               <SendOrder fixedSupplier={fixed && !!po.supplierId} suppliers={suppliers.map(s => ({ id: s.id, name: s.name, email: s.contactEmail, terms: s.paymentTerms, endpoint: s.cxmlEndpoint, ready: s.status === "ACTIVE" }))}
@@ -123,7 +126,6 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
                   <div className="min-w-0">
                     <p className="break-words text-sm font-medium text-gray-900">{l.description}</p>
                     {!draft && po.status !== "CANCELLED" && <p className={`mt-0.5 text-sm ${l.received > 0 && l.remaining > 0 ? "text-amber-800" : "text-gray-500"}`}>{l.remaining === 0 ? "All delivered" : l.received > 0 ? `${l.received} of ${l.ordered} delivered` : "Not delivered yet"}</p>}
-                    {l.glAccount && <p className="mt-0.5 break-words font-mono text-xs text-gray-500">{l.glAccount}</p>}
                   </div>
                   <div className="text-right">
                     <p className="text-sm font-medium text-gray-900">{money(Number(l.lineTotal), po.currency)}</p>
@@ -137,6 +139,9 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
               <dt className="font-semibold text-gray-900">Total</dt><dd className="font-semibold text-gray-900">{money(total, po.currency)}</dd>
             </dl>
           </section>
+
+          {/* An order nobody has asked about yet is coded in the form for its approvers. */}
+          {!unasked && <AccountCodeSection on="order" id={po.id} charts={charts} lines={po.lineItems} chartId={po.chartOfAccountId} canChange={buyer && po.status !== "CANCELLED"} />}
 
           {problems.length > 0 && <section><Heading>Delivery problems</Heading><ul className="mt-2 space-y-1.5">{problems.map(p => <li key={p.id} className="break-words text-sm text-gray-700">{p.text} <span className="text-gray-500">({ago(p.when)})</span></li>)}</ul></section>}
 

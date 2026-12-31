@@ -1,5 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { ChooseOrder, NewInvoice } from "@/components/InvoiceActions";
+import { readCode, withCodes } from "@/lib/account-codes";
+import { chartsFor } from "@/lib/account-codes-server";
 import { fileReader } from "@/lib/agents/llm";
 import { invoiceableSummary } from "@/lib/invoicing";
 import { hasModule } from "@/lib/licensing";
@@ -22,7 +24,8 @@ export default async function NewInvoicePage({ searchParams }: { searchParams: P
     }),
     chosen ? prisma.purchaseOrder.findFirst({ where: { ...mine, id: chosen }, select: { id: true, supplierId: true, supplier: { select: { name: true } } } }) : null,
   ]);
-  const summary = order ? await invoiceableSummary(order.id) : null;
+  const [summary, charts] = order ? await Promise.all([invoiceableSummary(order.id), chartsFor(organization.id, true)]) : [null, []];
+  const codeOf = (id: string) => readCode(charts, withCodes(charts, summary?.po.lineItems.find(l => l.id === id), summary?.po.chartOfAccountId) ?? {})?.words ?? null;
   const options = orders.map(o => ({ id: o.id, label: `${o.poNumber}, ${o.supplier?.name ?? "no supplier"}`, ready: o.lineItems.some(l => Number(l.receivedQty) > l.invoiceLines.reduce((s, x) => s + Number(x.quantity), 0)) }));
   if (summary && !options.some(o => o.id === order!.id)) options.unshift({ id: order!.id, label: `${summary.po.poNumber}, ${order!.supplier?.name ?? "no supplier"}`, ready: true });
 
@@ -32,7 +35,7 @@ export default async function NewInvoicePage({ searchParams }: { searchParams: P
       <p className="mt-1 max-w-[68ch] text-sm text-gray-600">Copy the figures exactly as the supplier wrote them. They&apos;re checked against the order and what was delivered as soon as you save.</p>
       <div className="mt-6 max-w-3xl space-y-8">
         {options.length === 0 ? <p className="rounded-xl border border-gray-200 bg-white px-6 py-12 text-center text-sm text-gray-600">There are no orders to invoice yet. An order can be invoiced once it has been sent.</p> : <ChooseOrder options={options} chosen={order?.id ?? ""} />}
-        {summary && <NewInvoice key={summary.po.id} poId={summary.po.id} currency={summary.po.currency} terms={summary.po.paymentTerms} lines={summary.lines} reader={organization.invoiceAiRead ? fileReader()?.label ?? null : null} />}
+        {summary && <NewInvoice key={summary.po.id} poId={summary.po.id} currency={summary.po.currency} terms={summary.po.paymentTerms} lines={summary.lines.map(l => ({ ...l, code: codeOf(l.id) }))} reader={organization.invoiceAiRead ? fileReader()?.label ?? null : null} />}
       </div>
     </div>
   );

@@ -1,5 +1,7 @@
 import { after } from "next/server";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { CODED_REQUEST, codeFromRequest } from "@/lib/account-codes-server";
 import { wake } from "@/lib/agents/events";
 import { logAudit } from "@/lib/audit";
 import { TRANSITIONS, closeOverdueEvents } from "@/lib/sourcing";
@@ -187,11 +189,13 @@ export async function createPoFromAward(opts: Actor & { id: string }): Promise<R
   const bid = winner.bid;
   // A sourcing event that began as a requisition raises the PO for that requisition (once), closing the loop.
   const linkReq = event.requisitionId && !(await prisma.purchaseOrder.findFirst({ where: { requisitionId: event.requisitionId }, select: { id: true } })) ? event.requisitionId : undefined;
+  const coded = event.requisitionId ? await prisma.requisition.findFirst({ where: { id: event.requisitionId, organizationId: org.id }, select: CODED_REQUEST }) : null;
   try {
     const po = await withNumber("ORDER", org.id, poNumber => prisma.$transaction(async tx => {
       const created = await tx.purchaseOrder.create({
         data: {
           organizationId: org.id, poNumber, supplierId: winner.supplierId, createdById: profile.id, requisitionId: linkReq,
+          chartOfAccountId: coded?.chartOfAccountId ?? undefined, glCoding: (coded?.glCoding as Prisma.InputJsonValue) ?? undefined,
           currency: event.currency, subtotal: bid.totalAmount, taxAmount: 0, totalAmount: bid.totalAmount,
           deliveryAddress: event.deliveryLocation, expectedDelivery: event.requiredDate ?? undefined,
           routingMethod: winner.supplier!.poTransmissionMethod ?? "EMAIL", cxmlEndpoint: winner.supplier!.cxmlEndpoint ?? undefined,
@@ -201,7 +205,7 @@ export async function createPoFromAward(opts: Actor & { id: string }): Promise<R
             create: event.items.map(it => {
               const line = bid.lines.find(l => l.itemId === it.id);
               const unitPrice = line ? Number(line.unitPrice) : 0;
-              return { description: it.description, unit: it.unit, quantity: it.quantity, unitPrice, lineTotal: unitPrice * Number(it.quantity), supplierId: winner.supplierId };
+              return { description: it.description, unit: it.unit, quantity: it.quantity, unitPrice, lineTotal: unitPrice * Number(it.quantity), supplierId: winner.supplierId, ...codeFromRequest(coded, it.description) };
             }),
           },
         },

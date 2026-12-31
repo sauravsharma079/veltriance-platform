@@ -126,7 +126,7 @@ export function ChooseOrder({ options, chosen }: { options: { id: string; label:
   );
 }
 
-type Line = { id: string; description: string; unit: string | null; ordered: number; unitPrice: number; received: number; invoiced: number; invoiceable: number };
+type Line = { id: string; description: string; unit: string | null; ordered: number; unitPrice: number; received: number; invoiced: number; invoiceable: number; /** Where the order books it. */ code: string | null };
 type Row = { poLineId: string | null; description: string; q: string; p: string };
 const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
@@ -207,7 +207,7 @@ export function NewInvoice({ poId, currency, terms, lines, reader }: { poId: str
           {rows.map((r, i) => { const l = lines.find(x => x.id === r.poLineId); return (
             <li key={r.poLineId ?? `x${i}`} className="grid grid-cols-2 gap-3 py-4 sm:grid-cols-[minmax(0,1fr)_7rem_9rem]">
               <div className="col-span-2 min-w-0 self-center sm:col-span-1">
-                {l ? <><p className="break-words text-sm font-medium text-gray-900">{l.description}</p><p className="mt-0.5 text-sm text-gray-500">Ordered {l.ordered}, delivered {l.received}{l.invoiced > 0 && `, already billed ${l.invoiced}`}</p></>
+                {l ? <><p className="break-words text-sm font-medium text-gray-900">{l.description}</p><p className="mt-0.5 text-sm text-gray-500">Ordered {l.ordered}, delivered {l.received}{l.invoiced > 0 && `, already billed ${l.invoiced}`}</p>{l.code && <p className="mt-0.5 break-words text-sm text-gray-500">Booked to {l.code}</p>}</>
                   : <Field label="Extra item, not on the order"><input value={r.description} maxLength={300} onChange={e => row(i, { description: e.target.value })} className={field} /></Field>}
               </div>
               <Field label={`Quantity${l?.unit ? ` (${l.unit})` : ""}`}><input type="number" inputMode="decimal" min="0" step="0.01" value={r.q} onChange={e => row(i, { q: e.target.value })} className={field} /></Field>
