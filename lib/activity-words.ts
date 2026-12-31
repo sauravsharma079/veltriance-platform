@@ -13,6 +13,21 @@ export const KINDS: Record<string, string> = {
 export const ACTIONS: Record<string, string> = { CREATED: "Added", UPDATED: "Changed", DELETED: "Deleted", SUBMITTED: "Submitted", APPROVED: "Approved", REJECTED: "Turned down", SENT: "Sent", CANCELLED: "Cancelled", UPLOADED: "Uploaded" };
 const UPLOADS: Record<string, [string, string]> = { USER: ["person", "people"], LOOKUP: ["list value", "list values"], COA: ["account code", "account codes"], CATALOG: ["catalog item", "catalog items"], REQUISITION: ["request", "requests"] };
 
+/** Steps in getting quotes and agreeing a contract that "updated" would hide. */
+function moved(entity: string, d: Record<string, unknown>): string | null {
+  if (entity === "SOURCING") {
+    if (d.bid) return d.bid === "revised" ? "changed their quote" : "sent a quote";
+    if (d.declined) return "won't be quoting";
+    return ({ publish: "sent it to suppliers", close: "stopped taking quotes", award: "chose a supplier", cancel: "cancelled it" } as Record<string, string>)[d.transition as string] ?? null;
+  }
+  if (d.counterProposal) return `suggested changes, saved as version ${d.counterProposal}`;
+  if (d.version && d.signed === undefined) return `saved version ${d.version}`;
+  if (d.signed) return d.published ? "signed it, and it's now in force" : "signed it";
+  if (d.declined) return "declined to sign it";
+  if (d.transition === "approve" && d.selfApproved) return null; // said in full below
+  return ({ share: "shared it with the supplier", submit: "asked for approval", return: "sent it back to draft", approve: "approved it for signature", withdraw: "took it back from signature", cancel: "cancelled it", terminate: "terminated it" } as Record<string, string>)[d.transition as string] ?? null;
+}
+
 /** One line of the trail, as a sentence. */
 export function describe(row: LogRow): string {
   const req = row.request || {};
@@ -28,6 +43,8 @@ export function describe(row: LogRow): string {
   if (action === "UPLOADED" && entity === "INVOICE") return `${who} ${req.details?.replaced ? "replaced" : "attached"} the original`;
   if (entity === "USER" && action === "SENT") return `${who} invited${what}`;
   if (entity === "WORKSPACE" && action === "VIEWED") return `${who} downloaded ${req.entityLabel}`;
+  const said = entity === "SOURCING" || entity === "CONTRACT" ? moved(entity, req.details ?? {}) : null;
+  if (said) return `${who} ${said}${req.entityLabel ? `: ${req.entityLabel}` : ""}`;
   switch (action) {
     case "AI_READ": return `${who} had AI read an invoice for${what}`;
     case "CREATED": return `${who} created${what}`;

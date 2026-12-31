@@ -1,8 +1,10 @@
+import { CONTRACT_STATUS } from "@/lib/contract-rules";
 import { approvalOf } from "@/lib/order-approval";
 import { INVOICE_STATUS } from "@/lib/invoice-rules";
 import { ORDER_STATUS } from "@/lib/order-status";
 import { DOC_STATUS, RISK_WORDS, SUPPLIER_STATUS } from "@/lib/supplier-rules";
 import { REQUISITION_STATUS, type Tone } from "@/lib/requisition-status";
+import { SOURCING_STATUS } from "@/lib/sourcing-rules";
 
 const TONE: Record<Tone, string> = {
   waiting: "bg-amber-100 text-amber-900", good: "bg-emerald-100 text-emerald-900", bad: "bg-red-100 text-red-800", quiet: "bg-gray-200 text-gray-700",
@@ -21,6 +23,8 @@ export function OrderStatusPill({ status, order }: { status: string; order?: Par
   return approval === "waiting" ? <TonePill label="In approval" tone="waiting" /> : approval === "needed" ? <TonePill label="Needs approval" tone="waiting" /> : <Pill status={status} words={ORDER_STATUS} />;
 }
 export const InvoiceStatusPill = ({ status }: { status: string }) => <Pill status={status} words={INVOICE_STATUS} />;
+export const ContractStatusPill = ({ status }: { status: string }) => <Pill status={status} words={CONTRACT_STATUS} />;
+export const SourcingStatusPill = ({ status }: { status: string }) => <Pill status={status} words={SOURCING_STATUS} />;
 export const SupplierStatusPill = ({ status }: { status: string }) => <Pill status={status} words={SUPPLIER_STATUS} />;
 export const RiskPill = ({ level }: { level: string }) => <Pill status={level} words={RISK_WORDS} />;
 export const DocumentStatusPill = ({ status }: { status: string }) => <Pill status={status} words={DOC_STATUS} />;

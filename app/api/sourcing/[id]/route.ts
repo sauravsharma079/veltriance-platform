@@ -1,9 +1,12 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
+import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
 import { sourcingAccess } from "@/lib/sourcing-access";
 import { EVENT_TYPES, closeOverdueEvents, scoreBids } from "@/lib/sourcing";
+import { tellBidders } from "@/lib/sourcing-invites";
+import { canReopen } from "@/lib/sourcing-rules";
 import { itemSchema } from "@/lib/sourcing-schema";
 import { problem } from "@/lib/errors";
 
@@ -56,27 +59,30 @@ const patchSchema = z.object({
 });
 
 /**
- * DRAFT: everything is editable. OPEN: only the deadline, and only to extend it —
+ * DRAFT: everything is editable. OPEN: only the deadline, and only to extend it:
  * changing what suppliers priced against, mid-bid, would be unfair to those who already did.
+ * A request that closed without a single quote can be opened again the same way.
  */
 export async function PATCH(req: NextRequest, ctx: Ctx) {
   const a = await sourcingAccess();
   if ("error" in a) return a.error;
   const { id } = await ctx.params;
-  const existing = await prisma.sourcingEvent.findFirst({ where: { id, organizationId: a.org.id } });
+  const existing = await prisma.sourcingEvent.findFirst({ where: { id, organizationId: a.org.id }, include: { _count: { select: { invites: { where: { bid: { isNot: null } } } } } } });
   if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const parsed = patchSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
   const d = parsed.data;
 
-  if (existing.status === "OPEN") {
+  const reopening = canReopen(existing, existing._count.invites);
+  if (existing.status === "OPEN" || reopening) {
     const others = Object.keys(d).filter(k => k !== "deadline");
-    if (others.length > 0) return NextResponse.json({ error: "Once published, only the deadline can change — and only to extend it" }, { status: 422 });
+    if (others.length > 0) return NextResponse.json({ error: "Once suppliers have it, only the due date can change, and only to a later one" }, { status: 422 });
     if (!d.deadline) return NextResponse.json({ error: "Nothing to change" }, { status: 422 });
     const next = new Date(d.deadline);
-    if (existing.deadline && next <= existing.deadline) return NextResponse.json({ error: "The new deadline must be later than the current one" }, { status: 422 });
+    if (next.getTime() < Date.now() + 5 * 60_000) return NextResponse.json({ error: "Set a due date that is at least a few minutes from now" }, { status: 422 });
+    if (existing.deadline && next <= existing.deadline && !reopening) return NextResponse.json({ error: "The new due date has to be later than the current one" }, { status: 422 });
   } else if (existing.status !== "DRAFT") {
-    return NextResponse.json({ error: `A ${existing.status.toLowerCase()} event can't be edited` }, { status: 422 });
+    return NextResponse.json({ error: `A ${existing.status.toLowerCase()} request can't be changed` }, { status: 422 });
   }
 
   const event = await prisma.$transaction(async tx => {
@@ -88,6 +94,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
     return tx.sourcingEvent.update({
       where: { id },
       data: {
+        ...(reopening && { status: "OPEN" as const, evaluation: Prisma.DbNull }),
         ...(d.title !== undefined && { title: d.title }), ...(d.type !== undefined && { type: d.type }),
         ...(d.description !== undefined && { description: d.description }), ...(d.category !== undefined && { category: d.category }),
         ...(d.currency !== undefined && { currency: d.currency }), ...(d.deliveryLocation !== undefined && { deliveryLocation: d.deliveryLocation }),
@@ -98,5 +105,6 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
     });
   });
   await logAudit({ organizationId: a.org.id, userId: a.profile.id, userName: a.profile.name, action: "UPDATED", entity: "SOURCING", entityId: id, entityLabel: `${existing.eventNumber} ${existing.title}`, details: { fields: Object.keys(d) } });
+  if (existing.status !== "DRAFT") after(() => tellBidders({ eventId: id, news: "extended", orgName: a.org.name }));
   return NextResponse.json({ event });
 }

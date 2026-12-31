@@ -30,3 +30,22 @@ export async function sendBidInvite(opts: {
   }
   return { ...told, emailed: true };
 }
+
+/**
+ * Tells invited suppliers what changed after they were asked. Their link isn't kept anywhere, so they're pointed to the one they have.
+ * Never says who else was asked, who won, or at what price.
+ */
+export async function tellBidders(opts: { eventId: string; news: "extended" | "cancelled" | "not-chosen"; orgName: string }) {
+  try {
+    const e = await prisma.sourcingEvent.findUnique({ where: { id: opts.eventId }, select: { title: true, eventNumber: true, deadline: true, awardedInviteId: true, invites: { where: { invitedAt: { not: null }, status: { not: "DECLINED" } }, select: { id: true, name: true, contactName: true, email: true, status: true } } } });
+    if (!e) return;
+    const to = opts.news === "not-chosen" ? e.invites.filter(i => i.status === "SUBMITTED" && i.id !== e.awardedInviteId) : e.invites;
+    const about = `"${e.title}" (${e.eventNumber})`;
+    const words = {
+      extended: { subject: `More time to quote: ${e.title}`, line: `There's more time to quote for ${about}. Quotes are now due by ${e.deadline?.toUTCString()}.\n\nUse the personal link in our earlier email. If you've already sent a quote you don't need to do anything, though you can still change it.` },
+      cancelled: { subject: `No longer needed: ${e.title}`, line: `We've cancelled our request for quotes for ${about}, so there's nothing more for you to do. Thank you for your time.` },
+      "not-chosen": { subject: `Your quote for ${e.title}`, line: `Thank you for your quote for ${about}. We've chosen another supplier this time.` },
+    }[opts.news];
+    await Promise.all(to.map(i => sendEmail({ to: i.email, subject: words.subject, text: `Hello ${i.contactName ?? i.name},\n\n${words.line}\n\n${opts.orgName}` })));
+  } catch (e) { console.error("[bid email]", e instanceof Error ? e.name : "failed"); }
+}

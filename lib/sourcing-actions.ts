@@ -1,8 +1,10 @@
+import { after } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { wake } from "@/lib/agents/events";
 import { logAudit } from "@/lib/audit";
 import { TRANSITIONS, closeOverdueEvents } from "@/lib/sourcing";
-import { sendBidInvite, type BidInvite } from "@/lib/sourcing-invites";
+import { sendBidInvite, tellBidders, type BidInvite } from "@/lib/sourcing-invites";
+import { MIN_AWARD_REASON } from "@/lib/sourcing-rules";
 import { withNumber } from "@/lib/numbering";
 import { askAboutHigherOrder } from "@/lib/award-approval";
 import { mayRelease } from "@/lib/intake/release";
@@ -16,6 +18,9 @@ import { type Held, tellRequester } from "@/lib/requester-notify";
 
 export type Actor = { org: { id: string; name: string }; profile: { id: string; name: string } };
 export type Result = { status: number; json: unknown };
+
+/** After the answer has gone out, or right away when nothing is being answered (a script or a test). */
+function later(work: () => Promise<void>) { try { after(work); } catch { void work(); } }
 
 export async function transitionEvent(opts: Actor & { id: string; action: "publish" | "close" | "award" | "cancel"; inviteId?: string; reason?: string; origin: string }): Promise<Result> {
   const { org, profile, id, action, inviteId, reason } = opts;
@@ -31,9 +36,9 @@ export async function transitionEvent(opts: Actor & { id: string; action: "publi
   if (!rule.from.includes(event.status)) return { status: 422, json: { error: `You can't ${action} an event that is ${event.status.toLowerCase()}` } };
 
   if (action === "publish") {
-    if (event.items.length === 0) return { status: 422, json: { error: "Add at least one item suppliers should price" } };
+    if (event.items.length === 0) return { status: 422, json: { error: "Add at least one item to price" } };
     if (event.invites.length === 0) return { status: 422, json: { error: "Invite at least one supplier" } };
-    if (!event.deadline || event.deadline.getTime() < Date.now() + 5 * 60_000) return { status: 422, json: { error: "Set a deadline that is at least a few minutes in the future" } };
+    if (!event.deadline || event.deadline.getTime() < Date.now() + 5 * 60_000) return { status: 422, json: { error: "Set a due date that is at least a few minutes from now" } };
   }
 
   let awardData: { awardedInviteId: string; awardedAt: Date; awardReason: string | null } | undefined;
@@ -42,8 +47,8 @@ export async function transitionEvent(opts: Actor & { id: string; action: "publi
     if (!chosen?.bid) return { status: 422, json: { error: "Pick a supplier that submitted a bid" } };
     const lowest = Math.min(...event.invites.filter(i => i.bid).map(i => Number(i.bid!.totalAmount)));
     // Awarding above the lowest price is legitimate (quality, risk, lead time) but must be explained — it's what an auditor asks.
-    if (Number(chosen.bid.totalAmount) > lowest && (reason ?? "").length < 10)
-      return { status: 422, json: { error: "This isn't the lowest bid — record why you're choosing it (at least a sentence)" } };
+    if (Number(chosen.bid.totalAmount) > lowest && (reason ?? "").length < MIN_AWARD_REASON)
+      return { status: 422, json: { error: "This isn't the lowest quote, so say why you're choosing it, in at least a few words" } };
     awardData = { awardedInviteId: chosen.id, awardedAt: new Date(), awardReason: reason ?? null };
   }
 
@@ -72,6 +77,8 @@ export async function transitionEvent(opts: Actor & { id: string; action: "publi
     action: action === "award" ? "APPROVED" : action === "cancel" ? "CANCELLED" : action === "publish" ? "SENT" : "UPDATED",
     entity: "SOURCING", entityId: id, entityLabel: `${event.eventNumber} ${event.title}`, details: { transition: action, to: rule.to, inviteId, reason },
   });
+  if (action === "cancel" || action === "award") later(() => tellBidders({ eventId: id, news: action === "cancel" ? "cancelled" : "not-chosen", orgName: org.name }));
+
   // Awarding a vendor who hasn't finished onboarding is allowed (they may finish while you negotiate),
   // but the buyer is told plainly that nothing can be signed or ordered until they have.
   const warnings: string[] = [];

@@ -2,8 +2,14 @@
 
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { Search, FileText, Building2, ShoppingCart, Receipt, X } from "lucide-react";
+import { Search, FileText, Building2, FileSignature, Scale, ShoppingCart, Receipt, X } from "lucide-react";
+import { CONTRACT_STATUS } from "@/lib/contract-rules";
+import { INVOICE_STATUS } from "@/lib/invoice-rules";
+import { ORDER_STATUS } from "@/lib/order-status";
 import { request } from "@/lib/request";
+import { REQUISITION_STATUS } from "@/lib/requisition-status";
+import { SOURCING_STATUS } from "@/lib/sourcing-rules";
+import { SUPPLIER_STATUS } from "@/lib/supplier-rules";
 
 type Result = { id: string; type: string; title: string; sub: string; status: string; href: string };
 
@@ -12,11 +18,15 @@ const TYPE_ICON: Record<string, React.ReactNode> = {
   supplier: <Building2 className="size-4 text-moss" />,
   po: <ShoppingCart className="size-4 text-moss" />,
   invoice: <Receipt className="size-4 text-moss" />,
+  sourcing: <Scale className="size-4 text-moss" />,
+  contract: <FileSignature className="size-4 text-moss" />,
 };
 
 const TYPE_LABEL: Record<string, string> = {
-  requisition: "Requisition", supplier: "Supplier", po: "Purchase Order", invoice: "Invoice",
+  requisition: "Requisition", supplier: "Supplier", po: "Purchase Order", invoice: "Invoice", sourcing: "Request for quotes", contract: "Contract",
 };
+// The same words each record uses for itself.
+const WORDS: Record<string, Record<string, { label: string }>> = { requisition: REQUISITION_STATUS, supplier: SUPPLIER_STATUS, po: ORDER_STATUS, invoice: INVOICE_STATUS, sourcing: SOURCING_STATUS, contract: CONTRACT_STATUS };
 
 const STATUS_COLOR: Record<string, string> = {
   ACTIVE: "text-green-600", APPROVED: "text-green-600",
@@ -127,8 +137,8 @@ export function GlobalSearch() {
                           <p className="text-sm font-medium text-gray-800 truncate">{item.title}</p>
                           <p className="text-xs text-gray-400 truncate">{item.sub}</p>
                         </div>
-                        <span className={`text-[11px] font-medium capitalize shrink-0 ${STATUS_COLOR[item.status] ?? "text-gray-400"}`}>
-                          {item.status.replace(/_/g, " ").toLowerCase()}
+                        <span className={`text-[11px] font-medium shrink-0 ${STATUS_COLOR[item.status] ?? "text-gray-400"}`}>
+                          {WORDS[item.type]?.[item.status]?.label ?? item.status.replace(/_/g, " ").toLowerCase()}
                         </span>
                       </button>
                     );

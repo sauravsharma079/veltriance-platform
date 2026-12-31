@@ -47,7 +47,7 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ token: str
       lines: inv.bid.lines.map(l => ({ itemId: l.itemId, unitPrice: Number(l.unitPrice), leadTimeDays: l.leadTimeDays, notes: l.notes })),
     } : null,
     canBid: open && inv.status !== "DECLINED",
-    closedReason: open ? null : e.status === "OPEN" ? "The deadline has passed" : e.status === "AWARDED" ? "This event has been awarded" : "Bidding has closed",
+    closedReason: open ? null : e.status === "OPEN" ? "The deadline has passed" : e.status === "AWARDED" ? "A supplier has been chosen" : "Quotes are closed",
   });
 }
 
@@ -74,8 +74,8 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ token: str
   const audit = (details: Record<string, unknown>) => logAudit({ organizationId: e.organizationId, userName: `${inv.name} (supplier)`, action: "UPDATED", entity: "SOURCING", entityId: e.id, entityLabel: `${e.eventNumber} ${e.title}`, details });
 
   const open = e.status === "OPEN" && !!e.deadline && e.deadline.getTime() > Date.now();
-  if (!open) return NextResponse.json({ error: e.status === "OPEN" ? "The deadline has passed" : "Bidding is closed" }, { status: 422 });
-  if (inv.status === "DECLINED") return NextResponse.json({ error: "You declined to bid on this event" }, { status: 422 });
+  if (!open) return NextResponse.json({ error: e.status === "OPEN" ? "The deadline has passed" : "Quotes are closed" }, { status: 422 });
+  if (inv.status === "DECLINED") return NextResponse.json({ error: "You said you would not be quoting for this one" }, { status: 422 });
 
   if (d.action === "decline") {
     if (inv.bid) return NextResponse.json({ error: "You've already submitted a bid" }, { status: 422 });

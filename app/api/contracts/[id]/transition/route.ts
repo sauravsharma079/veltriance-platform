@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
@@ -6,6 +6,8 @@ import { contractAccess } from "@/lib/contracts-access";
 import { TRANSITIONS } from "@/lib/contracts";
 import { inviteSignatory, supplierSideProblem, type InviteResult } from "@/lib/contract-invites";
 import { approvalVerdict, eligibleApprovers, notifyApprovers } from "@/lib/contract-approval";
+import { tellOwner } from "@/lib/contract-notify";
+import { beforeApproval } from "@/lib/contract-rules";
 import { vendorReadiness } from "@/lib/vendors";
 
 const schema = z.object({ action: z.enum(["share", "submit", "return", "approve", "cancel", "terminate", "withdraw"]), reason: z.string().trim().max(1000).optional(), approverId: z.string().min(1).optional() });
@@ -38,11 +40,14 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   const body = contract.versions[0]?.body ?? "";
 
   if (action === "share" && suppliers.length === 0) return NextResponse.json({ error: "Add at least one supplier contact first — they need a link to review the draft" }, { status: 422 });
-  if ((action === "submit" || action === "share") && body.trim().length < 50) return NextResponse.json({ error: "The contract has no text yet" }, { status: 422 });
+  if (action === "share" && body.trim().length < 50) return NextResponse.json({ error: "The contract has no text yet" }, { status: 422 });
   if (action === "return" && !reason) return NextResponse.json({ error: "Say why you're sending it back" }, { status: 422 });
   if (action === "withdraw" && !reason) return NextResponse.json({ error: "Say why you're withdrawing it from signature" }, { status: 422 });
-  // Every contract needs a counterparty on file, so a new vendor is always added — and onboarded — first.
-  if (action === "submit" && !contract.supplierId) return NextResponse.json({ error: "Link this contract to a supplier first. For a new vendor, add them in the Details tab — they'll go through supplier onboarding." }, { status: 422 });
+  // Whatever would stop the approver is sorted out before they're asked.
+  if (action === "submit") {
+    const open = beforeApproval(contract, body).filter(i => !i.done);
+    if (open.length) return NextResponse.json({ error: `Before asking for approval: ${open.map(i => i.text).join(". ")}` }, { status: 422 });
+  }
   if (action === "terminate" && !reason) return NextResponse.json({ error: "A reason is required to terminate" }, { status: 422 });
   if (action === "share" || action === "approve") {
     const wrong = await supplierSideProblem(a.org.id, suppliers.map(s => s.email));
@@ -59,7 +64,9 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     recipients = approverId ? eligible.filter(e => e.id === approverId) : eligible;
   }
   if (action === "approve" || action === "return") {
-    if (contract.approverId && contract.approverId !== a.profile.id && a.profile.role !== "ADMIN")
+    // Whoever put it forward can always take it back.
+    const own = action === "return" && contract.ownerId === a.profile.id;
+    if (!own && contract.approverId && contract.approverId !== a.profile.id && a.profile.role !== "ADMIN")
       return NextResponse.json({ error: "This contract was sent to someone else for approval" }, { status: 403 });
   }
   if (action === "approve") {
@@ -88,7 +95,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   });
   if (moved.count === 0) return NextResponse.json({ error: "The contract changed while you were working — reload and try again" }, { status: 409 });
 
-  if (reason) await prisma.contractComment.create({ data: { contractId: id, authorType: "BUYER", authorName: a.profile.name, body: `${action === "return" ? "Returned for changes" : action === "withdraw" ? "Withdrawn from signature" : action === "terminate" ? "Terminated" : "Note"}: ${reason}`, internal: action !== "terminate", versionNumber: contract.currentVersion } });
+  if (reason) await prisma.contractComment.create({ data: { contractId: id, authorType: "BUYER", authorName: a.profile.name, body: `${action === "return" ? (contract.ownerId === a.profile.id ? "Taken back from approval" : "Sent back for changes") : action === "withdraw" ? "Withdrawn from signature" : action === "terminate" ? "Terminated" : "Note"}: ${reason}`, internal: action !== "terminate", versionNumber: contract.currentVersion } });
 
   if (action === "withdraw") {
     // Anything already signed was for text or terms that are about to change, so it no longer stands.
@@ -114,6 +121,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     action: action === "approve" ? "APPROVED" : action === "cancel" ? "CANCELLED" : action === "return" ? "REJECTED" : action === "submit" ? "SUBMITTED" : "UPDATED",
     entity: "CONTRACT", entityId: id, entityLabel: `${contract.contractNumber} ${contract.title}`, details: { transition: action, to: rule.to, reason, ...(selfApproval && { selfApproved: true, note: "No other approver was available" }), ...(action === "submit" && { approvers: recipients.map(r => r.name) }) },
   });
+  if (action === "approve" || action === "return") after(() => tellOwner(id, action === "approve" ? "approved" : "returned", { by: a.profile.name, byId: a.profile.id, quote: reason, origin }));
   // Says who was emailed. Nobody is given anybody else's link: see inviteSignatory.
   return NextResponse.json({ status: rule.to, invites: a.profile.role === "APPROVER" ? [] : invites, notified, selfApproval });
 }

@@ -1,8 +1,11 @@
 "use client";
+
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { Decline, Field, Gone, Note, Shell, Waiting, field, primary, secondary } from "@/components/PublicPage";
+import { When } from "@/components/When";
+import { money } from "@/lib/format";
 import { request } from "@/lib/request";
-import { CouldntLoad } from "@/components/LoadProblem";
 
 type Data = {
   organization: string;
@@ -10,97 +13,87 @@ type Data = {
   you: { name: string; party: string; status: string; signedAt: string | null };
   version: number; body: string;
   comments: { id: string; authorType: string; authorName: string; body: string; createdAt: string }[];
-  canSign: boolean; canNegotiate: boolean; canComment: boolean;
+  canSign: boolean; canNegotiate: boolean; canComment: boolean; holdReason: string | null;
 };
-const input = "w-full text-sm border border-gray-300 rounded-lg px-3 py-2 bg-white";
-const btn = "text-sm px-4 py-2 rounded-lg disabled:opacity-50";
 
 export default function SignPage() {
   const { token } = useParams<{ token: string }>();
-  const [d, setD] = useState<Data | null>(null);
-  const [gone, setGone] = useState(false); const [broken, setBroken] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [d, setD] = useState<Data | null>(null), [gone, setGone] = useState(false), [broken, setBroken] = useState(false), [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [typedName, setTypedName] = useState(""); const [agree, setAgree] = useState(false);
-  const [comment, setComment] = useState("");
-  const [edit, setEdit] = useState(false); const [counter, setCounter] = useState(""); const [note, setNote] = useState("");
+  const [typedName, setTypedName] = useState(""), [agree, setAgree] = useState(false), [comment, setComment] = useState("");
+  const [edit, setEdit] = useState(false), [counter, setCounter] = useState(""), [note, setNote] = useState("");
 
   const load = useCallback(async () => {
     const res = await request(`/api/public/contracts/${token}`);
     if (!res.ok) { if (res.status < 500) setGone(true); else setBroken(true); return; }
-    const data: Data = await res.json();
-    setD(data); setCounter(prev => prev || data.body);
+    setD(await res.json());
   }, [token]);
   useEffect(() => { load(); }, [load]);
 
   async function post(payload: object, okText: string) {
     setBusy(true); setMsg(null);
-    const res = await request(`/api/public/contracts/${token}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-    const r = await res.json().catch(() => null);
-    setBusy(false);
-    if (!res.ok) { setMsg({ ok: false, text: r?.error ?? "That didn't work" }); return false; }
-    setMsg({ ok: true, text: okText }); await load(); return true;
+    try {
+      const res = await request(`/api/public/contracts/${token}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      const r = await res.json().catch(() => null);
+      if (!res.ok) { setMsg({ ok: false, text: r?.error ?? "That didn't go through. Please try again." }); return false; }
+      setMsg({ ok: true, text: okText }); await load(); return true;
+    } catch { setMsg({ ok: false, text: "Couldn't reach the server. Check your connection and try again." }); return false; }
+    finally { setBusy(false); }
   }
 
-  if (gone) return <Shell><h1 className="text-lg font-semibold text-gray-900">This link isn&apos;t valid any more</h1><p className="text-sm text-gray-500 mt-2">It may have been replaced by a newer one, or the agreement is no longer open. Please ask the sender for a fresh link.</p></Shell>;
-  if (!d && broken) return <Shell><CouldntLoad /></Shell>;
-  if (!d) return <Shell><p className="text-sm text-gray-400">Loading…</p></Shell>;
+  if (gone) return <Gone what="the agreement" />;
+  if (!d) return <Waiting broken={broken} />;
+  const { contract: c, you } = d, over = c.status === "TERMINATED" || c.status === "EXPIRED";
 
-  const { contract: c, you } = d;
   return (
     <Shell>
-      <p className="text-xs text-gray-400">{d.organization}</p>
-      <h1 className="text-xl font-semibold text-gray-900">{c.title}</h1>
-      <p className="text-xs text-gray-400 mt-1">{c.contractNumber} · version {d.version} · you are signing in as {you.name}</p>
+      <p className="text-sm text-gray-600">{d.organization}</p>
+      <h1 className="mt-1 break-words text-2xl font-semibold text-gray-900">{c.title}</h1>
+      <p className="mt-1 text-sm text-gray-500">{[c.contractNumber, `version ${d.version}`, c.value != null && money(Number(c.value), c.currency)].filter(Boolean).join(", ")}. This link is for {you.name}.</p>
 
-      {msg && <div className={`mt-4 text-sm px-4 py-3 rounded-lg border ${msg.ok ? "bg-emerald-50 border-emerald-200 text-emerald-800" : "bg-red-50 border-red-200 text-red-700"}`}>{msg.text}</div>}
-      {you.status === "SIGNED" && <div className="mt-4 text-sm px-4 py-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800">You signed this on {you.signedAt && new Date(you.signedAt).toLocaleString()}.{c.status === "ACTIVE" ? " All parties have signed and the agreement is now in force." : " We&apos;ll let you know once everyone has signed."}</div>}
-      {c.status === "NEGOTIATION" && <p className="mt-4 text-sm text-blue-700 bg-blue-50 border border-blue-200 rounded-lg px-4 py-3">This draft is open for review. You can comment or suggest changes below.</p>}
+      {msg && <Note tone={msg.ok ? "good" : "bad"} live>{msg.text}</Note>}
+      {over && <Note tone="note">This agreement is no longer in force.</Note>}
+      {you.status === "SIGNED" && !over && <Note tone="good">You signed this on {you.signedAt && <When at={you.signedAt} />}. {c.status === "ACTIVE" ? "Everyone has signed, and it's in force." : "We'll email you once everyone has signed."}</Note>}
+      {d.holdReason && you.status !== "SIGNED" && <Note tone="hold">{d.holdReason}</Note>}
+      {d.canNegotiate && <Note tone="note">{d.organization} would like you to read this draft. You can write a comment or suggest changes to the text. There&apos;s nothing to sign yet.</Note>}
 
-      <div className="mt-5 bg-white border border-gray-300 rounded-xl p-6">
-        {edit ? (
-          <>
-            <p className="text-xs text-gray-500 mb-2">Edit the text below to suggest changes. Your edited version goes back to {d.organization} for review.</p>
-            <textarea value={counter} onChange={e => setCounter(e.target.value)} rows={26} className={`${input} font-mono text-xs leading-relaxed`} />
-            <input value={note} onChange={e => setNote(e.target.value)} placeholder="Briefly explain your changes" className={`${input} mt-2`} />
-            <div className="flex gap-2 mt-3">
-              <button disabled={busy || counter.trim() === d.body.trim()} onClick={async () => { if (await post({ action: "counter", body: counter, note: note || undefined }, "Your suggested changes were sent.")) setEdit(false); }} className={`${btn} bg-brand text-white`}>Send suggested changes</button>
-              <button onClick={() => { setEdit(false); setCounter(d.body); }} className={`${btn} border border-gray-300 text-gray-600`}>Cancel</button>
-            </div>
-          </>
-        ) : <pre className="whitespace-pre-wrap font-sans text-sm text-gray-800 leading-relaxed">{d.body || "(This draft has no text yet.)"}</pre>}
+      {edit ? (
+        <form className="mt-6 rounded-xl border border-brand/25 bg-white p-5" onSubmit={async e => { e.preventDefault(); if (await post({ action: "counter", body: counter, ...(note.trim() && { note: note.trim() }) }, `Your changes were sent to ${d.organization}.`)) { setEdit(false); setNote(""); } }}>
+          <Field label="Change the text as you'd like it"><textarea autoFocus value={counter} onChange={e => setCounter(e.target.value)} rows={24} className={`${field} leading-relaxed`} /></Field>
+          <div className="mt-4"><Field label="What did you change, and why? (optional)"><textarea rows={2} maxLength={1000} value={note} onChange={e => setNote(e.target.value)} className={field} /></Field></div>
+          <div className="mt-4 flex flex-wrap gap-2.5"><button disabled={busy || counter.trim() === d.body.trim() || !counter.trim()} className={primary}>{busy ? "Sending…" : "Send my changes"}</button><button type="button" disabled={busy} onClick={() => setEdit(false)} className={secondary}>Cancel</button></div>
+        </form>
+      ) : <div className="mt-6 whitespace-pre-wrap break-words rounded-xl border border-gray-200 bg-white px-5 py-6 text-sm leading-relaxed text-gray-900 sm:px-8 print:border-0 print:p-0">{d.body || "This draft has no text yet."}</div>}
+      <div className="mt-4 flex flex-wrap gap-2.5 print:hidden">
+        {d.canNegotiate && !edit && <button onClick={() => { setCounter(d.body); setEdit(true); }} className={secondary}>Suggest changes</button>}
+        {!edit && <button onClick={() => window.print()} className={secondary}>Print or save as PDF</button>}
       </div>
-      {d.canNegotiate && !edit && <button onClick={() => setEdit(true)} className={`${btn} mt-3 border border-gray-300 text-gray-700 bg-white`}>Suggest changes to the text</button>}
 
-      {d.comments.length > 0 && (
-        <div className="mt-6 space-y-2">
-          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Discussion</p>
-          {d.comments.map(m => <div key={m.id} className="bg-white border border-gray-200 rounded-lg p-3"><p className="text-xs text-gray-400">{m.authorName} · {new Date(m.createdAt).toLocaleString()}</p><p className="text-sm text-gray-700 mt-1 whitespace-pre-wrap">{m.body}</p></div>)}
-        </div>
-      )}
-      {d.canComment && (
-        <div className="mt-4 flex gap-2">
-          <input value={comment} onChange={e => setComment(e.target.value)} placeholder="Write a comment…" className={input} />
-          <button disabled={busy || !comment.trim()} onClick={async () => { if (await post({ action: "comment", body: comment }, "Comment sent.")) setComment(""); }} className={`${btn} border border-gray-300 text-gray-700 bg-white`}>Send</button>
-        </div>
+      {(d.comments.length > 0 || d.canComment) && (
+        <section className="mt-10 print:hidden">
+          <h2 className="text-base font-semibold text-gray-900">Comments</h2>
+          {d.comments.length > 0 && <ol className="mt-3 divide-y divide-gray-200 border-y border-gray-200">{d.comments.map(m => <li key={m.id} className="py-3.5"><p className="text-sm"><span className="font-medium text-gray-900">{m.authorName}</span> <span className="text-gray-500"><When at={m.createdAt} /></span></p><p className="mt-1 whitespace-pre-wrap break-words text-sm text-gray-700">{m.body}</p></li>)}</ol>}
+          {d.canComment && (
+            <form className="mt-4" onSubmit={async e => { e.preventDefault(); if (comment.trim() && await post({ action: "comment", body: comment.trim() }, "Your comment was sent.")) setComment(""); }}>
+              <Field label="Write a comment"><textarea rows={3} maxLength={5000} value={comment} onChange={e => setComment(e.target.value)} className={field} /></Field>
+              <button disabled={busy || !comment.trim()} className={`mt-3 ${secondary}`}>Send comment</button>
+            </form>
+          )}
+        </section>
       )}
 
       {d.canSign && (
-        <div className="mt-8 bg-white border-2 border-brand/20 rounded-xl p-6 space-y-3">
+        <form className="mt-10 rounded-xl border border-brand/25 bg-white p-6 print:hidden" onSubmit={e => { e.preventDefault(); post({ action: "sign", typedName: typedName.trim(), agree: true }, "Thank you. Your signature is recorded."); }}>
           <h2 className="text-base font-semibold text-gray-900">Sign this agreement</h2>
-          <p className="text-xs text-gray-500">By typing your full name and signing, you agree that this is your electronic signature and that you accept the agreement above. We record the time, your network address and a fingerprint of this exact text.</p>
-          <input value={typedName} onChange={e => setTypedName(e.target.value)} placeholder="Type your full name" className={input} />
-          <label className="flex items-start gap-2 text-sm text-gray-700"><input type="checkbox" checked={agree} onChange={e => setAgree(e.target.checked)} className="mt-1" />I have read the agreement and agree to be bound by it.</label>
-          <div className="flex gap-2">
-            <button disabled={busy || typedName.trim().length < 2 || !agree} onClick={() => post({ action: "sign", typedName, agree: true }, "Thank you — your signature has been recorded.")} className={`${btn} bg-brand text-white`}>Sign</button>
-            <button disabled={busy} onClick={() => { const reason = prompt("Why are you declining? This goes back to the other party."); if (reason && reason.trim().length >= 3) post({ action: "decline", reason }, "You declined. The agreement has gone back to negotiation."); }} className={`${btn} border border-gray-300 text-gray-600`}>Decline</button>
+          <div className="mt-4 max-w-sm"><Field label="Type your full name"><input autoComplete="name" value={typedName} maxLength={120} onChange={e => setTypedName(e.target.value)} className={field} /></Field></div>
+          <label className="mt-4 flex items-start gap-2.5 text-sm text-gray-900"><input type="checkbox" checked={agree} onChange={e => setAgree(e.target.checked)} className="mt-0.5 size-4 shrink-0 accent-brand" />I&apos;ve read this agreement and agree to be bound by it.</label>
+          <p className="mt-3 max-w-[62ch] text-sm text-gray-600">Your typed name is your electronic signature. We record the time, your network address, your browser and a fingerprint of this exact text.</p>
+          <div className="mt-5 flex flex-wrap items-start gap-2.5">
+            <button disabled={busy || typedName.trim().length < 2 || !agree} className={primary}>{busy ? "Signing…" : "Sign"}</button>
+            <Decline needed busy={busy} label="Decline to sign" title="Decline to sign?" note="The agreement goes back to be discussed again, and any signatures already given no longer count." question="Why? The other side can read this." onSend={reason => post({ action: "decline", reason }, "You declined to sign. The agreement has gone back to be discussed.")} />
           </div>
-        </div>
+        </form>
       )}
     </Shell>
   );
-}
-
-function Shell({ children }: { children: React.ReactNode }) {
-  return <div className="min-h-screen bg-canvas"><div className="max-w-3xl mx-auto px-5 py-10">{children}<p className="mt-10 text-xs text-gray-400">Secured by Ocriwa</p></div></div>;
 }

@@ -1,10 +1,11 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { wake } from "@/lib/agents/events";
 import { logAudit } from "@/lib/audit";
 import { sha256 } from "@/lib/contracts";
 import { createVersion, VersionError } from "@/lib/contract-versions";
+import { tellOwner, tellSigners, wroteJustNow } from "@/lib/contract-notify";
 import { vendorReadiness } from "@/lib/vendors";
 import { problem } from "@/lib/errors";
 
@@ -44,7 +45,7 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ token: str
     version: version?.versionNumber, body: version?.body ?? "", comments,
     // Even if it was approved earlier, nobody can sign while the vendor is still un-onboarded.
     canSign: contract.status === "PENDING_SIGNATURE" && signatory.status === "PENDING" && vendorReadiness(contract.supplier, { allowPending: contract.type === "NDA" }).ready,
-    holdReason: contract.status === "PENDING_SIGNATURE" && vendorReadiness(contract.supplier, { allowPending: contract.type === "NDA" }).ready === false ? "This agreement can't be signed yet — supplier onboarding hasn't been completed. You'll be told when it's ready." : null,
+    holdReason: contract.status === "PENDING_SIGNATURE" && vendorReadiness(contract.supplier, { allowPending: contract.type === "NDA" }).ready === false ? "This agreement can't be signed yet, because the supplier hasn't finished being set up. Come back to this page once that's done." : null,
     canNegotiate: contract.status === "NEGOTIATION" && signatory.party === "SUPPLIER",
     canComment: ["NEGOTIATION", "PENDING_SIGNATURE"].includes(contract.status),
   });
@@ -70,7 +71,9 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ token: str
 
   if (d.action === "comment") {
     if (!["NEGOTIATION", "PENDING_SIGNATURE"].includes(contract.status)) return NextResponse.json({ error: "Comments are closed" }, { status: 422 });
+    const recent = signatory.party === "SUPPLIER" && await wroteJustNow(contract.id, "SUPPLIER");
     await prisma.contractComment.create({ data: { contractId: contract.id, authorType, authorName: signatory.name, body: d.body, versionNumber: contract.currentVersion } });
+    if (!recent) after(() => tellOwner(contract.id, "commented", { by: signatory.name, quote: d.body }));
     return NextResponse.json({ ok: true });
   }
 
@@ -81,6 +84,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ token: str
       if (d.note) await prisma.contractComment.create({ data: { contractId: contract.id, authorType, authorName: signatory.name, body: d.note, versionNumber: v.versionNumber } });
       await audit("UPDATED", { counterProposal: v.versionNumber });
       wake(contract.organizationId, "contract-negotiator", { contractId: contract.id });
+      after(() => tellOwner(contract.id, "changed", { by: signatory.name, quote: d.note }));
       return NextResponse.json({ ok: true, version: v.versionNumber });
     } catch (e) {
       if (e instanceof VersionError) return NextResponse.json({ error: e.message }, { status: 422 });
@@ -99,6 +103,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ token: str
       prisma.contractComment.create({ data: { contractId: contract.id, authorType, authorName: signatory.name, body: `Declined to sign: ${d.reason}`, versionNumber: contract.currentVersion } }),
     ]);
     await audit("REJECTED", { declined: true, reason: d.reason });
+    after(() => tellOwner(contract.id, "declined", { by: signatory.name, quote: d.reason }));
     return NextResponse.json({ ok: true });
   }
 
@@ -132,5 +137,6 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ token: str
     published = r.count > 0;
   }
   await audit("APPROVED", { signed: true, version: contract.currentVersion, published });
+  if (published) after(() => Promise.all([tellOwner(contract.id, "signed", { by: signatory.name }), tellSigners(contract.id)]));
   return NextResponse.json({ ok: true, published });
 }

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { savedJustNow, tellSupplier, wroteJustNow } from "@/lib/contract-notify";
 import { createVersion } from "@/lib/contract-versions";
 import { defineTool, type AgentDef } from "@/lib/agents/runtime";
 import { llmText } from "@/lib/agents/llm";
@@ -111,6 +112,7 @@ Now write the complete contract text.`,
   stillNeeded: async (ctx, input) => (await prisma.contract.count({ where: { id: input.contractId, organizationId: ctx.organizationId, status: { in: ["DRAFT", "NEGOTIATION"] }, ...(input.basedOn && { currentVersion: input.basedOn }) } })) > 0,
   async run(ctx, input) {
     if (input.basedOn && !(await prisma.contract.count({ where: { id: input.contractId, organizationId: ctx.organizationId, currentVersion: input.basedOn } }))) throw new Error("The contract has changed since this was written, so it wasn't used");
+    const recent = await savedJustNow(input.contractId);
     const v = await createVersion({ contractId: input.contractId, organizationId: ctx.organizationId, body: input.body, changeNote: input.changeNote, source: "AGENT", by: { name: AGENT_NAME } });
     // The legal-review warning and the reasoning are recorded here, deterministically, so they
     // exist whatever the model does next (it can run out of time before writing its own note).
@@ -121,6 +123,7 @@ Now write the complete contract text.`,
         body: `Version ${v.versionNumber} was prepared by the assistant: ${input.changeNote}.${input.guidance ? `\n\nChanges requested: ${input.guidance}` : ""}${placeholders.length ? `\n\nOpen placeholders to fill in: ${placeholders.join(", ")}.` : ""}\n\nThis is not legal advice — have counsel review it before it is shared or signed.`,
       },
     });
+    if (!recent) await tellSupplier(input.contractId, "version");
     return { versionNumber: v.versionNumber };
   },
 });
@@ -135,7 +138,9 @@ const addComment = defineTool({
     const c = await prisma.contract.findFirst({ where: { id: input.contractId, organizationId: ctx.organizationId }, select: { id: true, currentVersion: true, status: true } });
     if (!c) throw new Error("Contract not found");
     if (["CANCELLED", "TERMINATED", "EXPIRED"].includes(c.status)) throw new Error("This contract is closed");
+    const quiet = input.internal || await wroteJustNow(c.id, "US");
     const comment = await prisma.contractComment.create({ data: { contractId: c.id, authorType: "AGENT", authorName: AGENT_NAME, body: input.body, internal: input.internal, versionNumber: c.currentVersion } });
+    if (!quiet) await tellSupplier(c.id, "comment");
     return { commentId: comment.id };
   },
 });

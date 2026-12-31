@@ -33,7 +33,7 @@ export async function GET(req: NextRequest) {
   ] };
   const orderScope = (await purchaseOrderScope(user.id, orgId)) ?? { id: "" };
 
-  const [requisitions, suppliers, purchaseOrders, invoices] = await Promise.all([
+  const [requisitions, suppliers, purchaseOrders, invoices, quotes, contracts] = await Promise.all([
     prisma.requisition.findMany({
       where: {
         organizationId: orgId,
@@ -76,6 +76,15 @@ export async function GET(req: NextRequest) {
       where: { organizationId: orgId, OR: [{ invoiceNumber: { contains: q, mode: "insensitive" } }, { internalNumber: { contains: q, mode: "insensitive" } }, { supplier: { name: { contains: q, mode: "insensitive" } } }] },
       select: { id: true, invoiceNumber: true, status: true, supplier: { select: { name: true } } }, orderBy: { createdAt: "desc" }, take: 3,
     }) : [],
+    buyer && hasModule(organization, "SOURCING") ? prisma.sourcingEvent.findMany({
+      where: { organizationId: orgId, OR: [{ title: { contains: q, mode: "insensitive" } }, { eventNumber: { contains: q, mode: "insensitive" } }, { category: { contains: q, mode: "insensitive" } }] },
+      select: { id: true, eventNumber: true, title: true, status: true }, orderBy: { updatedAt: "desc" }, take: 3,
+    }) : [],
+    // An Approver finds only the contracts they may open: the same rule as approverMayView.
+    (buyer || profile.role === "APPROVER") && hasModule(organization, "CONTRACTS") ? prisma.contract.findMany({
+      where: { organizationId: orgId, AND: [buyer ? {} : { OR: [{ approverId: profile.id }, { approvedById: profile.id }, { status: "PENDING_APPROVAL", approverId: null }] }], OR: [{ title: { contains: q, mode: "insensitive" } }, { contractNumber: { contains: q, mode: "insensitive" } }, { supplier: { name: { contains: q, mode: "insensitive" } } }] },
+      select: { id: true, contractNumber: true, title: true, status: true }, orderBy: { updatedAt: "desc" }, take: 3,
+    }) : [],
   ]);
 
   return NextResponse.json({
@@ -84,6 +93,8 @@ export async function GET(req: NextRequest) {
       ...suppliers.map(s => ({ type: "supplier", id: s.id, title: s.name, sub: s.category ?? "Supplier", status: s.status, href: `/dashboard/suppliers/${s.id}` })),
       ...purchaseOrders.map(p => ({ type: "po", id: p.id, title: p.poNumber, sub: p.supplier?.name ?? "Purchase Order", status: p.status, href: `/dashboard/purchase-orders/${p.id}` })),
       ...invoices.map(i => ({ type: "invoice", id: i.id, title: i.invoiceNumber, sub: i.supplier.name, status: i.status, href: `/dashboard/invoices/${i.id}` })),
+      ...quotes.map(e => ({ type: "sourcing", id: e.id, title: e.title, sub: e.eventNumber, status: e.status, href: `/dashboard/sourcing/${e.id}` })),
+      ...contracts.map(c => ({ type: "contract", id: c.id, title: c.title, sub: c.contractNumber, status: c.status, href: `/dashboard/contracts/${c.id}` })),
     ],
   });
 }
