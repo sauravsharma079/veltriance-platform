@@ -19,7 +19,7 @@ export async function GET(_: NextRequest, ctx: { params: Promise<{ id: string }>
 
     const po = await prisma.purchaseOrder.findFirst({
       where: { id, organizationId: org.id, ...scope },
-      include: { lineItems: true, supplier: true, organization: { select: { name: true } }, chartOfAccount: { select: { name: true, code: true } } },
+      include: { lineItems: true, supplier: true, organization: { select: { name: true } } },
     });
     if (!po) return new NextResponse("PO not found", { status: 404 });
 
@@ -33,20 +33,17 @@ export async function GET(_: NextRequest, ctx: { params: Promise<{ id: string }>
     const num = esc(po.poNumber ?? "PO-????");
     const deliveryLoc = esc(po.deliveryAddress ?? "To be confirmed");
     const requiredDt  = po.expectedDelivery;
-    const coa = po.chartOfAccount;
-    const coaStr = esc(coa ? `${coa.name} (${coa.code})` : "—");
 
     const fmt = (n: unknown) => esc(po.currency || "INR") + " " + Number(n || 0).toLocaleString("en-IN", { minimumFractionDigits: 2 });
     const dt  = (d: Date | string | null | undefined) => d ? new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—";
 
+    // Suppliers are handed this, so our budget accounts and billing codes stay on the order page.
     const rows = LI.map((li, i) => `
       <tr style="background:${i%2===1?"#f9fafb":"white"}">
         <td style="text-align:center;padding:8px 10px;font-size:10px;border-bottom:1px solid #e5e7eb">${i+1}</td>
         <td style="padding:8px 10px;font-size:10px;border-bottom:1px solid #e5e7eb">${esc(li.description||"—")}${li.itemType==="SERVICES"?'<span style="color:#7c3aed;font-size:8px;margin-left:4px">(Service)</span>':""}</td>
         <td style="text-align:center;padding:8px 10px;font-size:10px;border-bottom:1px solid #e5e7eb">${li.pricingType==="AMOUNT"?"Fixed":`${esc(li.quantity??1)}${li.unit?` ${esc(li.unit)}`:""}`}</td>
         <td style="text-align:right;padding:8px 10px;font-size:10px;font-family:monospace;border-bottom:1px solid #e5e7eb">${li.pricingType==="AMOUNT"?"—":fmt(li.unitPrice??0)}</td>
-        <td style="padding:8px 10px;font-size:10px;border-bottom:1px solid #e5e7eb">${coaStr}</td>
-        <td style="text-align:center;padding:8px 10px;font-size:10px;border-bottom:1px solid #e5e7eb">${esc(li.glAccount||"—")}</td>
         <td style="text-align:right;padding:8px 10px;font-size:10px;font-family:monospace;border-bottom:1px solid #e5e7eb">${fmt(li.lineTotal??0)}</td>
       </tr>`).join("");
 
@@ -96,14 +93,12 @@ body{font-family:Arial,Helvetica,sans-serif;font-size:11px;color:#111827;backgro
 <table style="width:100%;border-collapse:collapse;margin-bottom:20px">
   <thead><tr style="background:#4a2545">
     <th style="padding:9px 10px;color:white;font-size:8.5px;font-weight:700;text-transform:uppercase;text-align:center;width:4%">#</th>
-    <th style="padding:9px 10px;color:white;font-size:8.5px;font-weight:700;text-transform:uppercase;text-align:left;width:32%">Description</th>
+    <th style="padding:9px 10px;color:white;font-size:8.5px;font-weight:700;text-transform:uppercase;text-align:left;width:58%">Description</th>
     <th style="padding:9px 10px;color:white;font-size:8.5px;font-weight:700;text-transform:uppercase;text-align:center;width:7%">Qty</th>
     <th style="padding:9px 10px;color:white;font-size:8.5px;font-weight:700;text-transform:uppercase;text-align:right;width:13%">Unit Price</th>
-    <th style="padding:9px 10px;color:white;font-size:8.5px;font-weight:700;text-transform:uppercase;text-align:left;width:17%">Chart of Accounts</th>
-    <th style="padding:9px 10px;color:white;font-size:8.5px;font-weight:700;text-transform:uppercase;text-align:center;width:9%">Billing</th>
     <th style="padding:9px 10px;color:white;font-size:8.5px;font-weight:700;text-transform:uppercase;text-align:right;width:13%">Total</th>
   </tr></thead>
-  <tbody>${rows||'<tr><td colspan="7" style="text-align:center;color:#9ca3af;padding:20px;font-size:10px">No line items</td></tr>'}</tbody>
+  <tbody>${rows||'<tr><td colspan="5" style="text-align:center;color:#9ca3af;padding:20px;font-size:10px">No line items</td></tr>'}</tbody>
 </table>
 <div style="display:flex;justify-content:flex-end;margin-bottom:20px">
   <div style="width:260px">

@@ -15,7 +15,7 @@ type Bid = { totalAmount: string; leadTimeDays: number | null; paymentTerms: str
 type Invite = { id: string; name: string; email: string; status: string; invitedAt: string | null; supplierId: string | null; declineReason: string | null; supplier: { id?: string; status?: string; onboardingStage?: string | null; riskLevel: string | null; rating: number | null } | null; bid: Bid | null };
 type Score = { inviteId: string; score: number; rank: number; isLowest: boolean; priceScore: number };
 type Evaluation = { summary: string; recommendedInviteId: string; notes: { inviteId: string; note: string }[]; by: string };
-type EventT = { id: string; eventNumber: string; title: string; type: string; status: string; description: string | null; category: string | null; currency: string; deadline: string | null; requiredDate: string | null; deliveryLocation: string | null; terms: string | null; questions: Question[] | null; evaluation: Evaluation | null; owner: { name: string }; items: Item[]; invites: Invite[]; awardedInviteId: string | null; awardReason: string | null; awardedContractId: string | null; awardedPoId: string | null };
+type EventT = { id: string; eventNumber: string; title: string; type: string; status: string; description: string | null; category: string | null; currency: string; deadline: string | null; requiredDate: string | null; deliveryLocation: string | null; terms: string | null; questions: Question[] | null; evaluation: Evaluation | null; request: { id: string; requisitionNumber: string } | null; owner: { name: string }; items: Item[]; invites: Invite[]; awardedInviteId: string | null; awardReason: string | null; awardedContractId: string | null; awardedPoId: string | null };
 type Proposal = { id: string; tool: string; input: Record<string, unknown>; rationale: string | null };
 type Sent = { inviteId: string; name: string; email: string; emailed: boolean; emailNote?: string };
 
@@ -122,7 +122,7 @@ export default function SourcingEventPage() {
         <Link href="/dashboard/sourcing" className="text-xs text-gray-400 hover:underline">← Sourcing</Link>
         <div className="flex items-start justify-between gap-4 mt-1">
           <div><h1 className="text-xl font-semibold text-gray-900">{ev.title}</h1>
-            <p className="text-xs text-gray-400 mt-1">{ev.eventNumber} · {ev.type} · owner {ev.owner.name}{ev.deadline ? ` · bids due ${new Date(ev.deadline).toLocaleString()}` : ""}</p></div>
+            <p className="text-xs text-gray-400 mt-1">{ev.eventNumber} · {ev.type} · owner {ev.owner.name}{ev.request && <> · from <Link href={`/dashboard/requisitions/${ev.request.id}`} className="underline">{ev.request.requisitionNumber}</Link></>}{ev.deadline ? ` · bids due ${new Date(ev.deadline).toLocaleString()}` : ""}</p></div>
           <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${SOURCING_STATUS_STYLE[ev.status]}`}>{ev.status.toLowerCase()}</span>
         </div>
       </div>

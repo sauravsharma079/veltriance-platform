@@ -11,6 +11,7 @@ import { activeDelegators } from "@/lib/approval-delegation";
 import { notifyCurrentApprovers } from "@/lib/approval-notify";
 import { dropUnsentOrders } from "@/lib/direct-order-drop";
 import { isDirect } from "@/lib/order-approval";
+import { briefFor } from "@/lib/supplier-view";
 
 export type Result = { status: number; json: unknown };
 export type Actor = { id: string; name: string; role: string };
@@ -132,7 +133,7 @@ export async function createPurchaseOrder(requisitionId: string, organizationId:
         chartOfAccountId: fullReq.chartOfAccountId ?? undefined, glCoding: (fullReq.glCoding as Prisma.InputJsonValue) ?? undefined,
         routingMethod: primary.supplier?.poTransmissionMethod ?? "EMAIL", cxmlEndpoint: primary.supplier?.cxmlEndpoint ?? undefined,
         supplierEmail: primary.supplier?.contactEmail ?? undefined, paymentTerms: primary.supplier?.paymentTerms ?? undefined,
-        notes: [fullReq.description ?? fullReq.businessJustification ?? undefined, multi ? `Part of ${fullReq.requisitionNumber} — this supplier's lines only.` : undefined].filter(Boolean).join(" ") || undefined,
+        notes: briefFor(fullReq),
         lineItems: {
           create: lines.map(li => ({
             description: li.description, itemType: li.itemType, pricingType: li.pricingType, unit: li.unit, quantity: li.quantity, unitPrice: li.unitPrice, lineTotal: li.lineTotal,

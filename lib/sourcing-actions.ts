@@ -133,7 +133,7 @@ export async function createContractFromAward(opts: Actor & { id: string }): Pro
         data: {
           organizationId: a.org.id, contractNumber,
           title: `${event.title} — ${winner.name}`, type: "PURCHASE_AGREEMENT", supplierId: contractSupplierId, ownerId: a.profile.id,
-          description: `Awarded from ${event.eventNumber}.${event.awardReason ? ` Award rationale: ${event.awardReason}` : ""}`,
+          description: `Awarded from ${event.eventNumber}.`, // The drafting assistant reads this, so why they were chosen stays on the sourcing event.
           value: winner.bid!.totalAmount, currency: event.currency,
           versions: { create: { versionNumber: 1, body, source: "HUMAN", createdById: a.profile.id, createdByName: a.profile.name, changeNote: `Created from ${event.eventNumber} award` } },
         },

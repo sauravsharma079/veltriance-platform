@@ -37,7 +37,8 @@ export async function GET(_req: NextRequest, ctx: Ctx) {
 
   const submitted = event.invites.filter(i => i.bid);
   const scores = scoreBids(submitted.map(i => ({ inviteId: i.id, total: Number(i.bid!.totalAmount), leadTimeDays: i.bid!.leadTimeDays, riskLevel: i.supplier?.riskLevel ?? null })));
-  return NextResponse.json({ event, scores });
+  const request = event.requisitionId ? await prisma.requisition.findFirst({ where: { id: event.requisitionId, organizationId: a.org.id }, select: { id: true, requisitionNumber: true } }) : null;
+  return NextResponse.json({ event: { ...event, request }, scores });
 }
 
 const patchSchema = z.object({

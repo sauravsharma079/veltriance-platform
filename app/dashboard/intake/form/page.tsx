@@ -313,9 +313,9 @@ function IntakeForm() {
                 </select>
               </Field>
             </div>
-            <Field label="Description">
+            <Field label="Description" hint="Suppliers can read this.">
               <textarea rows={3} value={header.description} onChange={e => setH("description", e.target.value)}
-                className="input resize-none" placeholder="Describe what you need and why…" />
+                className="input resize-none" placeholder="Describe what you need…" />
             </Field>
           </Section>
 
@@ -386,7 +386,7 @@ function IntakeForm() {
           </Section>
 
           <Section title="Justification">
-            <Field label="Business justification">
+            <Field label="Business justification" hint="Only your team can read this.">
               <textarea rows={3} value={header.businessJustification} onChange={e => setH("businessJustification", e.target.value)}
                 className="input resize-none" placeholder="Why is this purchase needed? What business objective does it serve?" />
             </Field>
@@ -774,11 +774,12 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-function Field({ label, children, className = "" }: { label: string; children: React.ReactNode; className?: string }) {
+function Field({ label, hint, children, className = "" }: { label: string; hint?: string; children: React.ReactNode; className?: string }) {
   return (
     <label className={`block ${className}`}>
       <span className="block text-xs font-medium text-gray-600 mb-1">{label}</span>
       {children}
+      {hint && <span className="mt-1 block text-xs text-gray-500">{hint}</span>}
     </label>
   );
 }

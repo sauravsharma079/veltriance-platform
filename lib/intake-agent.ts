@@ -96,7 +96,7 @@ export async function handleIntakeMessage(opts: { channel: "email" | "slack"; se
     const centre = costCenters.find(c => c.toLowerCase() === (x.costCenter ?? "").toLowerCase());
     const created = await withNumber("REQUEST", orgId, requisitionNumber => prisma.requisition.create({
       data: {
-        organizationId: orgId, requisitionNumber, title, description: `Received by ${opts.channel}.`, category, priority: x.priority ?? "MEDIUM", status: "DRAFT", intakeSource: "CHATBOT",
+        organizationId: orgId, requisitionNumber, title, category, priority: x.priority ?? "MEDIUM", status: "DRAFT", intakeSource: "CHATBOT",
         requestorId: user.id, department: user.department, businessUnit: user.businessUnit, costCenter: centre ?? user.costCenter, currency, totalAmount: total, taxAmount: 0,
         deliveryLocation: x.deliveryLocation, requiredDate: when, businessJustification: x.reason,
         customFieldAnswers: { ...answers, ...(added && { [NEW_SUPPLIER]: added }) } as Prisma.InputJsonValue,

@@ -9,6 +9,7 @@ import { newSigningToken, publicBaseUrl } from "@/lib/contracts";
 import { withNumber } from "@/lib/numbering";
 import { transitionEvent } from "@/lib/sourcing-actions";
 import { signLink } from "@/lib/signed-links";
+import { briefFor } from "@/lib/supplier-view";
 
 // The orchestrator is what turns separate modules into one autonomous chain. Rules decide the route;
 // the agents and the people are used where judgement is genuinely needed.
@@ -90,7 +91,7 @@ export async function startSourcing(opts: { requisitionId: string; organizationI
     const e = await tx.sourcingEvent.create({
       data: {
         organizationId: opts.organizationId, eventNumber, title: req.title, type: "RFQ",
-        description: [req.description, req.businessJustification, `Raised automatically from ${req.requisitionNumber}.`].filter(Boolean).join("\n\n"),
+        description: briefFor(req), // Suppliers read this. Why it's needed stays on the request, which the sourcing page links to.
         category: req.category, currency: req.currency, deadline: new Date(Date.now() + 7 * 86_400_000), requiredDate: req.requiredDate, deliveryLocation: req.deliveryLocation,
         requisitionId: req.id, ownerId: owner.id,
         items: { create: req.lineItems.map((l, i) => ({ sequence: i + 1, description: l.description, quantity: l.quantity, unit: l.unit, targetPrice: Number(l.unitPrice) > 0 ? l.unitPrice : null })) },

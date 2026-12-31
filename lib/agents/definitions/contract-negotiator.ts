@@ -83,7 +83,7 @@ const proposeRevision = defineTool({
       maxTokens: 6000,
       system: `You are a careful commercial contracts drafter. Output ONLY the complete contract text, ready to save: plain text with numbered clauses and short headings, no markdown fences, no preamble, no commentary.
 Be thorough: a real agreement for this type of contract, typically 1,500–3,000 words (an NDA can be shorter), with parties, definitions, scope, term and termination, fees and payment, confidentiality, IP, warranties, liability, data protection, dispute resolution, governing law and signature blocks as appropriate.
-Rules: use the organisation's standard clause wording where provided; never invent commercial facts (prices, dates, quantities, legal names, addresses) — use bracketed placeholders like [SUPPLIER LEGAL ADDRESS] for anything not supplied; when revising, change only what the instructions require and keep every other clause exactly as it is.`,
+Rules: use the organisation's standard clause wording where provided; the supplier reads this text, so never mention the playbook, its guidance, or that fallback wording exists; never invent commercial facts (prices, dates, quantities, legal names, addresses) — use bracketed placeholders like [SUPPLIER LEGAL ADDRESS] for anything not supplied; when revising, change only what the instructions require and keep every other clause exactly as it is.`,
       user: `CONTRACT DETAILS
 Title: ${c.title}
 Type: ${c.type}

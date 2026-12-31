@@ -200,7 +200,7 @@ export default function ContractPage() {
         {c.status === "PENDING_APPROVAL" && <button disabled={!!busy} onClick={() => { const r = ask("Why are you sending it back?"); if (r) transition("return", r); }} className={ghost}>Return for changes</button>}
         {!isApprover && c.status === "PENDING_SIGNATURE" && <button disabled={!!busy} onClick={() => { const r = ask("Why are you withdrawing it from signature? (Anything already signed will be voided.)"); if (r) transition("withdraw", r); }} className={ghost}>Withdraw from signature</button>}
         {!isApprover && ["DRAFT", "NEGOTIATION", "PENDING_APPROVAL", "PENDING_SIGNATURE"].includes(c.status) && <button disabled={!!busy} onClick={() => confirm("Cancel this contract?") && transition("cancel")} className={ghost}>Cancel</button>}
-        {!isApprover && c.status === "ACTIVE" && <button disabled={!!busy} onClick={() => { const r = ask("Reason for terminating"); if (r) transition("terminate", r); }} className={ghost}>Terminate</button>}
+        {!isApprover && c.status === "ACTIVE" && <button disabled={!!busy} onClick={() => { const r = ask("Why is it being terminated? The supplier can read this."); if (r) transition("terminate", r); }} className={ghost}>Terminate</button>}
       </div>
 
       {choosing && (
