@@ -2,7 +2,7 @@ import type { LicenseModule, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { approvalQueue } from "@/lib/approval-queue";
 import { changeApprovers } from "@/lib/order-change";
-import { approvalOf } from "@/lib/order-approval";
+import { approvalOf, WITH_APPROVAL } from "@/lib/order-approval";
 import { describeAction } from "@/lib/agents/describe";
 import { pendingActions } from "@/lib/agents/runtime";
 import { getAgent } from "@/lib/agents/registry";
@@ -62,14 +62,14 @@ export async function getToday(user: { id: string; role: string; organizationId:
     when(buyer && has("INVOICING"), () => prisma.invoice.findMany({ where: { organizationId: org, OR: [{ status: "EXCEPTION" }, { status: "MATCHED", OR: [{ createdById: { not: user.id } }, { source: "SUPPLIER" }] }] }, include: { supplier: { select: { name: true } } }, orderBy: { createdAt: "asc" }, take: 50 })),
     when(buyer, () => prisma.supplier.findMany({ where: { organizationId: org, status: "PENDING_APPROVAL", portalSubmittedAt: { not: null } }, orderBy: { portalSubmittedAt: "asc" }, take: 50 })),
     when(buyer, () => prisma.supplierUpload.findMany({ where: { organizationId: org, status: "WAITING", uploadedById: { not: user.id } }, orderBy: { createdAt: "asc" }, take: 20, select: { id: true, count: true, uploadedByName: true, createdAt: true } })),
-    when(buyer, () => prisma.purchaseOrder.findMany({ where: { organizationId: org, status: "DRAFT", OR: [{ requisitionId: null }, { requisition: { status: { notIn: [...IN_APPROVAL] } } }] }, include: { supplier: { select: { name: true } } }, orderBy: { createdAt: "asc" }, take: 50 })),
+    when(buyer, () => prisma.purchaseOrder.findMany({ where: { organizationId: org, status: "DRAFT", changes: { none: { status: "PENDING" } }, OR: [{ requisitionId: null }, { requisition: { status: { notIn: [...IN_APPROVAL] } } }] }, select: { id: true, poNumber: true, createdAt: true, supplier: { select: { name: true } }, ...WITH_APPROVAL }, orderBy: { createdAt: "asc" }, take: 50 })),
     prisma.purchaseOrder.findMany({ where: { organizationId: org, ...ownPo, status: { in: ["SENT", "ACKNOWLEDGED", "PARTIALLY_RECEIVED"] }, expectedDelivery: { lt: new Date(now.getTime() - DAY) } }, include: { supplier: { select: { name: true } } }, orderBy: { expectedDelivery: "asc" }, take: 50 }),
     when(buyer && has("SOURCING"), () => prisma.sourcingEvent.findMany({ where: { organizationId: org, status: "EVALUATION" }, orderBy: { updatedAt: "asc" }, take: 50 })),
     when(buyer && has("SUPPLIER_RISK"), () => prisma.riskFinding.findMany({ where: { organizationId: org, status: { not: "CLOSED" }, dueDate: { lt: now } }, include: { supplier: { select: { name: true } } }, orderBy: { dueDate: "asc" }, take: 50 })),
     when(buyer && has("SUPPLIER_RISK"), () => prisma.riskException.findMany({ where: { organizationId: org, status: "PENDING", requestedById: { not: user.id } }, include: { supplier: { select: { name: true } } }, orderBy: { createdAt: "asc" }, take: 50 })),
     when(user.role !== "REQUESTOR", () => orderChangesFor(user)),
     prisma.requisition.findMany({ where: { ...reqScope, OR: [{ status: { in: [...IN_APPROVAL] } }, { status: "APPROVED", purchaseOrders: { none: {} } }] }, select: { status: true, requireSourcing: true, sourcingEventId: true, totalAmount: true, currency: true, submittedAt: true, createdAt: true } }),
-    prisma.purchaseOrder.findMany({ where: { ...poScope, status: { in: ["DRAFT", "SENT", "ACKNOWLEDGED", "PARTIALLY_RECEIVED"] } }, select: { status: true, totalAmount: true, currency: true, createdAt: true, issuedAt: true, expectedDelivery: true, requisition: { select: { status: true } } } }),
+    prisma.purchaseOrder.findMany({ where: { ...poScope, status: { in: ["DRAFT", "SENT", "ACKNOWLEDGED", "PARTIALLY_RECEIVED"] } }, select: { status: true, createdAt: true, issuedAt: true, expectedDelivery: true, ...WITH_APPROVAL } }),
     when(buyer && has("INVOICING"), () => prisma.invoice.findMany({ where: { organizationId: org, status: { in: ["RECEIVED", "MATCHED", "EXCEPTION", "APPROVED"] } }, select: { status: true, dueDate: true, totalAmount: true, currency: true, createdAt: true } })),
     prisma.purchaseOrder.findMany({ where: { ...poScope, status: { notIn: ["DRAFT", "CANCELLED"] }, createdAt: { gte: from } }, select: { totalAmount: true, currency: true, createdAt: true, requisition: { select: { category: true } }, supplier: { select: { id: true, name: true, category: true } } } }),
     prisma.requisition.findMany({ where: { ...reqScope, status: { notIn: ["DRAFT", "CANCELLED"] }, OR: [{ submittedAt: { gte: from } }, { submittedAt: null, createdAt: { gte: from } }] }, select: { totalAmount: true, currency: true, submittedAt: true, createdAt: true } }),
@@ -88,11 +88,11 @@ export async function getToday(user: { id: string; role: string; organizationId:
     ...invoices.filter(i => !proposed.has(i.id)).map(i => ({ id: `in-${i.id}`, action: i.status === "EXCEPTION" ? "Resolve" : "Approve", title: `Invoice ${i.invoiceNumber} from ${i.supplier.name}`, detail: i.status === "EXCEPTION" ? "Doesn't match the order or the delivery" : "Matches the order and the delivery", href: `/dashboard/invoices/${i.id}`, since: i.createdAt, amount: Number(i.totalAmount), currency: i.currency })),
     ...vendors.map(v => ({ id: `ve-${v.id}`, action: "Review", title: v.name, detail: "New supplier has finished onboarding", href: `/dashboard/suppliers/${v.id}`, since: v.portalSubmittedAt ?? v.createdAt })),
     ...lists.map(u => ({ id: `su-${u.id}`, action: "Approve", title: `${u.count} supplier${u.count === 1 ? "" : "s"} from ${u.uploadedByName}`, detail: "An uploaded list of suppliers you already work with", href: `/dashboard/suppliers/upload/${u.id}`, since: u.createdAt })),
-    ...noSupplier.map(p => ({ id: `po-${p.id}`, action: !p.supplier ? "Assign" : p.requisitionId ? "Send" : "Submit", title: p.supplier ? `${p.poNumber} to ${p.supplier.name}` : `${p.poNumber} has no supplier`, detail: p.supplier ? (p.requisitionId ? "Order is ready but hasn't been sent" : "Needs approval before it can be sent") : "Choose who to buy from", href: `/dashboard/purchase-orders/${p.id}`, since: p.createdAt, amount: Number(p.totalAmount), currency: p.currency })),
+    ...noSupplier.map(p => ({ id: `po-${p.id}`, action: !p.supplier ? "Assign" : approvalOf(p) === "given" ? "Send" : "Submit", title: p.supplier ? `${p.poNumber} to ${p.supplier.name}` : `${p.poNumber} has no supplier`, detail: p.supplier ? (approvalOf(p) === "given" ? "Order is ready but hasn't been sent" : "Needs approval before it can be sent") : "Choose who to buy from", href: `/dashboard/purchase-orders/${p.id}`, since: p.createdAt, amount: Number(p.totalAmount), currency: p.currency })),
     ...late.map(p => ({ id: `la-${p.id}`, action: "Chase", title: `${p.poNumber}${p.supplier ? ` from ${p.supplier.name}` : ""}`, detail: "Delivery is overdue", href: `/dashboard/purchase-orders/${p.id}`, since: p.expectedDelivery!, amount: Number(p.totalAmount), currency: p.currency })),
     ...evaluations.filter(e => !proposed.has(e.id)).map(e => ({ id: `ev-${e.id}`, action: "Award", title: e.title, detail: `Bidding on ${e.eventNumber} has closed`, href: `/dashboard/sourcing/${e.id}`, since: e.updatedAt })),
     ...findings.map(f => ({ id: `fi-${f.id}`, action: "Resolve", title: f.description, detail: `Overdue risk finding on ${f.supplier.name}`, href: `/dashboard/suppliers/${f.supplierId}`, since: f.dueDate! })),
-    ...changes.map(c => ({ id: `ch-${c.id}`, action: "Approve", title: `Bigger order: ${c.purchaseOrder.poNumber}${c.purchaseOrder.supplier ? ` from ${c.purchaseOrder.supplier.name}` : ""}`, detail: `${c.requestedBy.name} wants to raise the total`, href: `/dashboard/purchase-orders/${c.purchaseOrderId}`, since: c.createdAt, amount: Number(c.totalAfter), currency: c.purchaseOrder.currency })),
+    ...changes.map(c => ({ id: `ch-${c.id}`, action: "Approve", ...changeWords(c), href: `/dashboard/purchase-orders/${c.purchaseOrderId}`, since: c.createdAt, amount: Number(c.totalAfter), currency: c.purchaseOrder.currency })),
     ...exceptions.map(x => ({ id: `ex-${x.id}`, action: "Decide", title: x.justification, detail: `Risk exception requested for ${x.supplier.name}`, href: `/dashboard/suppliers/${x.supplierId}`, since: x.createdAt })),
   ].sort((a, b) => a.since.getTime() - b.since.getTime());
 
@@ -107,9 +107,9 @@ export async function getToday(user: { id: string; role: string; organizationId:
   const poAt = openPos.map(p => ({ ...p, at: p.issuedAt ?? p.createdAt }));
   const quoting = (r: { requireSourcing: boolean; sourcingEventId: string | null }) => r.requireSourcing || !!r.sourcingEventId;
   const stages = [
-    stage("approval", "In approval", "/dashboard/requisitions", reqAt.filter(r => r.status !== "APPROVED")),
+    stage("approval", "In approval", "/dashboard/requisitions", [...reqAt.filter(r => r.status !== "APPROVED"), ...poAt.filter(p => p.status === "DRAFT" && p.changes.length > 0)]),
     stage("quotes", "Out for quotes", buyer && has("SOURCING") ? "/dashboard/sourcing" : "/dashboard/requisitions", reqAt.filter(r => r.status === "APPROVED" && quoting(r))),
-    stage("order", "Ready to order", buyer ? "/dashboard/purchase-orders" : "/dashboard/requisitions", [...reqAt.filter(r => r.status === "APPROVED" && !quoting(r)), ...poAt.filter(p => p.status === "DRAFT" && approvalOf(p.requisition) !== "waiting")]),
+    stage("order", "Ready to order", buyer ? "/dashboard/purchase-orders" : "/dashboard/requisitions", [...reqAt.filter(r => r.status === "APPROVED" && !quoting(r)), ...poAt.filter(p => p.status === "DRAFT" && approvalOf(p) !== "waiting")]),
     stage("delivery", "Awaiting delivery", buyer ? "/dashboard/purchase-orders" : "/dashboard/requisitions", poAt.filter(p => p.status !== "DRAFT")),
     ...(buyer && has("INVOICING") ? [stage("invoice", "Invoices to pay", "/dashboard/invoices", openInvoices.map(i => ({ ...i, at: i.createdAt })))] : []),
   ];
@@ -152,9 +152,16 @@ export async function getToday(user: { id: string; role: string; organizationId:
 export const contractsFor = (user: { id: string; organizationId: string }) =>
   prisma.contract.findMany({ where: { organizationId: user.organizationId, status: "PENDING_APPROVAL", ownerId: { not: user.id }, OR: [{ approverId: user.id }, { approverId: null }] }, orderBy: { updatedAt: "asc" }, take: 50 });
 
-/** Order increases this person may approve. */
+type Bigger = { requestedBy: { name: string }; purchaseOrder: { poNumber: string; status: string; supplier: { name: string } | null } };
+/** An order already placed that's growing, or one not sent yet that costs more than was approved. */
+export function changeWords(c: Bigger): { title: string; detail: string } {
+  const order = `${c.purchaseOrder.poNumber}${c.purchaseOrder.supplier ? ` from ${c.purchaseOrder.supplier.name}` : ""}`;
+  return c.purchaseOrder.status === "DRAFT" ? { title: `Above the approved amount: ${order}`, detail: `${c.requestedBy.name} is ready to order it` } : { title: `Bigger order: ${order}`, detail: `${c.requestedBy.name} wants to raise the total` };
+}
+
+/** Orders above what was approved that this person may agree to. */
 export async function orderChangesFor(user: { id: string; organizationId: string }) {
-  const pending = await prisma.orderChange.findMany({ where: { organizationId: user.organizationId, status: "PENDING" }, include: { purchaseOrder: { select: { poNumber: true, currency: true, supplier: { select: { name: true } } } }, requestedBy: { select: { name: true } } }, orderBy: { createdAt: "asc" }, take: 50 });
+  const pending = await prisma.orderChange.findMany({ where: { organizationId: user.organizationId, status: "PENDING" }, include: { purchaseOrder: { select: { poNumber: true, status: true, currency: true, supplier: { select: { name: true } } } }, requestedBy: { select: { name: true } } }, orderBy: { createdAt: "asc" }, take: 50 });
   const mine = await Promise.all(pending.map(async c => (await changeApprovers(c)).people.some(p => p.id === user.id)));
   return pending.filter((_, i) => mine[i]);
 }

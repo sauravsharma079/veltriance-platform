@@ -53,20 +53,28 @@ test("cancelling: only before anything arrives or is billed", () => {
   assert.match(c("SENT", false, 1)!, /invoice/); assert.match(c("RECEIVED")!, /finished/); assert.match(c("CANCELLED")!, /already cancelled/);
 });
 
+const sent = (status: string | null, x: object = {}) => ({ totalAmount: 100, currency: "INR", approvedTotal: null, changes: [], requisition: status === null ? null : { id: "r", status, requisitionNumber: "REQ-1", totalAmount: 100, currency: "INR", customFieldAnswers: null }, ...x });
 test("sending: only once someone has approved what the order is for", () => {
-  const r = (status: string) => ({ id: "r", status, requisitionNumber: "REQ-1" });
-  assert.equal(approvalOf(null), "needed");
-  for (const s of ["APPROVED", "PO_CREATED"]) { assert.equal(approvalOf(r(s)), "given"); assert.equal(sendBlocker(r(s)), null); }
-  for (const s of ["SUBMITTED", "MANAGER_APPROVAL", "DIRECTOR_APPROVAL", "PROCUREMENT_REVIEW", "FINANCE_APPROVAL"]) assert.equal(approvalOf(r(s)), "waiting");
-  for (const s of ["DRAFT", "REJECTED", "CANCELLED", "SOMETHING_NEW"]) assert.equal(approvalOf(r(s)), "refused");
-  assert.match(sendBlocker(null)!, /ask for approval/); assert.match(sendBlocker(r("SUBMITTED"))!, /waiting for approval in REQ-1/); assert.match(sendBlocker(r("REJECTED"))!, /can't be sent/);
+  assert.equal(approvalOf(sent(null)), "needed");
+  for (const s of ["APPROVED", "PO_CREATED"]) { assert.equal(approvalOf(sent(s)), "given"); assert.equal(sendBlocker(sent(s)), null); }
+  for (const s of ["SUBMITTED", "MANAGER_APPROVAL", "DIRECTOR_APPROVAL", "PROCUREMENT_REVIEW", "FINANCE_APPROVAL"]) assert.equal(approvalOf(sent(s)), "waiting");
+  for (const s of ["DRAFT", "REJECTED", "CANCELLED", "SOMETHING_NEW"]) assert.equal(approvalOf(sent(s)), "refused");
+  assert.match(sendBlocker(sent(null))!, /ask for approval/); assert.match(sendBlocker(sent("SUBMITTED"))!, /waiting for approval in REQ-1/); assert.match(sendBlocker(sent("REJECTED"))!, /can't be sent/);
   assert.equal(isDirect({ _directOrder: true }), true); assert.equal(isDirect({ size: "L" }), false); assert.equal(isDirect(null), false);
 });
+test("an order dearer than its request needs someone to agree to that total", () => {
+  const o = (x: object) => sent("PO_CREATED", x), over = { totalAmount: 100.02 };
+  assert.equal(approvalOf(o({ totalAmount: 100.01 })), "given", "a paisa of rounding"); assert.equal(approvalOf(o({ totalAmount: 60 })), "given");
+  assert.equal(approvalOf(o(over)), "needed"); assert.equal(approvalOf(o({ ...over, changes: [{ id: "c" }] })), "waiting");
+  assert.equal(approvalOf(o({ ...over, approvedTotal: 100.02 })), "given"); assert.equal(approvalOf(o({ ...over, approvedTotal: 100 })), "needed", "agreed to a lower total");
+  assert.equal(approvalOf(o({ currency: "USD" })), "needed", "another currency"); assert.match(sendBlocker(o(over))!, /costs more than REQ-1/);
+  assert.equal(approvalOf(sent("REJECTED", { ...over, approvedTotal: 200 })), "refused");
+});
 test("an order waiting for approval says so, and sending comes after", () => {
-  const o = (status: string | null) => order({ status: "DRAFT", issuedAt: null, requisition: status && { id: "r", status, requisitionNumber: "REQ-1" } });
-  const states = (status: string | null) => orderJourney(o(status), false, now).map(i => `${i.key}:${i.state}`).join(" ");
-  assert.equal(states("MANAGER_APPROVAL"), "raised:done approved:now sent:next confirmed:next delivered:next");
-  assert.equal(states(null), "raised:done approved:now sent:next confirmed:next delivered:next");
+  const o = (status: string | null, x: object = {}) => order({ status: "DRAFT", issuedAt: null, ...sent(status, x) });
+  const states = (...a: [string | null, object?]) => orderJourney(o(...a), false, now).map(i => `${i.key}:${i.state}`).join(" ");
+  const waiting = "raised:done approved:now sent:next confirmed:next delivered:next";
+  assert.equal(states("MANAGER_APPROVAL"), waiting); assert.equal(states(null), waiting); assert.equal(states("PO_CREATED", { totalAmount: 200 }), waiting);
   assert.equal(states("PO_CREATED"), "raised:done sent:now confirmed:next delivered:next");
-  assert.match(orderHeadline(o("MANAGER_APPROVAL"), now), /^Waiting for approval/); assert.equal(orderHeadline(o(null), now), "Nobody has approved this yet");
+  assert.match(orderHeadline(o("MANAGER_APPROVAL"), now), /^Waiting for approval/); assert.equal(orderHeadline(o(null), now), "Nobody has approved this yet"); assert.match(orderHeadline(o("PO_CREATED", { totalAmount: 200 }), now), /^Costs more/);
 });

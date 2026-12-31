@@ -142,6 +142,12 @@ export function WithdrawChange({ poId }: { poId: string }) {
   return <><Err>{error}</Err><button disabled={busy} onClick={() => run("withdraw", { url: `/api/purchase-orders/${poId}/change`, body: { decision: "WITHDRAW" } })} className={`mt-4 ${secondary}`}>Withdraw the change</button></>;
 }
 
+/** For an unsent order that costs more than was approved, when nobody has been asked yet. */
+export function AskToAgree({ poId }: { poId: string }) {
+  const { run, error, busy } = useAction();
+  return <><Err>{error}</Err><button disabled={busy} onClick={() => run("ask", { url: `/api/purchase-orders/${poId}/ask`, body: {} })} className={`mt-4 ${primary}`}>{busy ? "Asking…" : "Ask for approval"}</button></>;
+}
+
 /** Cancelling can't be undone, so it asks for a reason first and says who will be told. */
 export function CancelOrder({ poId, tells }: { poId: string; tells: string | null }) {
   const { run, error, setError, busy } = useAction();

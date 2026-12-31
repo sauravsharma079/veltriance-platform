@@ -6,18 +6,38 @@ import { IN_APPROVAL } from "@/lib/requisition-status";
 export const DIRECT_ORDER = "_directOrder";
 export const isDirect = (answers: unknown): boolean => !!(answers as Record<string, unknown> | null | undefined)?.[DIRECT_ORDER];
 
+type Order = {
+  totalAmount: unknown; currency: string; approvedTotal: unknown; /** Those still waiting. */ changes: { id: string }[];
+  requisition: { status: string; requisitionNumber: string; totalAmount: unknown; currency: string; customFieldAnswers: unknown } | null;
+};
+/** What has to be loaded with an order to know this. */
+export const WITH_APPROVAL = {
+  totalAmount: true, currency: true, approvedTotal: true, changes: { where: { status: "PENDING" }, select: { id: true }, take: 1 },
+  requisition: { select: { id: true, title: true, status: true, requisitionNumber: true, totalAmount: true, currency: true, customFieldAnswers: true } },
+} as const;
+
+/** It costs more than its request was approved for, or is in another currency, so that approval doesn't cover it. */
+export function isOver(o: Pick<Order, "totalAmount" | "currency" | "requisition">): boolean {
+  const r = o.requisition;
+  return !!r && !isDirect(r.customFieldAnswers) && (o.currency !== r.currency || Math.round(Number(o.totalAmount) * 100) > Math.round(Number(r.totalAmount) * 100) + 1);
+}
+
 /** given: it can be sent. needed: nobody has been asked. waiting: they have. refused: they said no, or it was withdrawn. */
 export type OrderApproval = "given" | "needed" | "waiting" | "refused";
-export function approvalOf(request: { status: string } | null | undefined): OrderApproval {
-  if (!request) return "needed";
-  if (request.status === "APPROVED" || request.status === "PO_CREATED") return "given";
-  return (IN_APPROVAL as readonly string[]).includes(request.status) ? "waiting" : "refused";
+export function approvalOf(o: Order): OrderApproval {
+  if (!o.requisition) return "needed";
+  if ((IN_APPROVAL as readonly string[]).includes(o.requisition.status)) return "waiting";
+  if (o.requisition.status !== "APPROVED" && o.requisition.status !== "PO_CREATED") return "refused";
+  // Someone has since agreed to this very total.
+  if (!isOver(o) || (o.approvedTotal !== null && Number(o.approvedTotal) >= Number(o.totalAmount))) return "given";
+  return o.changes.length > 0 ? "waiting" : "needed";
 }
-export function sendBlocker(request: { status: string; requisitionNumber: string } | null | undefined): string | null {
-  switch (approvalOf(request)) {
-    case "needed": return "Nobody has approved this order yet. Open it and ask for approval first";
-    case "waiting": return `This order is waiting for approval in ${request!.requisitionNumber}. It can go out once that's approved`;
-    case "refused": return `${request!.requisitionNumber} wasn't approved, so this order can't be sent`;
+export function sendBlocker(o: Order): string | null {
+  const over = isOver(o), number = o.requisition?.requisitionNumber;
+  switch (approvalOf(o)) {
+    case "needed": return over ? `This order costs more than ${number} was approved for. Open it and ask for approval first` : "Nobody has approved this order yet. Open it and ask for approval first";
+    case "waiting": return over ? `This order costs more than ${number} was approved for, and someone is still deciding whether to agree` : `This order is waiting for approval in ${number}. It can go out once that's approved`;
+    case "refused": return `${number} wasn't approved, so this order can't be sent`;
     default: return null;
   }
 }

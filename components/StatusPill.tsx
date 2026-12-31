@@ -15,9 +15,9 @@ function Pill({ status, words }: { status: string; words: Record<string, { label
   return <TonePill {...s} />;
 }
 export const RequisitionStatusPill = ({ status }: { status: string }) => <Pill status={status} words={REQUISITION_STATUS} />;
-/** With its request (null when it has none), an unsent order also says whether it may go out yet. */
-export function OrderStatusPill({ status, request }: { status: string; request?: { status: string } | null }) {
-  const approval = status === "DRAFT" && request !== undefined ? approvalOf(request) : "given";
+/** With the whole order, an unsent one also says whether it may go out yet. */
+export function OrderStatusPill({ status, order }: { status: string; order?: Parameters<typeof approvalOf>[0] }) {
+  const approval = status === "DRAFT" && order ? approvalOf(order) : "given";
   return approval === "waiting" ? <TonePill label="In approval" tone="waiting" /> : approval === "needed" ? <TonePill label="Needs approval" tone="waiting" /> : <Pill status={status} words={ORDER_STATUS} />;
 }
 export const InvoiceStatusPill = ({ status }: { status: string }) => <Pill status={status} words={INVOICE_STATUS} />;

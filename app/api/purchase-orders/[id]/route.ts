@@ -7,7 +7,7 @@ import { moduleGuard } from "@/lib/licensing";
 import { logAudit } from "@/lib/audit";
 import { getMemberOrganization } from "@/lib/tenant";
 import { purchaseOrderScope } from "@/lib/permissions";
-import { isDirect } from "@/lib/order-approval";
+import { isDirect, isOver, WITH_APPROVAL } from "@/lib/order-approval";
 import { problem } from "@/lib/errors";
 import { failed } from "@/lib/api-error";
 
@@ -94,12 +94,12 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
     const data = parsed.data;
 
-    const existing = await prisma.purchaseOrder.findFirst({ where: { id, organizationId: org.id }, select: { id: true, poNumber: true, status: true, supplierId: true, requisition: { select: { customFieldAnswers: true } } } });
+    const existing = await prisma.purchaseOrder.findFirst({ where: { id, organizationId: org.id }, select: { id: true, poNumber: true, status: true, supplierId: true, ...WITH_APPROVAL } });
     if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
     if (existing.status !== "DRAFT")
       return NextResponse.json({ error: `A ${existing.status} PO can't be edited directly — use a change order instead` }, { status: 422 });
 
-    if (data.supplierId && existing.supplierId && data.supplierId !== existing.supplierId && isDirect(existing.requisition?.customFieldAnswers)) return NextResponse.json({ error: "The supplier is part of what's being approved, so it can't be swapped. Cancel this order and write another" }, { status: 422 });
+    if (data.supplierId && existing.supplierId && data.supplierId !== existing.supplierId && (isDirect(existing.requisition?.customFieldAnswers) || isOver(existing))) return NextResponse.json({ error: "The supplier is part of what's being approved, so it can't be swapped. Cancel this order and write another" }, { status: 422 });
 
     // What a newly chosen supplier brings with them; anything typed in the same request wins.
     let carried: Prisma.PurchaseOrderUncheckedUpdateInput = {};

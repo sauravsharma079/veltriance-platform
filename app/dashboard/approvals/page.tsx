@@ -12,7 +12,7 @@ import { hasModule } from "@/lib/licensing";
 import { prisma } from "@/lib/prisma";
 import { STAGE } from "@/lib/requisition-journey";
 import { getCurrentUser } from "@/lib/supabase/server";
-import { contractsFor, orderChangesFor } from "@/lib/today";
+import { changeWords, contractsFor, orderChangesFor } from "@/lib/today";
 
 const DAY = 86_400_000, SLOW = 3 * DAY;
 const row = "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-5 px-5 py-4 transition-colors hover:bg-brand-soft";
@@ -45,7 +45,7 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
   const waiting = queue.map(s => ({ s, r: s.requisition, since: reached.get(s.requisitionId) ?? s.requisition.submittedAt ?? s.createdAt, away: s.approverId === me.id ? undefined : covering.find(c => c.id === s.approverId)?.name }))
     .sort((a, b) => a.since.getTime() - b.since.getTime());
   const others = [
-    ...changes.map(c => ({ id: c.id, href: `/dashboard/purchase-orders/${c.purchaseOrderId}`, title: `Bigger order: ${c.purchaseOrder.poNumber}${c.purchaseOrder.supplier ? ` from ${c.purchaseOrder.supplier.name}` : ""}`, detail: `${c.requestedBy.name} wants to raise the total`, amount: money(Number(c.totalAfter), c.purchaseOrder.currency), since: c.createdAt })),
+    ...changes.map(c => ({ id: c.id, href: `/dashboard/purchase-orders/${c.purchaseOrderId}`, ...changeWords(c), amount: money(Number(c.totalAfter), c.purchaseOrder.currency), since: c.createdAt })),
     ...contracts.map(c => ({ id: c.id, href: `/dashboard/contracts/${c.id}`, title: c.title, detail: `Contract ${c.contractNumber}`, amount: null, since: c.updatedAt })),
   ].sort((a, b) => a.since.getTime() - b.since.getTime());
 

@@ -27,7 +27,8 @@ export async function releaseHeldOrders(opts: { organizationId: string; supplier
     const owner = await prisma.user.findFirst({ where: { id: opts.actor.id ?? e.ownerId, organizationId }, select: { id: true, name: true } });
     if (!owner) { left++; continue; }
     const r = await createPoFromAward({ org: e.organization, profile: owner, id: e.id });
-    if (r.status === 201) sent++; else left++;
+    // One dearer than was approved is raised, but waits for someone to agree to it.
+    if (r.status === 201 && (r.json as { purchaseOrder: { status: string } }).purchaseOrder.status === "SENT") sent++; else left++;
   }
 
   const held = await prisma.purchaseOrder.findMany({

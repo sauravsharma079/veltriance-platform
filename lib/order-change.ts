@@ -6,6 +6,7 @@ import { sendEmail } from "@/lib/email";
 import { money } from "@/lib/format";
 import { LIVE_ORDER } from "@/lib/order-status";
 import { IN_APPROVAL } from "@/lib/requisition-status";
+import { sendPurchaseOrder } from "@/lib/po-send";
 import { planRevision, reviseOrder, type Revision } from "@/lib/po-revise";
 
 /** An order may grow this much beyond what was approved before someone else has to agree. */
@@ -59,20 +60,22 @@ export async function changeOrder(opts: { organizationId: string; actor: Person;
 
 export async function decideChange(opts: { organizationId: string; actor: Person; poId: string; decision: "APPROVE" | "REJECT" | "WITHDRAW"; comment?: string }): Promise<Result> {
   const { organizationId, actor, poId, decision } = opts;
-  const change = await prisma.orderChange.findFirst({ where: { purchaseOrderId: poId, organizationId, status: "PENDING" }, include: { purchaseOrder: { select: { poNumber: true } }, requestedBy: { select: { id: true, name: true, email: true } } } });
+  const change = await prisma.orderChange.findFirst({ where: { purchaseOrderId: poId, organizationId, status: "PENDING" }, include: { purchaseOrder: { select: { poNumber: true, status: true, routingMethod: true, supplier: { select: { name: true } }, lineItems: { select: { lineTotal: true } } } }, requestedBy: { select: { id: true, name: true, email: true } } } });
   if (!change) return { status: 409, json: { error: "This change has already been decided" } };
   let soleAdmin = false;
   if (decision === "WITHDRAW") {
     if (actor.role !== "PROCUREMENT" && actor.role !== "ADMIN") return { status: 403, json: { error: "Only the buying team can withdraw this" } };
   } else {
     const who = await changeApprovers(change); soleAdmin = who.soleAdmin;
-    if (!who.people.some(p => p.id === actor.id)) return { status: 403, json: { error: change.requestedById === actor.id ? "You asked for this change, so someone else has to approve it" : "You can't approve this change" } };
+    if (!who.people.some(p => p.id === actor.id)) return { status: 403, json: { error: change.requestedById === actor.id ? change.purchaseOrder.status === "DRAFT" ? "This is your own order, so someone else has to agree to it" : "You asked for this change, so someone else has to approve it" : "You can't approve this change" } };
     if (decision === "REJECT" && (opts.comment ?? "").trim().length < 3) return { status: 422, json: { error: "Please say why you're rejecting it" } };
   }
 
   const status = decision === "APPROVE" ? "APPROVED" : decision === "REJECT" ? "REJECTED" : "WITHDRAWN";
   const claimed = await prisma.orderChange.updateMany({ where: { id: change.id, status: "PENDING" }, data: { status, decidedById: actor.id, decidedAt: new Date(), comment: opts.comment?.trim() || null } });
   if (claimed.count === 0) return { status: 409, json: { error: "This change has already been decided" } };
+
+  if (change.purchaseOrder.status === "DRAFT" && decision !== "WITHDRAW") return settleHigherOrder({ change, actor, decision, comment: opts.comment?.trim(), soleAdmin });
 
   if (decision === "APPROVE") {
     const r = await reviseOrder({ organizationId, actor: change.requestedBy, poId, revision: unpack(change.revision), approvedTotal: Number(change.totalAfter) });
@@ -86,6 +89,32 @@ export async function decideChange(opts: { organizationId: string; actor: Person
     if (change.requestedBy.id !== actor.id) await sendEmail({ to: change.requestedBy.email, subject: `Your change to ${change.purchaseOrder.poNumber} was ${decision === "APPROVE" ? "approved" : "not approved"}`, text: `Hello ${change.requestedBy.name},\n\n${decision === "APPROVE" ? `${actor.name} approved your change to ${change.purchaseOrder.poNumber}, and the supplier has the new version.` : `${actor.name} didn't approve your change to ${change.purchaseOrder.poNumber}, so the order stays as it was.\n\nTheir reason: ${opts.comment}`}` }).catch(() => {});
   } else await logAudit({ organizationId, userId: actor.id, userName: actor.name, action: "CANCELLED", entity: "PURCHASE_ORDER", entityId: poId, entityLabel: `change to ${change.purchaseOrder.poNumber}`, details: { orderChange: change.id } });
   return { status: 200, json: { ok: true } };
+}
+
+type Decided = { id: string; organizationId: string; purchaseOrderId: string; totalAfter: unknown; requestedBy: { id: string; name: string; email: string }; purchaseOrder: { poNumber: string; routingMethod: string; supplier: { name: string } | null; lineItems: { lineTotal: unknown }[] } };
+/** Someone has decided on an unsent order that costs more than was approved. It goes out as it is, or not at all. */
+async function settleHigherOrder({ change, actor, decision, comment, soleAdmin }: { change: Decided; actor: Person; decision: "APPROVE" | "REJECT"; comment?: string; soleAdmin: boolean }): Promise<Result> {
+  const { organizationId, purchaseOrderId: poId, purchaseOrder: po, requestedBy: buyer } = change, supplier = po.supplier?.name ?? "the supplier";
+  const tell = (subject: string, text: string) => (buyer.id === actor.id ? null : sendEmail({ to: buyer.email, subject, text: `Hello ${buyer.name},\n\n${text}` }).catch(() => {}));
+  const audit = (action: "APPROVED" | "REJECTED") => logAudit({ organizationId, userId: actor.id, userName: actor.name, action, entity: "PURCHASE_ORDER", entityId: poId, entityLabel: po.poNumber, details: { aboveApproved: true, total: Number(change.totalAfter), comment, ...(soleAdmin && { selfApproved: true, note: "No other approver was available" }) } });
+
+  if (decision === "REJECT") {
+    await audit("REJECTED");
+    const r = await cancelOrder({ organizationId, actor, poId, reason: `Costs more than was approved. ${actor.name}: ${comment}`.slice(0, 500) });
+    if (r.status !== 200) return r;
+    await tell(`${po.poNumber} was not approved`, `${actor.name} didn't agree to ${po.poNumber}, which costs more than was approved, so it has been cancelled. Nothing was sent to ${supplier}.\n\nTheir reason: ${comment}`);
+    return { status: 200, json: { ok: true } };
+  }
+  const agreed = await prisma.purchaseOrder.updateMany({ where: { id: poId, status: "DRAFT" }, data: { approvedTotal: Number(change.totalAfter) } });
+  if (agreed.count === 0) return { status: 409, json: { error: "This order was just changed by someone else. Reload the page" } };
+  await audit("APPROVED");
+  // An item without a price, or an order the buyer sends themselves, still needs the buyer.
+  const ready = po.routingMethod !== "MANUAL" && po.lineItems.every(l => Number(l.lineTotal) > 0);
+  const sent = ready ? await sendPurchaseOrder({ poId, organizationId, actorName: buyer.name, actorId: buyer.id }) : null;
+  const gone = !!sent && !("error" in sent);
+  if (sent && "error" in sent) console.error("[award] agreed order not sent, left as DRAFT:", sent.error);
+  await tell(`${po.poNumber} was approved`, `${actor.name} agreed to ${po.poNumber}, ${gone ? `and it has been sent to ${supplier}.` : `but it hasn't gone to ${supplier} yet. Open the order to send it.`}`);
+  return { status: 200, json: { ok: true, sent: gone } };
 }
 
 const CANCELLABLE = ["DRAFT", "SENT", "ACKNOWLEDGED"];

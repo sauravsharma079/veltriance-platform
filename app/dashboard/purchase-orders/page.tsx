@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { OrderStatusPill } from "@/components/StatusPill";
 import { ago, money } from "@/lib/format";
 import { daysLate } from "@/lib/order-journey";
+import { WITH_APPROVAL } from "@/lib/order-approval";
 import { IN_APPROVAL } from "@/lib/requisition-status";
 import { orderScopeFor } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
@@ -13,8 +14,8 @@ const LIMIT = 100;
 const LIVE: POStatus[] = ["SENT", "ACKNOWLEDGED", "PARTIALLY_RECEIVED"];
 const VIEWS: { key: string; label: string; where?: Prisma.PurchaseOrderWhereInput }[] = [
   { key: "all", label: "All" },
-  { key: "approval", label: "In approval", where: { status: "DRAFT", requisition: { status: { in: [...IN_APPROVAL] } } } },
-  { key: "send", label: "To send", where: { status: "DRAFT", OR: [{ requisitionId: null }, { requisition: { status: { notIn: [...IN_APPROVAL] } } }] } },
+  { key: "approval", label: "In approval", where: { status: "DRAFT", OR: [{ requisition: { status: { in: [...IN_APPROVAL] } } }, { changes: { some: { status: "PENDING" } } }] } },
+  { key: "send", label: "To send", where: { status: "DRAFT", changes: { none: { status: "PENDING" } }, OR: [{ requisitionId: null }, { requisition: { status: { notIn: [...IN_APPROVAL] } } }] } },
   { key: "waiting", label: "Awaiting delivery", where: { status: { in: LIVE } } },
   { key: "late", label: "Late", where: { status: { in: LIVE } } },
   { key: "done", label: "Delivered", where: { status: { in: ["RECEIVED", "CLOSED"] } } },
@@ -32,7 +33,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
 
   const late = view.key === "late";
   const [rows, counts] = await Promise.all([
-    prisma.purchaseOrder.findMany({ where: where(view), orderBy: late ? { expectedDelivery: "asc" } : { createdAt: "desc" }, take: LIMIT, select: { id: true, poNumber: true, status: true, currency: true, totalAmount: true, createdAt: true, issuedAt: true, expectedDelivery: true, supplier: { select: { name: true } }, requisition: { select: { title: true, status: true } } } }),
+    prisma.purchaseOrder.findMany({ where: where(view), orderBy: late ? { expectedDelivery: "asc" } : { createdAt: "desc" }, take: LIMIT, select: { id: true, poNumber: true, status: true, createdAt: true, issuedAt: true, expectedDelivery: true, supplier: { select: { name: true } }, ...WITH_APPROVAL } }),
     Promise.all(VIEWS.map(v => prisma.purchaseOrder.count({ where: where(v) }))),
   ]);
   const count = (v: (typeof VIEWS)[number]) => counts[VIEWS.indexOf(v)];
@@ -61,7 +62,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                     <span className={`block truncate text-sm font-medium ${p.supplier ? "text-gray-900" : "text-amber-800"}`}>{p.supplier?.name ?? "No supplier chosen"}</span>
                     <span className="block truncate text-xs text-gray-500">{[p.poNumber, p.requisition?.title].filter(Boolean).join(" · ")}</span>
                   </span>
-                  <span className="order-last col-span-2 flex items-center gap-2.5 md:order-none md:col-span-1"><OrderStatusPill status={p.status} request={p.requisition} />{l > 0 && <span className="text-xs font-medium text-red-700">{l} day{l === 1 ? "" : "s"} late</span>}</span>
+                  <span className="order-last col-span-2 flex items-center gap-2.5 md:order-none md:col-span-1"><OrderStatusPill status={p.status} order={p} />{l > 0 && <span className="text-xs font-medium text-red-700">{l} day{l === 1 ? "" : "s"} late</span>}</span>
                   <span className="text-right"><span className="block text-sm text-gray-900">{money(Number(p.totalAmount), p.currency)}</span><span className="block text-xs text-gray-500">{ago(p.issuedAt ?? p.createdAt)}</span></span>
                 </Link>
               </li>

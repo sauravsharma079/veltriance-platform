@@ -4,10 +4,12 @@ import { logAudit } from "@/lib/audit";
 import { TRANSITIONS, closeOverdueEvents } from "@/lib/sourcing";
 import { sendBidInvite, type BidInvite } from "@/lib/sourcing-invites";
 import { withNumber } from "@/lib/numbering";
+import { askAboutHigherOrder } from "@/lib/award-approval";
 import { mayRelease } from "@/lib/intake/release";
+import { approvalOf, WITH_APPROVAL } from "@/lib/order-approval";
 import { sendPurchaseOrder } from "@/lib/po-send";
 import { registerNewVendor, vendorReadiness } from "@/lib/vendors";
-import { tellRequester } from "@/lib/requester-notify";
+import { type Held, tellRequester } from "@/lib/requester-notify";
 
 // The business rules behind the sourcing lifecycle, kept out of the route files so they
 // can be exercised directly (the routes just add auth, licence checks and HTTP).
@@ -88,8 +90,11 @@ export async function transitionEvent(opts: Actor & { id: string; action: "publi
   let purchaseOrderId: string | null = null;
   if (action === "award" && event.requisitionId) {
     const po = await createPoFromAward({ org, profile, id });
-    if (po.status === 201) purchaseOrderId = (po.json as { purchaseOrder: { id: string } }).purchaseOrder.id;
-    else warnings.push(`The purchase order wasn't raised automatically: ${(po.json as { error?: string }).error ?? "unknown reason"}`);
+    if (po.status === 201) {
+      const made = po.json as { purchaseOrder: { id: string }; note?: string };
+      purchaseOrderId = made.purchaseOrder.id;
+      if (made.note) warnings.push(made.note);
+    } else warnings.push(`The purchase order wasn't raised automatically: ${(po.json as { error?: string }).error ?? "unknown reason"}`);
   }
   return { status: 200, json: { status: rule.to, invites, warnings, purchaseOrderId } };
 }
@@ -184,7 +189,7 @@ export async function createPoFromAward(opts: Actor & { id: string }): Promise<R
           deliveryAddress: event.deliveryLocation, expectedDelivery: event.requiredDate ?? undefined,
           routingMethod: winner.supplier!.poTransmissionMethod ?? "EMAIL", cxmlEndpoint: winner.supplier!.cxmlEndpoint ?? undefined,
           supplierEmail: winner.email, paymentTerms: bid.paymentTerms ?? winner.supplier!.paymentTerms ?? undefined,
-          notes: `Awarded from ${event.eventNumber}: ${event.title}.${event.awardReason ? ` Rationale: ${event.awardReason}` : ""}`,
+          notes: `Awarded from ${event.eventNumber}: ${event.title}`, // The supplier reads this, so why they were chosen stays on the sourcing event.
           lineItems: {
             create: event.items.map(it => {
               const line = bid.lines.find(l => l.itemId === it.id);
@@ -199,19 +204,27 @@ export async function createPoFromAward(opts: Actor & { id: string }): Promise<R
       return created;
     }));
     await logAudit({ organizationId: org.id, userId: profile.id, userName: profile.name, action: "CREATED", entity: "PURCHASE_ORDER", entityId: po.id, entityLabel: po.poNumber, details: { fromSourcing: event.eventNumber } });
+    let note: string | undefined;
     if (linkReq) {
       const req = await prisma.requisition.findUnique({ where: { id: linkReq }, select: { id: true, requisitionNumber: true, title: true, totalAmount: true, requestor: { select: { name: true, email: true } } } });
       await prisma.requisition.update({ where: { id: linkReq }, data: { status: "PO_CREATED" } }).catch(() => {});
       // Choosing the winner was the decision. Within what was approved, the order goes straight out; above it, someone looks first.
       const lineItems = await prisma.purchaseOrderLineItem.findMany({ where: { purchaseOrderId: po.id }, select: { lineTotal: true } });
-      if (req && mayRelease({ totalAmount: po.totalAmount, requisition: req, lineItems })) {
+      const held: Held[] = [];
+      const status = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: po.id }, select: WITH_APPROVAL });
+      if (approvalOf(status) !== "given") {
+        // Dearer than what was approved: choosing the winner doesn't settle that, someone else does.
+        held.push({ why: "higher" });
+        const asked = await askAboutHigherOrder({ organizationId: org.id, actor: profile, poId: po.id });
+        note = asked.json.error ?? "The order costs more than was approved, so it goes to the supplier once someone else agrees to it.";
+      } else if (req && mayRelease({ totalAmount: po.totalAmount, requisition: req, lineItems })) {
         const sent = await sendPurchaseOrder({ poId: po.id, organizationId: org.id, actorName: profile.name, actorId: profile.id });
         if ("error" in sent) console.error("[award] order not sent, left as DRAFT:", sent.error);
         else po.status = "SENT";
       }
-      if (req) await tellRequester(req, "ordered", { poNumber: po.poNumber });
+      if (req) await tellRequester(req, "ordered", { poNumber: po.poNumber, held });
     }
-    return { status: 201, json: { purchaseOrder: po } };
+    return { status: 201, json: { purchaseOrder: po, note } };
   } catch (e) {
     if (e instanceof Error && e.message === "ALREADY_CREATED") return { status: 409, json: { error: "A purchase order was already created from this award" } };
     throw e;

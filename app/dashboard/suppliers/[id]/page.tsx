@@ -14,6 +14,7 @@ import { applicableQuestions, computeChecklist, type ChecklistItem } from "@/lib
 import { DOC_TYPE_LABELS, requirementsFor } from "@/lib/onboarding-requirements";
 import { LIVE_ORDER } from "@/lib/order-status";
 import { canEditSupplier, orderScopeFor } from "@/lib/permissions";
+import { WITH_APPROVAL } from "@/lib/order-approval";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/supabase/server";
 import { supplierHeadline, supplierJourney } from "@/lib/supplier-journey";
@@ -43,7 +44,7 @@ export default async function SupplierPage({ params }: { params: Promise<{ id: s
   const own = pending && manage ? ownChange(s, profile.id) : null;
   const [questions, orders, openOrders, findings, exceptions, contracts, people, logs, erp, others] = await Promise.all([
     risk && pending ? applicableQuestions(organization.id, s) : [],
-    prisma.purchaseOrder.findMany({ where: mine, orderBy: { createdAt: "desc" }, take: 5, select: { id: true, poNumber: true, status: true, currency: true, totalAmount: true, createdAt: true, requisition: { select: { title: true, status: true } } } }),
+    prisma.purchaseOrder.findMany({ where: mine, orderBy: { createdAt: "desc" }, take: 5, select: { id: true, poNumber: true, status: true, createdAt: true, ...WITH_APPROVAL } }),
     prisma.purchaseOrder.count({ where: { ...mine, status: { in: LIVE_ORDER as never } } }),
     insight ? prisma.riskFinding.findMany({ where: { supplierId: s.id }, orderBy: [{ createdAt: "desc" }], take: 30, include: { owner: { select: { name: true } } } }) : [],
     insight ? prisma.riskException.findMany({ where: { supplierId: s.id }, orderBy: { createdAt: "desc" }, take: 20, include: { requestedBy: { select: { name: true } }, approvedBy: { select: { name: true } } } }) : [],
@@ -177,7 +178,7 @@ export default async function SupplierPage({ params }: { params: Promise<{ id: s
                 {orders.map(o => (
                   <li key={o.id}><Link href={`/dashboard/purchase-orders/${o.id}`} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 py-3 text-sm hover:bg-brand-soft">
                     <span className="min-w-0"><span className="block truncate font-medium text-gray-900">{o.requisition?.title ?? o.poNumber}</span><span className="block truncate text-gray-500">{[o.requisition && o.poNumber, ago(o.createdAt)].filter(Boolean).join(" · ")}</span></span>
-                    <span className="text-right"><span className="block text-gray-900">{money(Number(o.totalAmount), o.currency)}</span><OrderStatusPill status={o.status} request={o.requisition} /></span>
+                    <span className="text-right"><span className="block text-gray-900">{money(Number(o.totalAmount), o.currency)}</span><OrderStatusPill status={o.status} order={o} /></span>
                   </Link></li>
                 ))}
               </List>
