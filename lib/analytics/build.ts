@@ -131,7 +131,7 @@ export function buildReport(f: Facts): Report {
   const spread: [string, (d: number) => boolean][] = [["Same day", d => d < 1], ["1 to 2 days", d => d >= 1 && d < 3], ["3 to 5 days", d => d >= 3 && d < 6], ["6 to 10 days", d => d >= 6 && d < 11], ["Over 10 days", d => d >= 11]];
   const waits = asked.now.filter(r => r.decided && !r.automatic).map(r => (r.decided!.getTime() - r.at.getTime()) / DAY), quick = waits.filter(d => d < 3).length;
   const reached = [["Submitted", asked.now.length], ["Approved", yes(asked.now).length], ["Ordered", asked.now.filter(r => r.ordered).length], ["Delivered", asked.now.filter(r => r.delivered).length]] as const, refused = asked.now.filter(r => r.status === "REJECTED").length;
-  const SOURCE: [string, string, Shade][] = [["CHATBOT", "Said in their own words", "main"], ["FORM", "Filled in the form", "pale"], ["PUNCHOUT", "From a supplier's shop", "quiet"]];
+  const SOURCE: [string, string, Shade][] = [["CHATBOT", "In their own words", "main"], ["FORM", "On the form", "pale"], ["PUNCHOUT", "From a supplier's shop", "quiet"]];
   const ways = SOURCE.map(([k, label, shade]) => ({ label, shade, value: asked.now.filter(r => r.source === k).length })).filter(x => x.value > 0);
   add("requests", "Requests", [
     { key: "requests", label: "Requests", unit: "count", value: asked.now.length, before: asked.before.length },
@@ -142,7 +142,7 @@ export function buildReport(f: Facts): Report {
     { kind: "bars", key: "reached", title: asked.now.length ? `${Math.round((reached[2][1] / asked.now.length) * 100)}% of requests have become orders` : "No requests", what: "How far this period's requests have got", unit: "count", rows: reached.map(([label, value]) => ({ label, value, ...(asked.now.length && { note: `${Math.round((value / asked.now.length) * 100)}%` }) })) },
     waits.length > 0 && { kind: "columns", key: "waits", title: `${Math.round((quick / waits.length) * 100)}% were decided within two days`, what: "Requests, by how long they took to approve", unit: "count", series: ["Requests"], rows: spread.map(([label, is]) => ({ label, values: [waits.filter(is).length] })) },
     slow.length > 0 && { kind: "bars", key: "slow", title: slow.length > 1 ? `${slow[0].label} takes the longest` : `${slow[0].label} usually takes ${say(slow[0].value, "days", cur).toLowerCase()}`, what: "Typical time at each approval step", unit: "days", rows: slow },
-    ways.length > 0 && { kind: "parts", key: "ways", title: `${ways.reduce((a, b) => (b.value > a.value ? b : a)).label} is the most common way in`, what: "How requests were made", unit: "count", rows: ways },
+    ways.length > 0 && { kind: "parts", key: "ways", title: wayIn(ways), what: "How requests were made", unit: "count", rows: ways },
   ], `No requests were submitted in the ${span}.`);
 
   // ── Invoices
@@ -157,7 +157,7 @@ export function buildReport(f: Facts): Report {
       { key: "pay", label: "Typical time to pay", unit: "days", value: pay(paid.filter(i => inNow(i.paid!))), before: pay(paid.filter(i => inBefore(i.paid!))), note: "From the invoice's date" },
       { key: "overdue", label: "Overdue now", unit: "money", value: owed, note: s(overdue.length, "invoice") },
     ], [
-      { kind: "columns", key: "paid", title: `${m(sum(months, x => x.ordered))} paid in the ${span}`, what: "Invoiced and paid, by month", unit: "money", series: ["Invoiced", "Paid"], rows: months.map(x => ({ label: `${x.label} ${String(x.year).slice(2)}`, values: [x.asked, x.ordered] })) },
+      { kind: "columns", key: "paid", title: sum(months, x => x.ordered) ? `${m(sum(months, x => x.ordered))} paid in the ${span}` : `Nothing paid in the ${span}`, what: "Invoiced and paid, by month", unit: "money", series: ["Invoiced", "Paid"], rows: months.map(x => ({ label: `${x.label} ${String(x.year).slice(2)}`, values: [x.asked, x.ordered] })) },
       open.length > 0 && { kind: "columns", key: "ageing", title: owed ? `${m(owed)} is past its due date` : "Nothing is overdue", what: "Unpaid now, by how late it is", unit: "money", series: ["Unpaid"], rows: ([["Not due yet", a => a <= 0], ["Up to 30 days late", a => a > 0 && a <= 30], ["31 to 60 days", a => a > 30 && a <= 60], ["Over 60 days", a => a > 60]] as [string, (a: number) => boolean][]).map(([label, is]) => ({ label, values: [sum(open.filter(i => is(age(i))), i => i.amount)] })) },
       { kind: "parts", key: "outcome", title: problem.length ? `${s(problem.length, "invoice needs", "invoices need")} a person to sort out` : "No invoice is stuck", what: "This period's invoices, by how the check went", unit: "count", rows: ([["Matched", i => ACCEPTED.includes(i.status) && !i.overridden, "good"], ["Accepted by a person", i => ACCEPTED.includes(i.status) && i.overridden, "waiting"], ["Doesn't match yet", i => i.status === "EXCEPTION", "bad"], ["Not checked yet", i => i.status === "RECEIVED", "pale"], ["Rejected", i => i.status === "REJECTED", "quiet"]] as [string, (i: InvoiceFact) => boolean, Shade][]).map(([label, is, shade]) => ({ label, shade, value: invoices.now.filter(is).length })).filter(r => r.value > 0) },
     ], `No invoices arrived in the ${span}.`);
@@ -186,7 +186,9 @@ export function buildReport(f: Facts): Report {
 }
 
 const pickable = (name: string) => !/^\d+ others$/.test(name) && name !== NO_CATEGORY && name !== NO_DEPARTMENT;
-const top = (list: { name: string; pct: number }[], lead: (n: string) => string, blank = NO_CATEGORY) => { const first = list.find(x => x.name !== blank && pickable(x.name)); return !first ? "Nothing to rank yet" : `${lead(first.name)}, ${Math.round(first.pct)}%`; };
+const top = (list: { name: string; pct: number }[], lead: (n: string) => string, blank = NO_CATEGORY) => { const first = list.find(x => x.name !== blank && pickable(x.name)); return !first ? (blank === NO_DEPARTMENT ? "No department was given" : "No category was given") : `${lead(first.name)}, ${Math.round(first.pct)}%`; };
+/** "Most requests were made on the form", when it's over half of them. */
+const wayIn = (ways: { label: string; value: number }[]) => { const first = ways.reduce((a, b) => (b.value > a.value ? b : a)), all = sum(ways, w => w.value), how = first.label.charAt(0).toLowerCase() + first.label.slice(1); return `${ways.length === 1 ? "Every request was" : first.value > all / 2 ? "Most requests were" : "More requests were"} made ${how.replace("their", "people's")}${ways.length > 1 && first.value <= all / 2 ? " than any other way" : ""}`; };
 const hasData = (b: Block) => (b.kind === "bars" || b.kind === "parts" ? b.rows.some(r => r.value > 0) : b.rows.some(r => (r.values as (number | null)[]).some(v => (v ?? 0) > 0)));
 
 /** Orders added up week by week, beside the same stretch before. The line stops at today. */

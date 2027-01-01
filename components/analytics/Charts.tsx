@@ -42,7 +42,7 @@ function Plot({ ticks, top, show, children, labels }: { ticks: number[]; top: nu
       <div aria-hidden="true" className="relative h-52 w-12 shrink-0 text-right text-xs text-gray-500">{ticks.map(t => <span key={t} className="absolute right-0 translate-y-1/2 whitespace-nowrap" style={{ bottom: `${(t / top) * 100}%` }}>{show(t)}</span>)}</div>
       <div className="min-w-0 flex-1">
         <div className="relative h-52">{ticks.map(t => <span key={t} aria-hidden="true" className={`absolute inset-x-0 h-px ${t === 0 ? "bg-gray-300" : "bg-gray-100"}`} style={{ bottom: `${(t / top) * 100}%` }} />)}{children}</div>
-        <ol aria-hidden="true" className="mt-2 flex text-center text-xs leading-tight text-gray-500">{labels.map((l, i) => <li key={i} className={`min-w-0 flex-1 ${labels.length > 12 ? "overflow-visible whitespace-nowrap" : "break-words"}`}>{labels.length <= 12 || i % every === 0 ? l : ""}</li>)}</ol>
+        <ol aria-hidden="true" className="mt-2 flex text-center text-xs leading-tight text-gray-500">{labels.map((l, i) => <li key={i} className={`min-w-0 flex-1 ${labels.length > 12 ? "overflow-visible whitespace-nowrap" : "break-words"}`}>{labels.length <= 12 ? l : i % every === 0 ? <span className={(i / every) % 2 ? "max-sm:hidden" : ""}>{l}</span> : ""}</li>)}</ol>
       </div>
     </div>
   );
@@ -125,9 +125,9 @@ function Heat({ b, show }: { b: Of<"heat">; show: Show }) {
   const top = Math.max(...b.rows.flatMap(r => r.values), 1);
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[34rem] border-separate border-spacing-0.5 text-xs">
-        <thead><tr><th className="sr-only">Category</th>{b.columns.map((c, i) => <th key={i} scope="col" className="pb-1 text-center font-medium text-gray-500">{c}</th>)}</tr></thead>
-        <tbody>{b.rows.map(r => <tr key={r.label}><th scope="row" className="max-w-36 truncate pr-3 text-left text-sm font-normal text-gray-700" title={r.label}>{r.label}</th>{r.values.map((v, i) => <td key={i} title={`${r.label}, ${b.columns[i]}: ${show(v, true)}`} className={`h-9 rounded px-1 text-center transition-shadow hover:ring-2 hover:ring-brand ${HEAT[heatStep(v, top)]}`}>{v ? show(v) : "–"}</td>)}</tr>)}</tbody>
+      <table className="w-full min-w-[34rem] table-fixed border-separate border-spacing-0.5 text-xs">
+        <thead><tr><th scope="col" className="w-28 sm:w-48"><span className="sr-only">Category</span></th>{b.columns.map((c, i) => <th key={i} scope="col" className="pb-1 text-center font-medium text-gray-500">{c}</th>)}</tr></thead>
+        <tbody>{b.rows.map(r => <tr key={r.label}><th scope="row" className="truncate pr-3 text-left text-sm font-normal text-gray-700" title={r.label}>{r.label}</th>{r.values.map((v, i) => <td key={i} title={`${r.label}, ${b.columns[i]}: ${show(v, true)}`} className={`h-9 rounded px-1 text-center transition-shadow hover:ring-2 hover:ring-brand ${HEAT[heatStep(v, top)]}`}>{v ? show(v) : "–"}</td>)}</tr>)}</tbody>
       </table>
     </div>
   );

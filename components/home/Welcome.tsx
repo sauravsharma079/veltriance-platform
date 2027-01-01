@@ -29,7 +29,7 @@ export function Welcome({ name, where, needs, needsLine, examples, ask }: { name
             <label htmlFor="home-ask" className="sr-only">What do you need?</label>
             <textarea id="home-ask" ref={box} rows={2} value={text} maxLength={1500} onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }}
               placeholder="What do you need? Or ask about a request, an order or a supplier" className="block w-full resize-none bg-transparent px-3 pt-2 text-base leading-relaxed text-gray-900 outline-none placeholder:text-gray-500" />
-            <div className="flex items-end justify-between gap-3 pl-1">
+            <div className="flex mt-1.5 items-end justify-between gap-3 pl-1">
               <div className="flex min-w-0 flex-wrap gap-1.5 pb-0.5">{examples.map(x => <button key={x} type="button" onClick={() => { setText(x); box.current?.focus(); }} className="rounded-full bg-brand-soft px-3 py-1 text-left text-xs text-gray-700 transition-colors hover:bg-brand-tint hover:text-brand">{x}</button>)}</div>
               <button type="submit" disabled={!text.trim() || going} aria-label="Send" className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-brand text-white transition-colors hover:bg-brand-hover disabled:opacity-40"><ArrowUp className="size-4.5" strokeWidth={2.5} /></button>
             </div>
