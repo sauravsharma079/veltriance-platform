@@ -57,7 +57,7 @@ export function PageAgent({ role, modules }: Who) {
           <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
             {said.length === 0 ? (
               <>
-                <p className="mb-4 text-sm leading-relaxed text-gray-600">Ask about anything you can open here{area && AREAS[area].label !== "Today" ? `, starting with this page` : ""}. I&apos;ll look it up, or show you how it&apos;s done.</p>
+                <p className="mb-4 text-sm leading-relaxed text-gray-600">Ask about anything you can open here{area && area !== "today" ? `, starting with this page` : ""}. I&apos;ll look it up, or show you how it&apos;s done.</p>
                 <Suggestions qs={[...new Set([...starters(pathname, tab, who).slice(0, 4), "What can you help with?"])]} onAsk={ask} />
               </>
             ) : (

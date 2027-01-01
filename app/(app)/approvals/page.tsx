@@ -62,7 +62,7 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
 
       <div className="mt-8 grid gap-10 lg:grid-cols-[minmax(0,1fr)_19rem]">
         <div className="min-w-0 space-y-10">
-          {total === 0 && <p className="rounded-xl border border-gray-200 bg-white px-6 py-12 text-center text-sm text-gray-600">You&apos;re up to date. Anything else that needs you is on <Link href="/home" className="font-medium text-brand underline underline-offset-2">Today</Link>.</p>}
+          {total === 0 && <p className="rounded-xl border border-gray-200 bg-white px-6 py-12 text-center text-sm text-gray-600">You&apos;re up to date. Anything else that needs you is on <Link href="/home" className="font-medium text-brand underline underline-offset-2">Home</Link>.</p>}
 
           {waiting.length > 0 && (
             <section>

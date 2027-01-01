@@ -11,7 +11,7 @@ export type Page = { href: string; label: string; roles: Role[]; module?: Licens
 
 // Grouped by the job someone is doing, in the order a purchase moves.
 export const MENU: { label: string; pages: Page[] }[] = [
-  { label: "Today", pages: [{ href: "/home", label: "Today", roles: ALL, module: "INTAKE_TO_PO" }] },
+  { label: "Home", pages: [{ href: "/home", label: "Home", roles: ALL, module: "INTAKE_TO_PO" }] },
   { label: "Requests", pages: [
     { href: "/requisitions", label: "Requisitions", roles: ALL, module: "INTAKE_TO_PO" },
     { href: "/approvals", label: "My approvals", roles: ["APPROVER", "PROCUREMENT", "ADMIN"], module: "INTAKE_TO_PO" },
@@ -27,6 +27,7 @@ export const MENU: { label: string; pages: Page[] }[] = [
     { href: "/purchase-orders", label: "Purchase orders", roles: BUYERS, module: "INTAKE_TO_PO" },
     { href: "/invoices", label: "Invoices", roles: BUYERS, module: "INVOICING" },
   ] },
+  { label: "Analytics", pages: [{ href: "/analytics", label: "Analytics", roles: BUYERS, module: "INTAKE_TO_PO" }] },
   { label: "Controls", pages: [
     { href: "/agents", label: "Agents", roles: BUYERS, module: "AGENTS" },
     { href: "/policies", label: "Policies", roles: BUYERS, module: "INTAKE_TO_PO" },

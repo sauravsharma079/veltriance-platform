@@ -1,50 +1,148 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ArrowRight, Check, TrendingDown, TrendingUp } from "lucide-react";
+import { ArrowRight, Building2, Check, FileSignature, Gavel, type LucideIcon, PackagePlus, ReceiptText, ShoppingBasket, Sparkles, TrendingDown, TrendingUp } from "lucide-react";
 import { getCurrentUser } from "@/lib/supabase/server";
 import { activeModules } from "@/lib/licensing";
-import { age, ago, moneyShort as money } from "@/lib/format";
+import { age, ago, day as dayText, moneyShort as money } from "@/lib/format";
 import { axis, daysText, monthsHeadline, needsLine, PERIODS, readPeriod, shareLine, type Fact, type Period, type Share } from "@/lib/dashboard-numbers";
 import { getToday, type Handled, type NeedsYou, type Stage, type Today } from "@/lib/today";
 import { MonthsChart } from "@/components/MonthsChart";
+import { Welcome } from "@/components/home/Welcome";
+import { homeRequests, type HomeRequest, type Stretch } from "@/lib/home-requests";
+import type { LicenseModuleKey } from "@/lib/license-catalog";
+import { ALL, BUYERS, type Role } from "@/lib/nav";
+import { trialDaysLeft, TRIAL_DAYS } from "@/lib/trial";
 
 const SHOWN = 6;
 const WEEK = 7 * 86_400_000;
 
-export default async function TodayPage({ searchParams }: { searchParams: Promise<{ months?: string | string[] }> }) {
+export default async function HomePage({ searchParams }: { searchParams: Promise<{ months?: string | string[] }> }) {
   const [result, query] = await Promise.all([getCurrentUser(), searchParams]);
   if (!result?.profile) redirect("/login");
   const { profile, organization } = result, period = readPeriod(query.months);
-  const t = await getToday({ id: profile.id, role: profile.role, organizationId: organization.id }, activeModules(organization), period);
-  const buyer = profile.role === "PROCUREMENT" || profile.role === "ADMIN";
-  const flow = <Flow stages={t.stages} currency={t.currency} own={!buyer} />, side = t.needs.length > 0 || t.facts.length > 0 || !!t.handled;
+  const modules = activeModules(organization) as LicenseModuleKey[], buyer = profile.role === "PROCUREMENT" || profile.role === "ADMIN", buying = modules.includes("INTAKE_TO_PO");
+  const [t, mine] = await Promise.all([
+    getToday({ id: profile.id, role: profile.role, organizationId: organization.id }, modules, period),
+    buying ? homeRequests(organization.id, profile.id, buyer) : { own: true, rows: [] },
+  ]);
+  const flow = <Flow stages={t.stages} currency={t.currency} own={!buyer} />;
+  const starts = STARTS.filter(s => s.roles.includes(profile.role as Role) && (!s.module || modules.includes(s.module))).map(s => (!buyer && s.href === "/suppliers/new" ? { ...s, title: "Ask for a supplier", text: "Procurement checks them before you can order" } : s));
+  const side = [...(t.facts.length ? [<StandsOut key="facts" facts={t.facts} />] : []), <div key="flow">{flow}</div>, ...(t.handled ? [<HandledList key="handled" {...t.handled} />] : [])];
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 md:px-8 md:py-8">
-      <Hero t={t} buyer={buyer} />
+    <div className="mx-auto max-w-6xl space-y-8 px-4 py-6 md:px-8 md:py-8">
+      <Welcome name={profile.name.trim().split(/\s+/)[0]} where={[profile.department, organization.name].filter(Boolean).join(", ")} ask={buying} needs={t.needs.length} needsLine={needsLine(t.needs.map(i => i.action))}
+        examples={buyer ? ["10 laptops for the design team", "Which orders are late?"] : ["10 laptops for the design team", "Where are my requests?"]} />
+      {t.setup && <Trial days={trialDaysLeft(organization)} ends={organization.licenseExpiresAt} company={organization.name} />}
+      {starts.length > 0 && <Starts starts={starts} />}
       {/* A new workspace can already have something to approve, such as an uploaded supplier list. */}
       {t.setup && t.needs.length > 0 && <NeedsList needs={t.needs} />}
       {t.setup ? <Setup {...t.setup} admin={profile.role === "ADMIN"} /> : (
         <>
-          {/* With nothing to decide, the picture of where purchases stand takes the main column instead. */}
           <div className="grid items-start gap-6 lg:grid-cols-3">
-            <div className={`min-w-0 space-y-6 ${side ? "lg:col-span-2" : "lg:col-span-3"}`}>
-              {t.needs.length > 0 ? <NeedsList needs={t.needs} /> : flow}
-              {t.needs.length > 0 && t.handled && <HandledList {...t.handled} />}
+            <div className="min-w-0 space-y-6 lg:col-span-2">
+              {t.needs.length > 0 && <NeedsList needs={t.needs} />}
+              {buying && <Requests {...mine} />}
             </div>
-            {side && (
-              <div className="min-w-0 space-y-6">
-                {t.facts.length > 0 && <StandsOut facts={t.facts} />}
-                {t.needs.length > 0 ? flow : t.handled && <HandledList {...t.handled} />}
-              </div>
-            )}
+            <div className="min-w-0 space-y-6">{side}</div>
           </div>
+          <Glance t={t} buyer={buyer} />
           <Spending t={t} period={period} buyer={buyer} />
           {t.budgets.length > 0 && <Budgets budgets={t.budgets} />}
         </>
       )}
     </div>
+  );
+}
+
+// ─── Starting something new ──────────────────────────────────────────────────
+
+type Start = { icon: LucideIcon; title: string; text: string; href: string; roles: Role[]; module?: LicenseModuleKey };
+const STARTS: Start[] = [
+  { icon: Sparkles, title: "Buy something", text: "Say what you need. We ask for the rest", href: "/intake", roles: ALL, module: "INTAKE_TO_PO" },
+  { icon: ShoppingBasket, title: "Order from a catalog", text: "Agreed prices, no quotes needed", href: "/catalogs", roles: ALL, module: "INTAKE_TO_PO" },
+  { icon: Building2, title: "Add a supplier", text: "They fill in their own details online", href: "/suppliers/new", roles: ALL },
+  { icon: Gavel, title: "Ask for quotes", text: "Several suppliers, compared side by side", href: "/sourcing/new", roles: BUYERS, module: "SOURCING" },
+  { icon: FileSignature, title: "Write a contract", text: "From your own clauses, signed online", href: "/contracts/new", roles: BUYERS, module: "CONTRACTS" },
+  { icon: ReceiptText, title: "Record an invoice", text: "Checked against the order and delivery", href: "/invoices/new", roles: BUYERS, module: "INVOICING" },
+  { icon: PackagePlus, title: "Order directly", text: "You already know who, what and how much", href: "/purchase-orders/new", roles: BUYERS, module: "INTAKE_TO_PO" },
+];
+
+function Starts({ starts }: { starts: Start[] }) {
+  const shown = starts.slice(0, 6);
+  return (
+    <section aria-labelledby="start">
+      <h2 id="start" className="text-lg font-semibold text-gray-900">Start something new</h2>
+      <ul className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {shown.map(({ icon: Icon, title, text, href }) => (
+          <li key={href}>
+            <Link href={href} className="group flex h-full items-center gap-4 rounded-xl border border-gray-200 bg-white px-4 py-3.5 transition-colors hover:border-brand/40 hover:bg-brand-soft">
+              <span aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand transition-colors group-hover:bg-white"><Icon className="size-5" strokeWidth={1.75} /></span>
+              <span className="min-w-0"><span className="block text-sm font-semibold text-gray-900">{title}</span><span className="block text-sm text-gray-600">{text}</span></span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function Trial({ days, ends, company }: { days: number | null; ends: Date | null; company: string }) {
+  if (days === null || !ends) return null;
+  return (
+    <section className="rounded-xl border border-brand-tint bg-brand-soft px-5 py-4">
+      <h2 className="text-base font-semibold text-gray-900">{company}&apos;s workspace is ready</h2>
+      <p className="mt-1 text-sm leading-relaxed text-gray-700">This is a {TRIAL_DAYS}-day free trial, and every part of Ocriwa is switched on. It ends on {dayText(ends)}. Nothing is charged, and your data stays yours.</p>
+    </section>
+  );
+}
+
+// ─── Requests and how far along they are ─────────────────────────────────────
+
+function Requests({ own, rows }: { own: boolean; rows: HomeRequest[] }) {
+  return (
+    <section className="min-w-0 overflow-hidden rounded-xl border border-gray-200 bg-white">
+      <div className="flex items-baseline justify-between gap-4 px-5 pb-3 pt-5">
+        <h2 className="text-base font-semibold text-gray-900">{own ? "My requests" : "Latest requests"}</h2>
+        {rows.length > 0 && <Link href={`/requisitions${own ? "?from=me" : ""}`} className="text-sm font-medium text-brand underline-offset-2 hover:underline">See all</Link>}
+      </div>
+      {rows.length === 0 ? <p className="border-t border-gray-100 px-5 py-8 text-sm text-gray-600">You haven&apos;t asked for anything yet. Type what you need in the box above, and follow it here until it arrives.</p> : (
+        <ul className="divide-y divide-gray-100 border-t border-gray-100">
+          {rows.map(r => (
+            <li key={r.id}>
+              <Link href={`/requisitions/${r.id}`} className="block px-5 py-4 transition-colors hover:bg-brand-soft">
+                <span className="flex justify-between gap-5">
+                  <span className="min-w-0">
+                    <span className="block truncate text-xs text-gray-500">{[r.number, r.category, own ? null : r.requester].filter(Boolean).join(" · ")}</span>
+                    <span className="mt-0.5 block truncate text-sm font-semibold text-gray-900">{r.title}</span>
+                  </span>
+                  <span className="shrink-0 text-right"><span className="block text-sm font-medium text-gray-900">{r.amount > 0 ? money(r.amount, r.currency) : "No price yet"}</span><span className="block text-xs text-gray-500">{ago(r.at)}</span></span>
+                </span>
+                <Progress parts={r.stretches} />
+                <span className="mt-2 block truncate text-sm text-gray-600"><span className={`font-medium ${r.state === "stopped" ? "text-red-700" : r.state === "done" ? "text-good" : "text-gray-900"}`}>{r.now}</span>{r.detail && `. ${r.detail}`}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+const SHADE: Record<Stretch["state"], string> = { done: "bg-good", now: "bg-brand", next: "bg-gray-200", stopped: "bg-red-700" }, WORD: Record<Stretch["state"], string> = { done: "done", now: "under way", next: "still to come", stopped: "stopped" };
+/** One bar for each part this request goes through, so a longer route looks longer. */
+function Progress({ parts }: { parts: Stretch[] }) {
+  if (!parts.length) return null;
+  return (
+    <span className="mt-3 flex gap-1.5">
+      {parts.map(p => (
+        <span key={p.key} className="min-w-0 flex-1">
+          <span aria-hidden="true" className={`block h-1.5 rounded-full ${SHADE[p.state]}`} />
+          <span className={`mt-1 block truncate text-[11px] max-sm:sr-only ${p.state === "now" ? "font-medium text-brand" : "text-gray-500"}`}>{p.label}<span className="sr-only">: {WORD[p.state]}. </span></span>
+        </span>
+      ))}
+    </span>
   );
 }
 
@@ -56,18 +154,13 @@ const Card = ({ title, note, children, className = "" }: { title: string; note?:
   </section>
 );
 
-// ─── The top panel: what's waiting for you, and four figures ─────────────────
+// ─── Four figures ────────────────────────────────────────────────────────────
 
-function Hero({ t, buyer }: { t: Today; buyer: boolean }) {
-  const n = t.needs.length, f = t.figures, cur = t.currency;
+function Glance({ t, buyer }: { t: Today; buyer: boolean }) {
+  const f = t.figures, cur = t.currency;
   return (
-    <header className="overflow-hidden rounded-2xl border border-brand-tint bg-brand-soft">
-      <div className="px-5 pb-6 pt-6 md:px-7">
-        <p className="text-sm text-gray-600">{new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}</p>
-        <h1 className="mt-1 text-2xl font-semibold text-gray-900 md:text-3xl">{n === 0 ? "Nothing needs you right now" : n === 1 ? "1 thing needs you" : `${n} things need you`}</h1>
-        {n > 0 && <p className="mt-1.5 text-sm text-gray-600">{needsLine(t.needs.map(i => i.action))}</p>}
-      </div>
-      <dl className="grid grid-cols-2 border-t border-brand-tint bg-white lg:grid-cols-4">
+    <section aria-label="At a glance" className="overflow-hidden rounded-xl border border-gray-200 bg-white">
+      <dl className="grid grid-cols-2 lg:grid-cols-4">
         <Figure label={buyer ? "Waiting for approval" : "Your requests in approval"} value={money(f.waiting.value, cur)} href="/requisitions"
           note={f.waiting.count === 0 ? "No requests waiting" : `${f.waiting.count} request${f.waiting.count === 1 ? "" : "s"}${f.waiting.oldest ? `, oldest ${age(f.waiting.oldest)}` : ""}`} />
         <Figure label="Ordered this month" value={money(f.ordered.value, cur)} href={buyer ? "/purchase-orders" : "/requisitions"}
@@ -78,8 +171,8 @@ function Hero({ t, buyer }: { t: Today; buyer: boolean }) {
           ? <Figure label="Approved to pay" value={money(f.toPay.value, cur)} href="/invoices" note={f.toPay.count === 0 ? "No invoices to pay" : `${f.toPay.count} invoice${f.toPay.count === 1 ? "" : "s"}, ${f.toPay.overdue ? `${f.toPay.overdue} overdue` : "none overdue"}`} />
           : <Figure label="On its way" value={money(f.arriving.value, cur)} href={buyer ? "/purchase-orders" : "/requisitions"} note={f.arriving.count === 0 ? "No deliveries expected" : `${f.arriving.count} order${f.arriving.count === 1 ? "" : "s"}, ${f.arriving.late ? `${f.arriving.late} late` : "none late"}`} />}
       </dl>
-      {t.otherCurrencies > 0 && <p className="border-t border-brand-tint bg-white px-5 py-2.5 text-xs text-gray-500 md:px-7">Amounts are in {cur}. Records in other currencies are counted, but their value isn&apos;t added.</p>}
-    </header>
+      {t.otherCurrencies > 0 && <p className="border-t border-gray-200 px-5 py-2.5 text-xs text-gray-500 md:px-7">Amounts are in {cur}. Records in other currencies are counted, but their value isn&apos;t added.</p>}
+    </section>
   );
 }
 
@@ -87,7 +180,7 @@ const Trend = ({ up }: { up: boolean }) => { const Icon = up ? TrendingUp : Tren
 
 function Figure({ label, value, note, href }: { label: string; value: string; note: ReactNode; href?: string }) {
   return (
-    <div className="relative border-brand-tint min-w-0 px-5 py-4 transition-colors even:border-l nth-[n+3]:border-t has-[a:hover]:bg-brand-soft md:px-7 lg:border-t-0! lg:not-first:border-l">
+    <div className="relative min-w-0 border-gray-200 px-5 py-4 transition-colors even:border-l nth-[n+3]:border-t has-[a:hover]:bg-brand-soft md:px-7 lg:border-t-0! lg:not-first:border-l">
       <dt className="text-sm text-gray-600">{href ? <Link href={href} className="outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-brand">{label}</Link> : label}</dt>
       <dd className="mt-1 font-display text-2xl font-semibold tracking-tight text-gray-900 md:text-3xl">{value}</dd>
       <dd className="mt-1 text-xs text-gray-500">{note}</dd>
@@ -100,7 +193,7 @@ function Figure({ label, value, note, href }: { label: string; value: string; no
 function NeedsList({ needs }: { needs: NeedsYou[] }) {
   const now = new Date().getTime();
   return (
-    <section className="min-w-0 overflow-hidden rounded-xl border border-gray-200 bg-white">
+    <section id="waiting" className="min-w-0 scroll-mt-32 overflow-hidden rounded-xl border border-gray-200 bg-white">
       <h2 className="px-5 pb-3 pt-5 text-base font-semibold text-gray-900">Waiting on you</h2>
       <ul className="divide-y divide-gray-100 border-t border-gray-100">
         {needs.slice(0, SHOWN).map(i => (
@@ -163,9 +256,12 @@ function Spending({ t, period, buyer }: { t: Today; period: Period; buyer: boole
     <section aria-label="Spending" className="space-y-6 pt-2">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-semibold text-gray-900">{buyer ? "Spending" : "Your spending"}</h2>
-        <nav aria-label="Period" className="flex rounded-lg border border-gray-200 bg-white p-0.5 text-sm">
-          {PERIODS.map(p => <Link key={p} href={`/home?months=${p}`} scroll={false} aria-current={p === period ? "true" : undefined} className={`rounded-md px-3 py-1.5 ${p === period ? "bg-brand-tint font-medium text-brand" : "text-gray-600 hover:text-brand"}`}>{p} months</Link>)}
-        </nav>
+        <div className="flex flex-wrap items-center gap-4">
+          {buyer && <Link href="/analytics" className="text-sm font-medium text-brand underline-offset-2 hover:underline">Open Analytics</Link>}
+          <nav aria-label="Period" className="flex rounded-lg border border-gray-200 bg-white p-0.5 text-sm">
+            {PERIODS.map(p => <Link key={p} href={`/home?months=${p}`} scroll={false} aria-current={p === period ? "true" : undefined} className={`rounded-md px-3 py-1.5 ${p === period ? "bg-brand-tint font-medium text-brand" : "text-gray-600 hover:text-brand"}`}>{p} months</Link>)}
+          </nav>
+        </div>
       </div>
       <Card title={monthsHeadline(t.months, cur)}><div className="mt-4">{ticks.length > 1 ? <MonthsChart months={bars} ticks={ticks.map(v => ({ value: v, text: money(v, cur) }))} /> : <p className="py-10 text-center text-sm text-gray-500">Requests and orders will appear here month by month.</p>}</div></Card>
       {t.orderedTotal > 0 && (

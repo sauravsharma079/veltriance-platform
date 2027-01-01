@@ -57,6 +57,24 @@
   --color-asked-light: #35aacb;
   /* The lighter part of a bar, for what isn't certain yet */
   --color-ordered-pale: #a9c6e8;
+
+  /* Five strengths of one blue, for the months-and-categories chart. White text from the fourth on. */
+  --color-heat-1: #dce9f7;
+  --color-heat-2: #b5d0ed;
+  --color-heat-3: #85b0de;
+  --color-heat-4: #3672b6;
+  --color-heat-5: #184c8c;
+
+  /* The harbour on the home page (components/home/Scene.tsx). Nothing else uses these. */
+  --color-scene-far: #cfe0f2;
+  --color-scene-mid: #b3cde6;
+  --color-scene-sea: #a3c6e3;
+  --color-scene-near: #bfd9cf;
+  --color-scene-front: #a5c9bb;
+  --color-scene-tree: #7fb09f;
+  --color-scene-deep: #41618a;
+  --color-scene-warm: #e9a077;
+  --color-scene-sand: #f0d3a8;
 }
 
 @theme inline {
@@ -89,3 +107,8 @@
     color: var(--color-ink);
   }
 }
+
+/* The sky over the harbour: a warm morning, a clear day, a soft evening. Light enough at every hour for dark text on it. */
+.scene { --scene-high: #d9e9f8; --scene-low: #f6fafe; --scene-sun: #fff6dd; }
+.scene[data-part="morning"] { --scene-high: #dcebf8; --scene-low: #fdeee2; --scene-sun: #ffdfae; }
+.scene[data-part="evening"] { --scene-high: #d8dff3; --scene-low: #f9e4e2; --scene-sun: #ffcfae; }

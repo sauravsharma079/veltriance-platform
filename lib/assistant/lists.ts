@@ -338,7 +338,7 @@ export async function spending(c: Ctx, a: Ask, text: string): Promise<Found> {
     text: `${a.words.length && !f ? `I found nothing ordered for ${quoted(a.words)}, so this is everything. ` : ""}${total > 0 ? `${c.buyer ? "Orders" : "Your orders"} worth ${money(total, cur)} were placed ${when}${who}, ${some(inside.length, "order")} in all.${compare}` : `Nothing was ordered ${when}${who}.`}`,
     items: by.supplierId ? undefined : split(main).map(s => ({ label: s.name, href: s.href, value: `${money(s.value, cur)}, ${Math.round(s.pct)}%` })), facts: total > 0 ? split(second).slice(0, 4).map(s => [s.name, `${money(s.value, cur)}, ${Math.round(s.pct)}%`] as [string, string]) : undefined,
     note: others.length ? `${some(others.length, "order")} in other currencies, worth ${sums(others.map(o => ({ currency: o.currency, amount: o.totalAmount })))}, ${others.length === 1 ? "is" : "are"} not included.` : c.buyer ? undefined : "This covers what was ordered for you. Procurement sees the whole workspace.",
-    links: [{ label: "Open Today", href: "/home" }], next: [main === groups[1] ? "Who are our top suppliers?" : "What did we spend by category?", p === "last-month" ? "How much have we spent this year?" : "How much did we spend last month?", ...(c.buyer ? ["How much budget is left?"] : [])], about: { area: "spending", ...(by.supplierId && a.record && { record: a.record }) },
+    links: [c.buyer ? { label: "Open Analytics", href: "/analytics" } : { label: "Open Home", href: "/home" }], next: [main === groups[1] ? "Who are our top suppliers?" : "What did we spend by category?", p === "last-month" ? "How much have we spent this year?" : "How much did we spend last month?", ...(c.buyer ? ["How much budget is left?"] : [])], about: { area: "spending", ...(by.supplierId && a.record && { record: a.record }) },
   };
 }
 
@@ -348,7 +348,7 @@ export async function today(c: Ctx): Promise<Found> {
     text: n ? `${some(n, "thing")} ${n === 1 ? "needs" : "need"} you: ${needsLine(t.needs.map(x => x.action))}.` : "Nothing needs you right now.",
     items: t.needs.slice(0, 6).map(x => ({ label: x.title, href: x.href, detail: `${x.detail}, ${ago(x.since, c.now)}`, value: x.amount && x.currency ? money(x.amount, x.currency) : undefined, status: { label: x.action, tone: "waiting" } })),
     facts: [["Waiting for approval", `${f.waiting.count}, worth ${money(f.waiting.value, t.currency)}`], ["Ordered this month", money(f.ordered.value, t.currency)], ["On its way", `${f.arriving.count}, worth ${money(f.arriving.value, t.currency)}${f.arriving.late ? `. ${f.arriving.late} late` : ""}`], ...(f.toPay ? [["Invoices to pay", `${f.toPay.count}, worth ${money(f.toPay.value, t.currency)}${f.toPay.overdue ? `. ${f.toPay.overdue} overdue` : ""}`] as [string, string]] : [])],
-    note: [...t.facts.slice(0, 2).map(x => (/[.!?]$/.test(x.text) ? x.text : `${x.text}.`)), n > 6 ? `And ${n - 6} more on Today.` : ""].filter(Boolean).join(" ") || undefined,
-    links: [{ label: "Open Today", href: "/home" }], next: ["What's waiting for my approval?", c.buyer ? "Which orders are late?" : "Where are my requests?", "How much have we spent this month?"], about: { area: "today" },
+    note: [...t.facts.slice(0, 2).map(x => (/[.!?]$/.test(x.text) ? x.text : `${x.text}.`)), n > 6 ? `And ${n - 6} more on Home.` : ""].filter(Boolean).join(" ") || undefined,
+    links: [{ label: "Open Home", href: "/home" }], next: ["What's waiting for my approval?", c.buyer ? "Which orders are late?" : "Where are my requests?", "How much have we spent this month?"], about: { area: "today" },
   };
 }

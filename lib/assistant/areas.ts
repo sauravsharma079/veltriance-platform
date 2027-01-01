@@ -6,7 +6,7 @@ import { ALL, BUYERS, type Role } from "@/lib/nav";
 // `roles` follows the pages themselves: where a page shows someone only their own records, so does the answer.
 
 export type AreaKey =
-  | "today" | "spending" | "intake" | "requests" | "approvals" | "catalogs"
+  | "today" | "spending" | "analytics" | "intake" | "requests" | "approvals" | "catalogs"
   | "suppliers" | "onboarding" | "risk" | "tprm" | "sourcing" | "contracts" | "orders" | "invoices"
   | "agents" | "policies" | "budgets"
   | "rules" | "people" | "questions" | "lists" | "codes" | "plan" | "connections" | "activity" | "developer";
@@ -21,8 +21,9 @@ type Area = {
 const ADMIN: Role[] = ["ADMIN"], SIGNERS: Role[] = ["APPROVER", "PROCUREMENT", "ADMIN"];
 
 export const AREAS: Record<AreaKey, Area> = {
-  today: { label: "Today", href: "/home", roles: ALL, module: "INTAKE_TO_PO", owner: "Procurement", what: "Your home page. It lists what needs you, shows where each purchase stands, and adds up what has been spent." },
+  today: { label: "Home", href: "/home", roles: ALL, module: "INTAKE_TO_PO", owner: "Procurement", what: "Your home page. Say what you need at the top, start something new, see what needs you and how far your requests have got." },
   spending: { label: "Spending", href: "/home", roles: ALL, module: "INTAKE_TO_PO", owner: "Procurement", what: "What has been ordered, month by month, and which suppliers and categories it went to." },
+  analytics: { label: "Analytics", href: "/analytics", roles: BUYERS, module: "INTAKE_TO_PO", owner: "Procurement", what: "Charts of spending, suppliers, requests, invoices and contracts for the last 3, 6 or 12 months, which you can download for Excel, PowerPoint or as a PDF." },
   intake: { label: "New request", href: "/intake", roles: ALL, module: "INTAKE_TO_PO", owner: "Procurement", what: "Where a purchase starts. You say what you need in your own words, answer what's missing, and see who approves it before you submit." },
   requests: { label: "Requisitions", href: "/requisitions", roles: ALL, module: "INTAKE_TO_PO", owner: "Procurement", what: "A request to buy something, also called a requisition. It's approved first, then becomes an order to the supplier." },
   approvals: { label: "My approvals", href: "/approvals", roles: ALL, module: "INTAKE_TO_PO", owner: "Procurement", what: "Everything waiting for your decision: purchase requests, orders that grew beyond what was approved, and contracts." },
@@ -76,7 +77,7 @@ export function areaOfPage(path: string, tab?: string | null): AreaKey | null {
   if (path.startsWith("/settings")) return ({ people: "people", rules: "rules", groups: "rules", questions: "questions", lists: "lists", codes: "codes", catalogs: "catalogs" } as Record<string, AreaKey>)[tab ?? ""] ?? "plan";
   if (path === "/home") return "today";
   const at = path.split("/")[1] ?? "";
-  return ({ intake: "intake", requisitions: "requests", approvals: "approvals", catalogs: "catalogs", suppliers: "suppliers", risk: "tprm", sourcing: "sourcing", contracts: "contracts", "purchase-orders": "orders", invoices: "invoices", agents: "agents", policies: "policies", budgets: "budgets", integrations: "connections", history: "activity", developer: "developer" } as Record<string, AreaKey>)[at] ?? null;
+  return ({ analytics: "analytics", intake: "intake", requisitions: "requests", approvals: "approvals", catalogs: "catalogs", suppliers: "suppliers", risk: "tprm", sourcing: "sourcing", contracts: "contracts", "purchase-orders": "orders", invoices: "invoices", agents: "agents", policies: "policies", budgets: "budgets", integrations: "connections", history: "activity", developer: "developer" } as Record<string, AreaKey>)[at] ?? null;
 }
 const RECORD_PAGES = { requisitions: "request", "purchase-orders": "order", invoices: "invoice", suppliers: "supplier", risk: "supplier", sourcing: "sourcing", contracts: "contract" } as const;
 /** The record whose page someone is on. Pure. */
@@ -95,6 +96,7 @@ const ON_RECORD: Record<string, string[]> = {
 };
 const ON_AREA: Partial<Record<AreaKey, string[]>> = {
   today: ["What needs me today?", "How much have we spent this month?", "Where are my requests?"],
+  analytics: ["How do I download a report?", "What does Analytics show?", "Who are our top suppliers?"],
   intake: ["How do I raise a request?", "Can one request have several items?", "Who approves what I buy?"],
   requests: ["Where are my requests?", "Which requests are waiting for approval?", "How do I raise a request?"],
   approvals: ["What's waiting for me?", "Who covers for me when I'm away?", "Who approves what I buy?"],

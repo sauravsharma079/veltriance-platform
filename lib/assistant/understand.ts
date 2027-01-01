@@ -53,6 +53,7 @@ export const NOUNS: [AreaKey, RegExp][] = [
   ["budgets", /\bbudgets?\b/],
   ["agents", /\bagents?\b|\bautomations?\b|\bautopilot\b/],
   ["questions", /\b(custom|extra|additional|our own) (fields?|questions?)\b|\bquestions? (do we ask|to|on|in|for) (the|a|our)?\s*(\w+ )?(forms?|requests?)\b|\bquestions? do we ask\b/],
+  ["analytics", /\banalytics?\b|\b(power ?point|slides?|pdf|excel|workbook|spreadsheets?|dashboards?|charts?(?! of accounts?)|graphs?)\b.*\b(spen\w+|report\w*|figures|numbers|management|board)\b|\b(download|export)\b.*\bspen\w+|\b(spen\w+|management|board|monthly|quarterly|procurement|buying) (report\w*|charts?(?! of)|slides?|deck|dashboards?)\b|\breports?\b.*\b(excel|power ?point|slides?|pdf|download|export)\b|\b(download|export|make|get|create|build|run)\b.*\breports?\b/],
   ["spending", /\b(spen[dt]|spends|spending|expenditure)\b|\btop (suppliers?|categories|vendors?)\b|\bhow much (have|did|do|has) (we|i|everyone)\b.*\b(buy|bought|order(ed)?|purchased?)\b/],
   ["lists", /\blists? (do we|are there|of values)\b|\bwhat lists\b|\bdropdowns?\b|\b(cost cent(er|re)s?|departments?|delivery addresses|units? of measure|commodity codes?|categories|category)\b/],
   ["people", /\b(sign(ed)?|log(ged)?)[ -]?in\b|\b(joined|been invited)\b|\b(people|persons?|users?|colleagues?|team ?mates?|team members?|employees?|roles?|permissions?|who has access|access|admins?|administrators?)\b|\binvite (someone|somebody|anyone|a user|a person|a colleague|my)\b/],

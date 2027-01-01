@@ -25,8 +25,8 @@ const page = (k: AreaKey) => ({ label: AREAS[k].label, href: AREAS[k].href });
 /** Only suggests what this person could get an answer to. Pure. */
 export const fitting = (qs: string[], w: Who) => [...new Set(qs)].filter(q => { const a = understand(q); return !a.area || access(a.area, w) === "yes" || guideFor(a.area, q, w)?.q === q; });
 
-const GROUPS: [string, AreaKey[]][] = [["Buying", ["intake", "requests", "approvals", "catalogs", "orders", "spending"]], ["Suppliers", ["suppliers", "onboarding", "risk", "tprm"]], ["Agreements", ["sourcing", "contracts"]], ["Paying", ["invoices"]], ["Controls", ["agents", "policies", "budgets"]], ["Settings", ["plan", "people", "rules", "questions", "lists", "codes", "connections", "activity", "developer"]]];
-const NAME: Partial<Record<AreaKey, string>> = { intake: "raising a request", requests: "where requests are", approvals: "what's waiting for you", orders: "orders and deliveries", spending: "what's been spent", risk: "risk ratings", tprm: "risk assessments and problems", onboarding: "onboarding and documents", plan: "your plan and seats", people: "who has access", activity: "who changed what", developer: "API access" };
+const GROUPS: [string, AreaKey[]][] = [["Buying", ["intake", "requests", "approvals", "catalogs", "orders", "spending", "analytics"]], ["Suppliers", ["suppliers", "onboarding", "risk", "tprm"]], ["Agreements", ["sourcing", "contracts"]], ["Paying", ["invoices"]], ["Controls", ["agents", "policies", "budgets"]], ["Settings", ["plan", "people", "rules", "questions", "lists", "codes", "connections", "activity", "developer"]]];
+const NAME: Partial<Record<AreaKey, string>> = { intake: "raising a request", requests: "where requests are", approvals: "what's waiting for you", orders: "orders and deliveries", spending: "what's been spent", analytics: "reports and charts", risk: "risk ratings", tprm: "risk assessments and problems", onboarding: "onboarding and documents", plan: "your plan and seats", people: "who has access", activity: "who changed what", developer: "API access" };
 function help(c: Ctx, q: Question): Found {
   const mine = openAreas(c.who);
   return {
@@ -40,6 +40,7 @@ function show(c: Ctx, a: Ask, text: string): Promise<Found> | Found {
   switch (a.area!) {
     case "today": return today(c);
     case "spending": return spending(c, a, text);
+    case "analytics": { const g = guideFor("analytics", text, c.who); return g ? asAnswer(g, c.who) : { text: AREAS.analytics.what, links: [page("analytics")] }; }
     case "intake": { const g = guideFor("intake", text, c.who); return g ? asAnswer(g, c.who) : { text: AREAS.intake.what, links: [page("intake")] }; }
     case "requests": return requests(c, a);
     case "approvals": return approvals(c, text);

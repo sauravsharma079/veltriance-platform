@@ -13,6 +13,9 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // The PDF report reads its fonts and cover picture from disk, so they have to travel with the route.
+  serverExternalPackages: ["pdfkit"],
+  outputFileTracingIncludes: { "/api/analytics/export": ["./lib/analytics/fonts/*", "./lib/analytics/cover.jpg"] },
   // The app used to live under /dashboard. Links in old emails, bookmarks and notifications still point there.
   async redirects() {
     return [
