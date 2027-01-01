@@ -2,15 +2,21 @@ import { branchesOf, branchKey } from "@/lib/approval-branches";
 import { currentStage } from "@/lib/requisition-access";
 import { ago, day } from "@/lib/format";
 import { kindOf } from "@/lib/lines";
+import { openedAt, timeKey } from "@/lib/step-times";
 import { hasNoPrice } from "@/lib/order-approval";
 
 export type JourneyState = "done" | "now" | "next" | "stopped";
 /** Who a step is with, or who did it. "auto" is Ocriwa itself. */
 export type Holder = { kind: "person" | "team" | "supplier" | "auto"; name: string };
+export type Lane = "requester" | "reviewers" | "purchasing" | "supplier";
 export type JourneyItem = {
   key: string; state: JourneyState; title: string; detail?: string; quote?: string; href?: string;
   /** Steps with the same stage happen side by side. A step without one stands alone. */
   stage?: string; holder?: Holder;
+  /** Whose part of the work it is. */
+  lane?: Lane;
+  /** For approvals: what kind it is, when it opened and when it was decided. */
+  timed?: { key: string; from?: Date | null; to?: Date | null };
 };
 
 type Step = { id: string; stepType: string; stepLabel: string | null; sequence: number; status: string; approverMode: string; comment: string | null; decidedAt: Date | null; approver: { name: string } | null };
@@ -46,8 +52,17 @@ function quotesNow(q: NonNullable<Req["quotes"]>): { detail: string; holder: Hol
 
 /** Reviews side by side keep the same order every time the request is opened. */
 const nameOf = (s: Step) => s.stepLabel || STAGE[s.stepType] || "";
+/** Whoever has to act on it has it: onboarding is the supplier's until they've answered, then Procurement's. */
+function laneOf(i: JourneyItem): Lane {
+  if (i.key === "raised" || i.key === "cancelled") return "requester";
+  if (i.timed) return "reviewers";
+  if (i.key === "delivery") return "supplier";
+  if (i.stage === "supplier") return (i.state === "now" || i.state === "stopped") && i.holder?.kind !== "supplier" ? "purchasing" : "supplier";
+  return "purchasing";
+}
 /** The whole life of a request in order: who has decided, whose turn it is, and what's still to come. */
-export function journey(r: Req, links: { orders: boolean; sourcing: boolean }): JourneyItem[] {
+export const journey = (r: Req, links: { orders: boolean; sourcing: boolean }): JourneyItem[] => steps(r, links).map(i => ({ ...i, lane: laneOf(i) }));
+function steps(r: Req, links: { orders: boolean; sourcing: boolean }): JourneyItem[] {
   const out: JourneyItem[] = [{ key: "raised", state: r.submittedAt || r.status !== "DRAFT" ? "done" : "now", title: r.status === "DRAFT" ? "Draft" : "Submitted", detail: `${r.requestor.name}, ${ago(r.submittedAt ?? r.createdAt)}`, holder: { kind: "person", name: r.requestor.name } }];
   const stopped = r.status === "REJECTED" || r.status === "CANCELLED";
   const now = currentStage(r.approvalSteps);
@@ -56,13 +71,13 @@ export function journey(r: Req, links: { orders: boolean; sourcing: boolean }): 
   for (const group of reviews) {
     const seq = group[0].sequence, beside = reviews.filter(g => g[0].sequence === seq).length > 1, key = beside ? branchKey(group[0]) : `s${seq}`, stage = `s${seq}`;
     if (refused && seq > refused.sequence) break;
-    const title = group[0].stepLabel || STAGE[group[0].stepType] || "Approval";
+    const title = group[0].stepLabel || STAGE[group[0].stepType] || "Approval", kind = timeKey(group[0]), from = openedAt(r, seq);
     const no = group.find(s => s.status === "REJECTED"), yes = group.filter(s => s.status === "APPROVED"), waiting = group.filter(s => s.status === "PENDING");
-    if (no) { out.push({ key, stage, state: "stopped", title, detail: `Not approved by ${no.approver?.name ?? "the approver"}${no.decidedAt ? `, ${ago(no.decidedAt)}` : ""}`, quote: no.comment ?? undefined, ...(no.approver && { holder: { kind: "person", name: no.approver.name } }) }); continue; }
+    if (no) { out.push({ key, stage, timed: { key: kind, from, to: no.decidedAt }, state: "stopped", title, detail: `Not approved by ${no.approver?.name ?? "the approver"}${no.decidedAt ? `, ${ago(no.decidedAt)}` : ""}`, quote: no.comment ?? undefined, ...(no.approver && { holder: { kind: "person", name: no.approver.name } }) }); continue; }
     if (waiting.length === 0 && yes.length === 0) continue; // skipped
-    if (waiting.length === 0) { const last = yes[yes.length - 1], by = yes.map(s => ({ ...s, approverMode: "ALL" })); out.push({ key, stage, state: "done", title, detail: `Approved by ${names(by)}${last.decidedAt ? `, ${ago(last.decidedAt)}` : ""}`, quote: yes.map(s => s.comment).filter(Boolean).join(" ") || undefined, holder: holders(by) }); continue; }
+    if (waiting.length === 0) { const last = yes[yes.length - 1], by = yes.map(s => ({ ...s, approverMode: "ALL" })); out.push({ key, stage, timed: { key: kind, from, to: last.decidedAt }, state: "done", title, detail: `Approved by ${names(by)}${last.decidedAt ? `, ${ago(last.decidedAt)}` : ""}`, quote: yes.map(s => s.comment).filter(Boolean).join(" ") || undefined, holder: holders(by) }); continue; }
     const isNow = now[0]?.sequence === seq && !stopped;
-    out.push({ key, stage, state: isNow ? "now" : "next", title, detail: `${isNow ? `Waiting for ${names(waiting)}` : upper(names(waiting))}${yes.length ? ` (${yes.length} already approved)` : ""}`, holder: holders(waiting) });
+    out.push({ key, stage, timed: { key: kind, from: isNow ? from : null }, state: isNow ? "now" : "next", title, detail: `${isNow ? `Waiting for ${names(waiting)}` : upper(names(waiting))}${yes.length ? ` (${yes.length} already approved)` : ""}`, holder: holders(waiting) });
   }
   if (stopped) { if (r.status === "CANCELLED") out.push({ key: "cancelled", state: "stopped", title: "Cancelled" }); return out; }
 

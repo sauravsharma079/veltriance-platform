@@ -9,7 +9,7 @@ import { AddFile, RemoveFile } from "@/components/RequestFiles";
 import { OrderStatusPill, RequisitionStatusPill } from "@/components/StatusPill";
 import { SupplierTable } from "@/components/SupplierTable";
 import { Tabs } from "@/components/Tabs";
-import { WorkflowCanvas } from "@/components/WorkflowCanvas";
+import { RequestRoute } from "@/components/RequestRoute";
 import { branchesOf } from "@/lib/approval-branches";
 import { activeDelegators } from "@/lib/approval-delegation";
 import { nobodyCanApprove, soleAdminSteps } from "@/lib/approval-matrix";
@@ -26,6 +26,7 @@ import { fileRights } from "@/lib/request-files";
 import { canDecide, canSeeRequisition, currentStage, stepFor } from "@/lib/requisition-access";
 import { headline, journey, STAGE } from "@/lib/requisition-journey";
 import { IN_APPROVAL } from "@/lib/requisition-status";
+import { spell, timing, usualTimes } from "@/lib/step-times";
 import { supplierRows, supplierSight } from "@/lib/supplier-table";
 import { getCurrentUser } from "@/lib/supabase/server";
 
@@ -94,6 +95,15 @@ export default async function RequisitionPage({ params, searchParams }: { params
   const total = price.amount, tax = price.tax, subtotal = total - tax;
   const items = journey({ ...req, suppliers, award, quotes: event && { status: event.status, asked: event.invites.length, received: event.invites.filter(i => i.status === "SUBMITTED").length, due: event.deadline } }, { orders: buyer, sourcing: buyer && hasModule(organization, "SOURCING") });
 
+  // Only while it's being approved: how long these steps take here, from the last half year.
+  const past = tab === "overview" && inApproval ? await prisma.requisition.findMany({
+    where: { organizationId: organization.id, id: { not: req.id }, submittedAt: { gte: new Date(new Date().getTime() - 183 * 864e5) }, approvalSteps: { some: { status: "APPROVED" } } }, orderBy: { submittedAt: "desc" }, take: 300,
+    select: { submittedAt: true, approvalSteps: { select: { sequence: true, stepType: true, stepLabel: true, status: true, decidedAt: true } } },
+  }) : [];
+  const times = timing(items, usualTimes(past)), decided = req.approvalSteps.filter(s => s.status === "APPROVED" && s.decidedAt).map(s => s.decidedAt!.getTime()), late = items.filter(i => times.notes[i.key]?.slow).map(i => i.title);
+  const summary = !req.submittedAt ? null : inApproval ? (late.length ? `${late.join(" and ")} ${late.length > 1 ? "are" : "is"} taking longer than usual` : times.likely ? `Likely approved around ${day(times.likely)}` : `Submitted ${ago(req.submittedAt)}`)
+    : (req.status === "APPROVED" || req.status === "PO_CREATED") && decided.length ? `Approved in ${spell(Math.max(0, Math.max(...decided) - req.submittedAt.getTime()))}` : null;
+  const small = inApproval && times.likely ? "Going by how long these steps usually take here" : undefined;
   const at = (key: string) => `/dashboard/requisitions/${req.id}${key === "overview" ? "" : `?tab=${key}`}`;
   const count: Record<string, number> = { documents: req._count.attachments + live.filter(p => p.status !== "DRAFT").length };
   const names = [...new Set([...live.map(p => p.supplier?.name), award?.supplier, ...suppliers.map(s => s.name), newSupplier?.name].filter((n): n is string => !!n))];
@@ -123,8 +133,8 @@ export default async function RequisitionPage({ params, searchParams }: { params
         <>
           <section aria-labelledby="progress" className={`mt-5 ${deciding || req.status === "DRAFT" ? "max-md:hidden" : ""}`}>
             <h2 id="progress" className="sr-only">Progress</h2>
-            <div className="hidden md:block"><WorkflowCanvas items={items} /></div>
-            <div className="rounded-xl border border-gray-200 bg-white px-5 pb-5 pt-1 md:hidden"><Progress items={items} /></div>
+            <div className="hidden md:block"><RequestRoute items={items} notes={times.notes} summary={summary} small={small} /></div>
+            <div className="rounded-xl border border-gray-200 bg-white px-5 pb-5 pt-1 md:hidden">{summary && <p className="mt-4 text-sm font-medium text-gray-900">{summary}</p>}<Progress items={items} /></div>
           </section>
 
           <div className="mt-8 grid gap-10 lg:grid-cols-[minmax(0,1fr)_21rem]">
@@ -252,7 +262,7 @@ export default async function RequisitionPage({ params, searchParams }: { params
 
       {tab === "supplier" && (
         <div className="mt-8">
-          {involved.length > 0 ? <SupplierTable rows={involved} sight={sight} onboarding={hasModule(organization, "SUPPLIER_RISK")} />
+          {involved.length > 0 ? <SupplierTable rows={involved} sight={sight} />
             : <p className="text-sm text-gray-600">{newSupplier ? `${newSupplier.name} is a new supplier. They're added when this is submitted.` : award ? `${award.supplier} was chosen.` : req.requireSourcing || req.sourcingEventId ? "No supplier has been chosen yet. Suppliers quote first." : "No supplier has been chosen yet."}</p>}
         </div>
       )}

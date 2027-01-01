@@ -7,7 +7,9 @@ import { fileRights } from "@/lib/request-files";
 import { stepFor } from "@/lib/requisition-access";
 import { headline, journey } from "@/lib/requisition-journey";
 import { editSchema } from "@/lib/supplier-change";
-import { addSums, supplierSight } from "@/lib/supplier-table";
+import { spell, timing, usualTimes } from "@/lib/step-times";
+import { nextFor } from "@/lib/supplier-next";
+import { addSums, shareOf, supplierSight } from "@/lib/supplier-table";
 
 const rule = (steps: object[]) => ruleSchema.safeParse({ name: "Large", steps });
 const two = [{ stepType: "PROCUREMENT" }, { stepType: "CUSTOM", stepLabel: "Legal review", approverUserIds: ["lee"] }, { stepType: "CUSTOM", stepLabel: "Security review", approverUserIds: ["sam", "sol"], beside: true }, { stepType: "FINANCE" }];
@@ -81,8 +83,8 @@ test("supplier tags come from a list or a spreadsheet cell, once each", () => {
 test("spend: currencies stay apart, and requesters don't see totals or risks", () => {
   assert.deepEqual(addSums([{ currency: "INR", amount: 5 }, { currency: "USD", amount: 9 }, { currency: "INR", amount: 6 }]), [{ currency: "INR", amount: 11 }, { currency: "USD", amount: 9 }]);
   const org = { licensedModules: ["INTAKE_TO_PO", "SUPPLIER_RISK"], licenseExpiresAt: null } as never;
-  assert.deepEqual(supplierSight(org, "REQUESTOR"), { spend: false, risks: false });
-  assert.deepEqual(supplierSight(org, "APPROVER"), { spend: true, risks: true });
+  assert.deepEqual(supplierSight(org, "REQUESTOR"), { spend: false, risks: false, contracts: false, onboarding: true, next: false });
+  assert.deepEqual(supplierSight(org, "APPROVER"), { spend: true, risks: true, contracts: false, onboarding: true, next: true });
 });
 test("several reviews at once, or people chosen by name, aren't with any one team", () => {
   const s = (sequence: number, stepType: string, stepLabel: string | null = null) => ({ sequence, stepType, stepLabel }) as never;
@@ -90,4 +92,41 @@ test("several reviews at once, or people chosen by name, aren't with any one tea
   assert.equal(statusAt([s(2, "CUSTOM", "Legal"), s(3, "FINANCE")]), "SUBMITTED");
   assert.equal(statusAt([s(2, "FINANCE"), s(2, "PROCUREMENT")]), "SUBMITTED");
   assert.equal(statusAt([]), "APPROVED");
+});
+
+const H = 3_600_000, D = 24 * H, t0 = new Date("2026-12-01T09:00:00Z"), after = (ms: number) => new Date(t0.getTime() + ms);
+const past = (legal: number, finance: number) => ({ submittedAt: t0, approvalSteps: [{ sequence: 1, stepType: "CUSTOM", stepLabel: "Legal review", status: "APPROVED", decidedAt: after(legal) }, { sequence: 2, stepType: "FINANCE", stepLabel: null, status: "APPROVED", decidedAt: after(legal + finance) }] });
+test("usual times are the middle of at least three, counted from when a step opened", () => {
+  const u = usualTimes([past(D, 2 * H), past(2 * D, 4 * H), past(40 * D, 6 * H)]);
+  assert.equal(u.get("CUSTOM|legal review"), 2 * D, "one forgotten request doesn't skew it"); assert.equal(u.get("FINANCE|"), 4 * H);
+  assert.equal(usualTimes([past(D, H), past(D, H)]).size, 0, "two aren't enough to go by");
+  assert.equal(spell(20 * 60_000), "under an hour"); assert.equal(spell(D), "1 day"); assert.equal(spell(2.6 * D), "3 days");
+});
+test("a forecast is made only when every step left has a history and none is late", () => {
+  const u = new Map([["CUSTOM|legal review", 2 * D], ["FINANCE|", 4 * H]]), at = (spent: number, extra: object[] = []) => timing(journey(req({ submittedAt: t0, approvalSteps: [step(1, "Legal review", "Lee"), { ...step(2, "", null), stepType: "FINANCE", stepLabel: null }, ...extra] }), links), u, after(spent));
+  const ok = at(D); assert.equal(ok.likely!.getTime(), after(D + D + 4 * H).getTime()); assert.equal(ok.notes.s1.text, "1 day so far, usually 2 days"); assert.equal(ok.notes.s2.text, "usually 4 hours");
+  const late = at(5 * D); assert.equal(late.likely, null); assert.equal(late.notes.s1.slow, true);
+  assert.equal(at(D, [step(3, "IT review", "Sam")]).likely, null, "nothing is known about IT review");
+});
+test("each step sits with whoever has to act on it", () => {
+  const j = journey(req({ requireSourcing: true, approvalSteps: [step(1, "Legal", "Lee")] }), links);
+  assert.deepEqual(j.map(i => i.lane), ["requester", "reviewers", "supplier", "purchasing", "supplier"]);
+  const lane = (s: object) => journey(req({ suppliers: [{ id: "x", name: "Nova", status: "PENDING_APPROVAL", portalInvitedAt: t0, portalSubmittedAt: null, ...s }] }), links).find(i => i.key === "onboard-x")!.lane;
+  assert.equal(lane({}), "supplier"); assert.equal(lane({ portalSubmittedAt: t0 }), "purchasing", "once they've answered it's Procurement's");
+});
+
+const sup = (x: object = {}) => ({ status: "ACTIVE", portalInvitedAt: null, portalSubmittedAt: null, nextReassessmentDue: null, findings: [], documents: [], contracts: [], ...x });
+test("what's next with a supplier: the most pressing first, and nothing invented", () => {
+  const says = (x: object, onboarding = true) => nextFor(sup(x), onboarding, t0).map(n => [n.text, n.act]);
+  assert.deepEqual(says({}), [["Nothing to do", false]]);
+  assert.deepEqual(says({ status: "PENDING_APPROVAL" }), [["Send them the onboarding link", true]]); assert.deepEqual(says({ status: "PENDING_APPROVAL", portalInvitedAt: t0 }), [["Waiting for their details", false]]);
+  assert.deepEqual(says({ status: "PENDING_APPROVAL", portalSubmittedAt: t0 }), [["Ready for a decision", true]]); assert.deepEqual(says({ status: "PENDING_APPROVAL" }, false), [["Ready for a decision", true]]);
+  assert.deepEqual(says({ status: "BLOCKED", findings: [{ dueDate: null }] }).map(x => x[1]), [false]);
+  const all = says({ findings: [{ dueDate: after(-D) }, { dueDate: null }], documents: [{ label: "Insurance certificate", expires: after(10 * D) }, { label: "Tax form", expires: after(90 * D) }], contracts: [{ endDate: after(20 * D), autoRenew: false }] }).map(x => x[0] as string);
+  assert.match(all[0], /^1 problem past the date/); assert.equal(all.length, 4); assert.ok(!all.some(x => x.includes("Tax form")));
+});
+test("where the money goes: small ones are counted together, other currencies left out", () => {
+  const spend = new Map([["a", [{ currency: "INR", amount: 900 }]], ["b", [{ currency: "INR", amount: 50 }, { currency: "USD", amount: 7 }]], ["c", [{ currency: "INR", amount: 50 }]]]), s = shareOf(spend, new Map([["a", "A"], ["b", "B"], ["c", "C"]]), "INR")!;
+  assert.deepEqual([s.total, s.suppliers, s.others, s.parts.map(p => [p.name, p.amount])], [1000, 3, true, [["A", 900], ["2 others", 100]]]);
+  assert.equal(shareOf(new Map(), new Map(), "INR"), null);
 });

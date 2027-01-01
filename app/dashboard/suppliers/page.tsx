@@ -2,13 +2,13 @@ import type { Prisma } from "@prisma/client";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { SupplierFilters, type Filter } from "@/components/SupplierFilters";
-import { Risks, Spend, SupplierTable, td, th } from "@/components/SupplierTable";
+import { Risks, Spend, SpendShare, SupplierTable, td, th } from "@/components/SupplierTable";
 import { Tabs } from "@/components/Tabs";
 import { workspaceCurrency } from "@/lib/intake/assist";
 import { hasModule } from "@/lib/licensing";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/supabase/server";
-import { addSums, openRisks, spendBySupplier, supplierRows, supplierSight } from "@/lib/supplier-table";
+import { addSums, needingAttention, openRisks, shareOf, spendBySupplier, supplierRows, supplierSight } from "@/lib/supplier-table";
 
 const LIMIT = 100;
 const FINISHED: Prisma.SupplierWhereInput = { OR: [{ portalSubmittedAt: { not: null } }, { onboardingStage: { in: ["COMPLIANCE_REVIEW", "PROCUREMENT_APPROVAL"] } }] };
@@ -31,16 +31,17 @@ export default async function SuppliersPage({ searchParams }: { searchParams: Pr
   const view = views.find(v => v.key === params.view) ?? views[0];
   const text = (k: keyof typeof params) => { const v = params[k]; return typeof v === "string" ? v.trim().slice(0, 120) : ""; };
   const q = text("q"), sight = supplierSight(organization, profile.role), org = { organizationId: organization.id };
-  const [lists, sorts, people, looked] = await Promise.all([
+  const [lists, sorts, people, looked, pressing, allSpend, currency] = await Promise.all([
     buyer ? prisma.supplierUpload.findMany({ where: { ...org, status: "WAITING" }, orderBy: { createdAt: "asc" }, take: 5, select: { id: true, count: true, uploadedById: true, uploadedByName: true } }) : [],
-    prisma.supplier.findMany({ where: org, select: { tier: true, category: true, costCenter: true, tags: true, groupName: true, assignedUserId: true } }),
+    prisma.supplier.findMany({ where: org, select: { id: true, name: true, tier: true, category: true, costCenter: true, tags: true, groupName: true, assignedUserId: true } }),
     prisma.user.findMany({ where: { ...org, assignedSuppliers: { some: {} } }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
     prisma.supplier.count({ where: { ...org, assignedUserId: profile.id } }),
+    needingAttention(organization.id, sight, {}), sight.spend ? spendBySupplier(organization.id) : new Map(), workspaceCurrency(organization.id),
   ]);
   const values = (pick: (s: (typeof sorts)[number]) => string | null | string[]) => [...new Set(sorts.flatMap(pick).filter((v): v is string => !!v))].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
   const tiers = values(s => s.tier).slice(0, 6), groups = values(s => s.groupName);
 
-  const places = [{ key: "", label: "All suppliers" }, ...(groups.length || buyer ? [{ key: "groups", label: "Groups" }] : []), ...(looked || buyer ? [{ key: "mine", label: "Managed by me" }] : []), ...tiers.map(x => ({ key: `tier:${x}`, label: x }))];
+  const places: { key: string; label: string; count?: number }[] = [{ key: "", label: "All suppliers" }, ...(sight.next ? [{ key: "attention", label: "Needs attention", count: pressing.length }] : []), ...(groups.length || buyer ? [{ key: "groups", label: "Groups" }] : []), ...(looked || buyer ? [{ key: "mine", label: "Mine" }] : []), ...tiers.map(x => ({ key: `tier:${x}`, label: x }))];
   const tab = places.find(p => p.key === params.tab)?.key ?? "", grouped = tab === "groups";
   const choices: (Filter & { where: Prisma.SupplierWhereInput })[] = [
     { key: "category", label: "Category", value: text("category"), options: values(s => s.category).map(v => ({ value: v, label: v })), where: { category: text("category") } },
@@ -60,12 +61,14 @@ export default async function SuppliersPage({ searchParams }: { searchParams: Pr
 
   // Ordered by what's been spent, which no column holds. Only the workspace's own currency can be compared.
   const top = bySpend ? await (async () => {
-    const [ids, spend, currency] = await Promise.all([prisma.supplier.findMany({ where, select: { id: true, name: true } }), spendBySupplier(organization.id), workspaceCurrency(organization.id)]);
-    const of = (id: string) => spend.get(id)?.find(s => s.currency === currency)?.amount ?? 0;
+    const ids = await prisma.supplier.findMany({ where, select: { id: true, name: true } });
+    const of = (id: string) => (allSpend as Awaited<ReturnType<typeof spendBySupplier>>).get(id)?.find(s => s.currency === currency)?.amount ?? 0;
     return ids.sort((a, b) => of(b.id) - of(a.id) || a.name.localeCompare(b.name)).slice(0, LIMIT).map(s => s.id);
   })() : null;
-  const found = grouped ? [] : await supplierRows(organization.id, sight, top ? { where: { id: { in: top } } } : { where, orderBy: view.key === "review" ? [{ createdAt: "asc" }] : [{ name: "asc" }], take: LIMIT });
-  const rows = top ? [...found].sort((a, b) => top.indexOf(a.id) - top.indexOf(b.id)) : found;
+  const urgent = tab === "attention" ? await needingAttention(organization.id, sight, where) : null, worth = (r: { spend: { currency: string; amount: number }[] }) => r.spend.find(s => s.currency === currency)?.amount ?? 0;
+  if (urgent && bySpend) urgent.sort((a, b) => worth(b) - worth(a));
+  const found = grouped ? [] : urgent ? urgent.slice(0, LIMIT) : await supplierRows(organization.id, sight, top ? { where: { id: { in: top } } } : { where, orderBy: view.key === "review" ? [{ createdAt: "asc" }] : [{ name: "asc" }], take: LIMIT });
+  const rows = top && !urgent ? [...found].sort((a, b) => top.indexOf(a.id) - top.indexOf(b.id)) : found;
   const families = grouped ? await (async () => {
     const all = await prisma.supplier.findMany({ where, select: { id: true, groupName: true } });
     const [spend, risks] = await Promise.all([sight.spend ? spendBySupplier(organization.id) : null, sight.risks ? openRisks(organization.id) : null]);
@@ -75,8 +78,8 @@ export default async function SuppliersPage({ searchParams }: { searchParams: Pr
 
   const chosen = Object.fromEntries([...on.map(f => [f.key, f.value]), ["q", q], ["view", view.key === "all" ? "" : view.key], ["tab", tab], ["sort", bySpend ? "spend" : ""]].filter(([, v]) => v)) as Record<string, string>;
   const href = (change: Record<string, string>) => { const p = new URLSearchParams(Object.entries({ ...chosen, ...change }).filter(([, v]) => v)).toString(); return `/dashboard/suppliers${p ? `?${p}` : ""}`; };
-  const narrowed = !!q || on.length > 0;
-  const nothing = narrowed ? <>Nothing matches{q && ` “${q}”`} here. <Link href="/dashboard/suppliers" className="text-brand underline-offset-2 hover:underline">Show all suppliers</Link></> : tab === "mine" ? "You aren't looking after any suppliers here. Procurement chooses an owner on a supplier's page." : view.empty;
+  const narrowed = !!q || on.length > 0, share = sight.spend ? shareOf(allSpend, new Map(sorts.map(s => [s.id, s.name])), currency) : null, shown = urgent ? urgent.length : total;
+  const nothing = narrowed ? <>Nothing matches{q && ` “${q}”`} here. <Link href="/dashboard/suppliers" className="text-brand underline-offset-2 hover:underline">Show all suppliers</Link></> : tab === "attention" ? "Nothing needs doing with any supplier here." : tab === "mine" ? "You aren't looking after any suppliers here. Procurement chooses an owner on a supplier's page." : view.empty;
 
   return (
     <div className="max-w-[92rem] px-4 py-8 md:px-8">
@@ -90,7 +93,9 @@ export default async function SuppliersPage({ searchParams }: { searchParams: Pr
 
       {lists.length > 0 && <ul className="mt-5 space-y-2">{lists.map(l => <li key={l.id}><Link href={`/dashboard/suppliers/upload/${l.id}`} className="block rounded-xl border border-brand/25 bg-white px-5 py-3.5 text-sm hover:bg-brand-soft"><span className="font-medium text-gray-900">{l.uploadedById === profile.id ? `Your list of ${l.count} is waiting for a colleague` : `${l.uploadedByName} uploaded ${l.count} supplier${l.count === 1 ? "" : "s"} for you to approve`}</span></Link></li>)}</ul>}
 
-      <div className="mt-5"><Tabs label="Kinds of supplier" tabs={places.map(p => ({ label: p.label, href: href({ tab: p.key }), on: p.key === tab }))} /></div>
+      {share && share.suppliers > 1 && tab === "" && !narrowed && view.key === "all" && <div className="mt-6"><SpendShare share={share} /></div>}
+
+      <div className="mt-6"><Tabs label="Kinds of supplier" tabs={places.map(p => ({ label: p.label, count: p.count, href: href({ tab: p.key }), on: p.key === tab }))} /></div>
       <div className="mt-4">
         <SupplierFilters path="/dashboard/suppliers" keep={Object.fromEntries(Object.entries({ tab, sort: bySpend ? "spend" : "" }).filter(([, v]) => v))} search={q}
           status={{ key: "view", label: "Status", value: view.key === "all" ? "" : view.key, options: views.map((v, i) => ({ value: v.key === "all" ? "" : v.key, label: `${v.label} (${counts[i]})` })) }}
@@ -113,10 +118,10 @@ export default async function SuppliersPage({ searchParams }: { searchParams: Pr
             </div>
           )
         ) : rows.length === 0 ? <p className="rounded-xl border border-gray-200 bg-white px-6 py-12 text-center text-sm text-gray-600">{nothing}</p>
-          : <SupplierTable rows={rows} sight={sight} onboarding={onboarding} spendHead={<Link href={href({ sort: bySpend ? "" : "spend" })} title={bySpend ? "Sort by name" : "Sort by total spend"} className="underline-offset-2 hover:text-brand hover:underline">Total spend{bySpend && " ↓"}</Link>} />}
+          : <SupplierTable rows={rows} sight={sight} share={share} spendHead={<Link href={href({ sort: bySpend ? "" : "spend" })} title={bySpend ? (urgent ? "Sort by what's most pressing" : "Sort by name") : "Sort by total spend"} className="underline-offset-2 hover:text-brand hover:underline">Total spend{bySpend && " ↓"}</Link>} />}
       </div>
-      {!grouped && total > LIMIT && <p className="mt-3 text-xs text-gray-500">Showing {LIMIT} of {total}. Search or filter to find another.</p>}
-      {sight.spend && (grouped ? families.length > 0 : rows.length > 0) && <p className={`mt-3 text-xs text-gray-500 ${grouped ? "" : "max-sm:hidden"}`}>Total spend is everything ordered so far, including tax. Orders not sent yet and cancelled ones don&apos;t count.</p>}
+      {!grouped && shown > LIMIT && <p className="mt-3 text-xs text-gray-500">Showing {LIMIT} of {shown}. Search or filter to find another.</p>}
+      {sight.spend && (grouped ? families.length > 0 : rows.length > 0) && <p className={`mt-3 text-xs text-gray-500 ${grouped ? "" : "max-md:hidden"}`}>Total spend is everything ordered so far, including tax. Orders not sent yet and cancelled ones don&apos;t count.</p>}
     </div>
   );
 }

@@ -1,11 +1,14 @@
 import type { LicenseModule, Prisma } from "@prisma/client";
 import { hasModule } from "@/lib/licensing";
+import { DOC_TYPE_LABELS } from "@/lib/onboarding-requirements";
 import { prisma } from "@/lib/prisma";
+import { nextFor, SOON, type Next } from "@/lib/supplier-next";
 
 /** What someone sees about suppliers in a list. Someone who only asks for purchases sees their own orders, so a total would mislead. */
 export function supplierSight(org: { licensedModules: LicenseModule[]; licenseExpiresAt: Date | null }, role: string) {
   const inside = role !== "REQUESTOR";
-  return { spend: inside && hasModule(org, "INTAKE_TO_PO"), risks: inside && hasModule(org, "SUPPLIER_RISK") };
+  const buyer = role === "PROCUREMENT" || role === "ADMIN";
+  return { spend: inside && hasModule(org, "INTAKE_TO_PO"), risks: inside && hasModule(org, "SUPPLIER_RISK"), contracts: buyer && hasModule(org, "CONTRACTS"), onboarding: hasModule(org, "SUPPLIER_RISK"), next: inside };
 }
 export type Sight = ReturnType<typeof supplierSight>;
 export type Sum = { currency: string; amount: number };
@@ -27,14 +30,48 @@ export async function openRisks(organizationId: string, ids?: string[]): Promise
   return new Map(rows.map(r => [r.supplierId, r._count]));
 }
 
-const ROW = { id: true, name: true, code: true, category: true, costCenter: true, tags: true, status: true, preferred: true, riskLevel: true, portalSubmittedAt: true, portalInvitedAt: true, assignedUser: { select: { name: true } } } satisfies Prisma.SupplierSelect;
-export type SupplierRow = Prisma.SupplierGetPayload<{ select: typeof ROW }> & { spend: Sum[]; open: number };
+const ROW = { id: true, name: true, code: true, category: true, costCenter: true, tags: true, status: true, preferred: true, riskLevel: true, portalSubmittedAt: true, portalInvitedAt: true, nextReassessmentDue: true, assignedUser: { select: { name: true } } } satisfies Prisma.SupplierSelect;
+export type SupplierRow = Prisma.SupplierGetPayload<{ select: typeof ROW }> & { spend: Sum[]; next: Next[] };
 
 export async function supplierRows(organizationId: string, sight: Sight, find: { where: Prisma.SupplierWhereInput; orderBy?: Prisma.SupplierOrderByWithRelationInput[]; take?: number }): Promise<SupplierRow[]> {
-  const rows = await prisma.supplier.findMany({ ...find, where: { AND: [find.where], organizationId }, select: ROW }), ids = rows.map(r => r.id);
+  const rows = await prisma.supplier.findMany({ ...find, where: { AND: [find.where], organizationId }, select: ROW }), ids = rows.map(r => r.id), mine = { supplierId: { in: ids } }, now = new Date();
   if (ids.length === 0) return [];
-  const [spend, open] = await Promise.all([sight.spend ? spendBySupplier(organizationId, ids) : null, sight.risks ? openRisks(organizationId, ids) : null]);
-  return rows.map(r => ({ ...r, spend: spend?.get(r.id) ?? [], open: open?.get(r.id) ?? 0 }));
+  const [spend, findings, documents, contracts] = await Promise.all([
+    sight.spend ? spendBySupplier(organizationId, ids) : null,
+    sight.risks ? prisma.riskFinding.findMany({ where: { ...mine, status: { not: "CLOSED" } }, select: { supplierId: true, dueDate: true } }) : [],
+    sight.risks ? prisma.supplierDocument.findMany({ where: { ...mine, status: { not: "REJECTED" } }, orderBy: { createdAt: "desc" }, select: { supplierId: true, type: true, expiryDate: true } }) : [],
+    sight.contracts ? prisma.contract.findMany({ where: { ...mine, organizationId, status: "ACTIVE", endDate: { gte: now, lte: new Date(now.getTime() + SOON.contract * 864e5) } }, select: { supplierId: true, endDate: true, autoRenew: true } }) : [],
+  ]);
+  return rows.map(r => {
+    const newest = new Map<string, Date | null>();
+    for (const d of documents) if (d.supplierId === r.id && !newest.has(d.type)) newest.set(d.type, d.expiryDate);
+    return { ...r, spend: spend?.get(r.id) ?? [], next: sight.next ? nextFor({
+      ...r, nextReassessmentDue: sight.risks ? r.nextReassessmentDue : null, findings: findings.filter(f => f.supplierId === r.id), contracts: contracts.flatMap(c => (c.supplierId === r.id && c.endDate ? [{ endDate: c.endDate, autoRenew: c.autoRenew }] : [])),
+      documents: [...newest].flatMap(([type, expires]) => (expires ? [{ label: DOC_TYPE_LABELS[type] ?? "A document", expires }] : [])),
+    }, sight.onboarding, now) : [] };
+  });
+}
+
+/** Suppliers someone here has to do something about, most pressing first. */
+export async function needingAttention(organizationId: string, sight: Sight, where: Prisma.SupplierWhereInput): Promise<SupplierRow[]> {
+  if (!sight.next) return [];
+  const now = new Date(), within = (days: number) => new Date(now.getTime() + days * 864e5);
+  // Wider than the answer, so nothing is missed: nextFor decides, as it does for every row.
+  const maybe: Prisma.SupplierWhereInput = { status: { in: ["ACTIVE", "PENDING_APPROVAL"] }, OR: [
+    { status: "PENDING_APPROVAL" }, { nextReassessmentDue: { lt: now } }, { riskFindings: { some: { status: { not: "CLOSED" } } } }, { documents: { some: { expiryDate: { lt: within(SOON.document) } } } }, { contracts: { some: { status: "ACTIVE", endDate: { gte: now, lte: within(SOON.contract) } } } },
+  ] };
+  const rows = await supplierRows(organizationId, sight, { where: { AND: [where, maybe] }, orderBy: [{ name: "asc" }], take: 2000 }), worst = (r: SupplierRow) => (r.next[0].tone === "bad" ? 0 : 1);
+  return rows.filter(r => r.next.some(n => n.act)).sort((a, b) => worst(a) - worst(b));
+}
+
+export type Share = { currency: string; total: number; most: number; suppliers: number; parts: { id: string | null; name: string; amount: number }[]; others: boolean };
+/** Pure: where the money goes in one currency. Anyone under 8%, or past the first five, is counted together. */
+export function shareOf(spend: Map<string, Sum[]>, names: Map<string, string>, currency: string): Share | null {
+  const all = [...spend].map(([id, sums]) => ({ id, name: names.get(id) ?? "", amount: sums.find(s => s.currency === currency)?.amount ?? 0 })).filter(s => s.amount > 0 && s.name).sort((a, b) => b.amount - a.amount);
+  const total = all.reduce((n, s) => n + s.amount, 0);
+  if (total === 0) return null;
+  const big = all.filter((s, i) => i < 5 && s.amount / total >= 0.08), rest = all.slice(big.length);
+  return { currency, total, most: all[0].amount, suppliers: all.length, parts: [...big, ...(rest.length ? [{ id: null, name: `${rest.length} other${rest.length === 1 ? "" : "s"}`, amount: rest.reduce((n, s) => n + s.amount, 0) }] : [])], others: [...spend.values()].some(s => s.some(x => x.currency !== currency)) };
 }
 
 /** What suppliers are already sorted by, offered when editing one so the same thing isn't spelled two ways. */
