@@ -1,19 +1,33 @@
 import { prisma } from "@/lib/prisma";
 import { sendEmail } from "@/lib/email";
+import { hasModule } from "@/lib/licensing";
 import { recomputeAndSaveSupplierRisk } from "@/lib/supplier-risk";
 
 const signedIn = { AND: [{ authId: { not: null } }, { NOT: { authId: { startsWith: "pending_" } } }] };
 
+/** Suppliers who came in without onboarding, such as from a spreadsheet, have never been rated. Returns how many now are. */
+export async function rateUnrated(organizationId?: string): Promise<number> {
+  const found = await prisma.supplier.findMany({
+    where: { ...(organizationId && { organizationId }), riskLevel: null, status: { notIn: ["BLOCKED", "INACTIVE"] }, organization: { licensedModules: { has: "SUPPLIER_RISK" } } }, orderBy: { createdAt: "asc" }, take: 500,
+    select: { id: true, organization: { select: { licensedModules: true, licenseExpiresAt: true } } },
+  });
+  const ids = found.filter(s => hasModule(s.organization, "SUPPLIER_RISK")).map(s => s.id);
+  let rated = 0;
+  for (let i = 0; i < ids.length; i += 5) rated += (await Promise.all(ids.slice(i, i + 5).map(id => recomputeAndSaveSupplierRisk(id).catch(e => { console.error("[risk-lifecycle] rating failed:", id, e); return null; })))).filter(Boolean).length;
+  return rated;
+}
+
 /**
- * Risk is continuous, not a one-time gate: run daily, scoped to one org for tests. Three jobs,
+ * Risk is continuous, not a one-time gate: run daily, scoped to one org for tests. Four jobs,
  * each independent of the others so one failing never blocks the rest:
+ *  - rate any supplier that never has been;
  *  - reassess every Active supplier whose reassessment is due, and tell Procurement/Admin when a
  *    tier gets worse;
  *  - escalate any open finding that's gone past its due date, once, not every day;
  *  - expire any approved exception whose time-box has run out.
  */
 export async function runRiskLifecycle(now = new Date(), organizationId?: string) {
-  const out = { reassessed: 0, worsened: 0, findingsEscalated: 0, exceptionsExpired: 0 };
+  const out = { rated: await rateUnrated(organizationId).catch(e => { console.error("[risk-lifecycle] rating failed:", e); return 0; }), reassessed: 0, worsened: 0, findingsEscalated: 0, exceptionsExpired: 0 };
 
   const due = await prisma.supplier.findMany({
     where: { ...(organizationId && { organizationId }), status: { notIn: ["BLOCKED", "INACTIVE"] }, nextReassessmentDue: { lte: now } },

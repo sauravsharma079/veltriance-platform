@@ -19,7 +19,7 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/supabase/server";
 import { sortingInUse } from "@/lib/supplier-table";
 import { supplierHeadline, supplierJourney } from "@/lib/supplier-journey";
-import { DOMAIN_WEIGHTS, type RiskBreakdown } from "@/lib/supplier-risk";
+import { coverage, DOMAIN_WEIGHTS, type RiskBreakdown } from "@/lib/supplier-risk";
 import { otherApprovers } from "@/lib/supplier-approval";
 import { bankAccount, ownChange, supplierRights } from "@/lib/supplier-rules";
 
@@ -81,7 +81,7 @@ export default async function SupplierPage({ params }: { params: Promise<{ id: s
     <div className="max-w-6xl px-4 py-8 md:px-8">
       <header className="flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
         <div className="min-w-0 max-w-2xl">
-          <div className="flex flex-wrap items-center gap-2"><SupplierStatusPill status={s.status} />{insight && s.riskLevel && <RiskPill level={s.riskLevel} />}{s.preferred && <span className="text-xs font-medium text-good">Preferred</span>}</div>
+          <div className="flex flex-wrap items-center gap-2"><SupplierStatusPill status={s.status} />{insight && <RiskPill level={s.riskLevel} />}{s.preferred && <span className="text-xs font-medium text-good">Preferred</span>}</div>
           <h1 className="mt-2 break-words text-2xl font-semibold text-gray-900">{s.name}</h1>
           <p className="mt-1 break-words text-sm text-gray-600">{supplierHeadline(s, state)}</p>
         </div>
@@ -128,7 +128,7 @@ export default async function SupplierPage({ params }: { params: Promise<{ id: s
           )}
 
           {insight && (
-            <section>
+            <section id="risk" className="scroll-mt-28">
               <Heading>Risk</Heading>
               {breakdown ? (
                 <>
@@ -141,7 +141,7 @@ export default async function SupplierPage({ params }: { params: Promise<{ id: s
                   {breakdown.unscored.length > 0 && <p className="mt-3 text-sm text-gray-500">Not assessed, because nothing on file covers it: {breakdown.unscored.map(u => u.domain.toLowerCase()).join(", ")}.</p>}
                 </>
               ) : <p className="mt-1 text-sm text-gray-600">Not assessed yet.</p>}
-              {manage && <RiskFlags id={s.id} critical={s.businessCritical} sanctions={s.sanctionsConfirmed} />}
+              {manage && <RiskFlags id={s.id} rated={!!s.riskLevel} critical={s.businessCritical} sanctions={s.sanctionsConfirmed} />}
 
               <h3 className="mt-8 text-sm font-semibold text-gray-900">Problems to fix</h3>
               {open.length === 0 ? <p className="mt-1 text-sm text-gray-600">None open.{closed > 0 && ` ${closed} fixed.`}</p> : (
@@ -206,6 +206,18 @@ export default async function SupplierPage({ params }: { params: Promise<{ id: s
         </div>
 
         <aside className="space-y-10">
+          {insight && (
+            <section>
+              <Heading>Risk rating</Heading>
+              <div className="mt-3"><RiskPill level={s.riskLevel} /></div>
+              {breakdown ? (
+                <>
+                  <p className="mt-2 text-sm text-gray-600">{breakdown.riskScore} out of 100, where higher is riskier. {coverage(breakdown)}{breakdown.unscored.length > 0 && ", because nothing on file covers the rest"}.</p>
+                  <a href="#risk" className="mt-1 inline-block text-sm font-medium text-brand underline-offset-2 hover:underline">See what it&apos;s based on</a>
+                </>
+              ) : !s.riskLevel && <p className="mt-2 text-sm text-gray-600">{manage ? <>It can be worked out now under <a href="#risk" className="font-medium text-brand underline-offset-2 hover:underline">Risk</a>.</> : "Procurement hasn't rated them yet."}</p>}
+            </section>
+          )}
           <section><Heading>Progress</Heading><Progress items={supplierJourney(s, state)} /></section>
           {(s.contactName || s.contactEmail || s.contactPhone || s.contacts.length > 0) && (
             <section>

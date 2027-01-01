@@ -24,17 +24,19 @@ export function SupplierTable({ rows, sight, share, spendHead }: { rows: Supplie
       <table className="w-full border-collapse">
         <thead><tr className="border-b border-gray-200">
           <th scope="col" className={th}>Supplier</th>{sight.next ? <th scope="col" className={`${th} hidden sm:table-cell`}>What&apos;s next</th> : <th scope="col" className={th}>Status</th>}
-          {sight.spend && <th scope="col" className={`${th} hidden md:table-cell`}>{spendHead ?? "Total spend"}</th>}<th scope="col" className={`${th} hidden lg:table-cell`}>Looked after by</th><th scope="col" className={`${th} hidden xl:table-cell`}>Tags</th>
+          {sight.risks && <th scope="col" className={`${th} hidden md:table-cell`}>Risk rating</th>}{sight.spend && <th scope="col" className={`${th} hidden md:table-cell`}>{spendHead ?? "Total spend"}</th>}<th scope="col" className={`${th} hidden lg:table-cell`}>Looked after by</th><th scope="col" className={`${th} hidden xl:table-cell`}>Tags</th>
         </tr></thead>
         <tbody className="divide-y divide-gray-100">
           {rows.map(s => { const main = share && s.spend.find(x => x.currency === share.currency); return (
             <tr key={s.id} className="relative transition-colors hover:bg-brand-soft">
               <td className={`${td} min-w-40 max-w-80`}>
-                <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1"><Link href={`/dashboard/suppliers/${s.id}`} className="max-w-full truncate font-medium text-gray-900 outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-brand">{s.name}</Link>{sight.next && s.status !== "ACTIVE" && <SupplierStatusPill status={s.status} />}{sight.risks && (s.riskLevel === "HIGH" || s.riskLevel === "CRITICAL") && <RiskPill level={s.riskLevel} />}{s.preferred && <span className="text-xs text-good">Preferred</span>}</span>
+                <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1"><Link href={`/dashboard/suppliers/${s.id}`} className="max-w-full truncate font-medium text-gray-900 outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-brand">{s.name}</Link>{sight.next && s.status !== "ACTIVE" && <SupplierStatusPill status={s.status} />}{sight.risks && <span className="md:hidden"><RiskPill level={s.riskLevel} /></span>}{s.preferred && <span className="text-xs text-good">Preferred</span>}</span>
                 <span className="mt-0.5 block truncate text-xs text-gray-500">{[...new Set([s.category, s.costCenter, s.code].filter(Boolean))].join(", ")}</span>
+                {s.checked && <span className="block text-xs text-gray-500 md:hidden">Risk: {s.checked}</span>}
                 {sight.next && <span className="mt-2 block sm:hidden"><WhatsNext next={s.next} /></span>}
               </td>
               <td className={`${td} min-w-40 ${sight.next ? "hidden sm:table-cell" : ""}`}>{sight.next ? <WhatsNext next={s.next} /> : <SupplierStatusPill status={s.status} />}</td>
+              {sight.risks && <td className={`${td} hidden whitespace-nowrap md:table-cell`}><RiskPill level={s.riskLevel} />{s.checked && <span className="mt-1 block text-xs text-gray-500">{s.checked}</span>}</td>}
               {sight.spend && <td className={`${td} hidden w-64 md:table-cell`}><span className="flex items-baseline justify-between gap-3"><span><Spend sums={s.spend} /></span>{main && <span className="text-xs text-gray-500">{percent(main.amount, share.total)}</span>}</span>{main && <span aria-hidden="true" className="mt-1.5 block h-1 rounded-full bg-gray-100"><span className="block h-1 rounded-full bg-brand-light" style={{ width: `${Math.max(2, (main.amount / share.most) * 100)}%` }} /></span>}</td>}
               <td className={`${td} hidden whitespace-nowrap lg:table-cell`}>{s.assignedUser?.name ?? <span className="text-gray-500">Nobody yet</span>}</td>
               <td className={`${td} hidden max-w-60 xl:table-cell`}>{s.tags.length > 0 && <span title={s.tags.join(", ")}>{s.tags.slice(0, 3).join(", ")}{s.tags.length > 3 && ` and ${s.tags.length - 3} more`}</span>}</td>

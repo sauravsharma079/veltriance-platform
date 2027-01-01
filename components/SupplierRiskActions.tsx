@@ -5,7 +5,7 @@ import { AskReason, Err, Field, field, primary, secondary, textButton } from "@/
 import { useAction } from "@/components/useAction";
 
 /** The two facts about a supplier that only a person can record. */
-export function RiskFlags({ id, critical, sanctions }: { id: string; critical: boolean; sanctions: boolean }) {
+export function RiskFlags({ id, rated, critical, sanctions }: { id: string; rated: boolean; critical: boolean; sanctions: boolean }) {
   const { run, error, busy } = useAction();
   const url = `/api/suppliers/${id}/sanctions-confirm`;
   return (
@@ -15,7 +15,7 @@ export function RiskFlags({ id, critical, sanctions }: { id: string; critical: b
       <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-3">
         {sanctions ? <AskReason link label="Clear the sanctions match" title="Clear the sanctions match?" note="The risk is worked out again. They stay blocked until someone sends them back to review." question="Why is it no longer a match?" submit="Clear it" call={{ url, body: { confirmed: false } }} />
           : <AskReason link red label="Record a sanctions match" title="Record a confirmed sanctions match?" note="This blocks the supplier straight away and sets their risk to critical, whatever else is on file." question="Which list, and how was it confirmed?" submit="Record and block" call={{ url, body: { confirmed: true } }} />}
-        <button disabled={busy} onClick={() => run("again", { url: `/api/suppliers/${id}/risk-assessment` })} className={textButton}>{busy ? "Working…" : "Work it out again"}</button>
+        <button disabled={busy} onClick={() => run("again", { url: `/api/suppliers/${id}/risk-assessment` })} className={textButton}>{busy ? "Working…" : rated ? "Work it out again" : "Work out the rating"}</button>
       </div>
     </div>
   );

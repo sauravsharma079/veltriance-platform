@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { computeSupplierRisk, ddLevelFor, DOMAIN_WEIGHTS } from "@/lib/supplier-risk";
+import { computeSupplierRisk, coverage, ddLevelFor, DOMAIN_WEIGHTS } from "@/lib/supplier-risk";
 import type { Supplier, SupplierOnboardingProfile, SupplierDocument } from "@prisma/client";
 
 const baseSupplier = (o: Partial<Supplier> = {}): Supplier => ({
@@ -117,4 +117,9 @@ test("sanctionsConfirmed knocks out every other result", () => {
   assert.equal(b.riskScore, 100);
   assert.match(b.knockOut ?? "", /confirmed sanctions or debarment match/);
   assert.equal(b.dueDiligenceLevel, "ENHANCED_AUDIT");
+});
+
+test("a rating says how much it rests on", () => {
+  const d = (n: number) => Array.from({ length: n }, () => ({ domain: "x", score: 0, weight: 0, rationale: [] as string[] }));
+  assert.equal(coverage({ domains: d(6), unscored: Array.from({ length: 5 }, () => ({ domain: "x", reason: "" })) }), "6 of 11 areas checked");
 });

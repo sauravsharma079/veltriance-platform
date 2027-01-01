@@ -31,6 +31,9 @@ export type RiskBreakdown = {
   escalated: string | null; // reason the tier was raised above what the computed score alone gives
 };
 
+/** How much of the picture a rating rests on. A low rating from very little is not the same as a low rating. */
+export const coverage = (b: Pick<RiskBreakdown, "domains" | "unscored">) => `${b.domains.length} of ${b.domains.length + b.unscored.length} areas checked`;
+
 /** The eleven domains and their global-default weights (sum to 1.0). Tenant-configurable later;
  *  a platform floor keeps Sanctions and InfoSec from being configured away to zero. */
 export const DOMAIN_WEIGHTS: Record<string, number> = {

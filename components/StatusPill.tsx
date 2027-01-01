@@ -26,5 +26,6 @@ export const InvoiceStatusPill = ({ status }: { status: string }) => <Pill statu
 export const ContractStatusPill = ({ status }: { status: string }) => <Pill status={status} words={CONTRACT_STATUS} />;
 export const SourcingStatusPill = ({ status }: { status: string }) => <Pill status={status} words={SOURCING_STATUS} />;
 export const SupplierStatusPill = ({ status }: { status: string }) => <Pill status={status} words={SUPPLIER_STATUS} />;
-export const RiskPill = ({ level }: { level: string }) => <Pill status={level} words={RISK_WORDS} />;
+/** A supplier's risk rating. Always says something, so a missing rating is never mistaken for a good one. */
+export const RiskPill = ({ level }: { level: string | null }) => level ? <Pill status={level} words={RISK_WORDS} /> : <TonePill label="Risk not rated yet" tone="quiet" />;
 export const DocumentStatusPill = ({ status }: { status: string }) => <Pill status={status} words={DOC_STATUS} />;

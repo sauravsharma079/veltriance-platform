@@ -2,6 +2,8 @@ import type { Prisma } from "@prisma/client";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { SupplierFilters, type Filter } from "@/components/SupplierFilters";
+import { RateSuppliers } from "@/components/RateSuppliers";
+import { RISK_WORDS } from "@/lib/supplier-rules";
 import { Risks, Spend, SpendShare, SupplierTable, td, th } from "@/components/SupplierTable";
 import { Tabs } from "@/components/Tabs";
 import { workspaceCurrency } from "@/lib/intake/assist";
@@ -14,7 +16,7 @@ const LIMIT = 100;
 const FINISHED: Prisma.SupplierWhereInput = { OR: [{ portalSubmittedAt: { not: null } }, { onboardingStage: { in: ["COMPLIANCE_REVIEW", "PROCUREMENT_APPROVAL"] } }] };
 type View = { key: string; label: string; where: Prisma.SupplierWhereInput; empty: string };
 
-export default async function SuppliersPage({ searchParams }: { searchParams: Promise<Partial<Record<"view" | "q" | "tab" | "category" | "centre" | "tag" | "owner" | "risk" | "group" | "sort", string>>> }) {
+export default async function SuppliersPage({ searchParams }: { searchParams: Promise<Partial<Record<"view" | "q" | "tab" | "category" | "centre" | "tag" | "owner" | "risk" | "rating" | "group" | "sort", string>>> }) {
   const [params, result] = await Promise.all([searchParams, getCurrentUser()]);
   if (!result?.profile) redirect("/login");
   const { profile, organization } = result;
@@ -33,12 +35,13 @@ export default async function SuppliersPage({ searchParams }: { searchParams: Pr
   const q = text("q"), sight = supplierSight(organization, profile.role), org = { organizationId: organization.id };
   const [lists, sorts, people, looked, pressing, allSpend, currency] = await Promise.all([
     buyer ? prisma.supplierUpload.findMany({ where: { ...org, status: "WAITING" }, orderBy: { createdAt: "asc" }, take: 5, select: { id: true, count: true, uploadedById: true, uploadedByName: true } }) : [],
-    prisma.supplier.findMany({ where: org, select: { id: true, name: true, tier: true, category: true, costCenter: true, tags: true, groupName: true, assignedUserId: true } }),
+    prisma.supplier.findMany({ where: org, select: { id: true, name: true, tier: true, category: true, costCenter: true, tags: true, groupName: true, assignedUserId: true, riskLevel: true, status: true } }),
     prisma.user.findMany({ where: { ...org, assignedSuppliers: { some: {} } }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
     prisma.supplier.count({ where: { ...org, assignedUserId: profile.id } }),
     needingAttention(organization.id, sight, {}), sight.spend ? spendBySupplier(organization.id) : new Map(), workspaceCurrency(organization.id),
   ]);
   const values = (pick: (s: (typeof sorts)[number]) => string | null | string[]) => [...new Set(sorts.flatMap(pick).filter((v): v is string => !!v))].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+  const unrated = sorts.filter(s => !s.riskLevel && s.status !== "BLOCKED" && s.status !== "INACTIVE").length;
   const tiers = values(s => s.tier).slice(0, 6), groups = values(s => s.groupName);
 
   const places: { key: string; label: string; count?: number }[] = [{ key: "", label: "All suppliers" }, ...(sight.next ? [{ key: "attention", label: "Needs attention", count: pressing.length }] : []), ...(groups.length || buyer ? [{ key: "groups", label: "Groups" }] : []), ...(looked || buyer ? [{ key: "mine", label: "Mine" }] : []), ...tiers.map(x => ({ key: `tier:${x}`, label: x }))];
@@ -49,7 +52,7 @@ export default async function SuppliersPage({ searchParams }: { searchParams: Pr
     { key: "tag", label: "Tag", value: text("tag"), options: values(s => s.tags).map(v => ({ value: v, label: v })), where: { tags: { has: text("tag") } } },
     { key: "owner", label: "Owner", value: text("owner"), options: [...people.map(p => ({ value: p.id, label: p.name })), { value: "none", label: "Nobody" }], where: { assignedUserId: text("owner") === "none" ? null : text("owner") } },
     { key: "group", label: "Group", value: text("group"), options: [...groups.map(v => ({ value: v, label: v })), ...(groups.length ? [{ value: "none", label: "No group" }] : [])], where: { groupName: text("group") === "none" ? null : text("group") } },
-    ...(sight.risks ? [{ key: "risk", label: "Risks", value: text("risk"), options: [{ value: "open", label: "With open risks" }, { value: "none", label: "With none open" }], where: { riskFindings: text("risk") === "open" ? { some: { status: { not: "CLOSED" } } } : { none: { status: { not: "CLOSED" } } } } }] : []),
+    ...(sight.risks ? [{ key: "rating", label: "Risk rating", value: text("rating"), options: [...Object.entries(RISK_WORDS).map(([value, w]) => ({ value, label: w.label })), { value: "none", label: "Not rated yet" }], where: { riskLevel: text("rating") === "none" ? null : text("rating") } }, { key: "risk", label: "Problems", value: text("risk"), options: [{ value: "open", label: "With problems to fix" }, { value: "none", label: "With none to fix" }], where: { riskFindings: text("risk") === "open" ? { some: { status: { not: "CLOSED" } } } : { none: { status: { not: "CLOSED" } } } } }] : []),
   ];
   const filters = choices.filter(f => f.options.length > 0 || f.value), on = filters.filter(f => f.value);
   const base: Prisma.SupplierWhereInput = { ...org, AND: [
@@ -102,12 +105,14 @@ export default async function SuppliersPage({ searchParams }: { searchParams: Pr
           filters={filters.map(({ key, label, value, options }) => ({ key, label, value, options }))} />
       </div>
 
+      {buyer && sight.risks && unrated > 0 && !grouped && <RateSuppliers count={unrated} />}
+
       <div className="mt-4">
         {grouped ? (
           groups.length === 0 || families.length === 0 ? <p className="rounded-xl border border-gray-200 bg-white px-6 py-12 text-center text-sm text-gray-600">{groups.length === 0 ? "No supplier is in a group yet. Companies that belong together can share a group, which is set under “Edit details” on each one's page." : nothing}</p> : (
             <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white">
               <table className="w-full border-collapse">
-                <thead><tr className="border-b border-gray-200 bg-canvas"><th scope="col" className={th}>Group</th><th scope="col" className={`${th} !text-right`}>Suppliers</th>{sight.spend && <th scope="col" className={`${th} !text-right`}>Total spend</th>}{sight.risks && <th scope="col" className={th}>Risks</th>}</tr></thead>
+                <thead><tr className="border-b border-gray-200 bg-canvas"><th scope="col" className={th}>Group</th><th scope="col" className={`${th} !text-right`}>Suppliers</th>{sight.spend && <th scope="col" className={`${th} !text-right`}>Total spend</th>}{sight.risks && <th scope="col" className={th}>Problems</th>}</tr></thead>
                 <tbody className="divide-y divide-gray-100">{families.map(f => (
                   <tr key={f.name ?? ""} className="relative transition-colors hover:bg-brand-soft">
                     <td className={td}><Link href={href({ tab: "", group: f.name ?? "none" })} className={`outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-brand ${f.name ? "font-medium text-gray-900" : "text-gray-500"}`}>{f.name ?? "No group"}</Link></td>
