@@ -20,7 +20,7 @@ export async function POST(req: NextRequest) {
     const { message, ...turn } = parsed.data;
     // "Where's my last request?" in the middle of writing one gets its answer, and the draft stays as it was.
     if (message && asksInstead(message, !!turn.draft?.lines.length)) {
-      const [found, reply] = await Promise.all([answer(a.org, a.profile, { text: message, path: "/dashboard/intake" }), assist(a.org, a.profile, { ...turn, choice: undefined })]);
+      const [found, reply] = await Promise.all([answer(a.org, a.profile, { text: message, path: "/intake" }), assist(a.org, a.profile, { ...turn, choice: undefined })]);
       return NextResponse.json({ ...reply, notes: [], answer: found });
     }
     return NextResponse.json(await assist(a.org, a.profile, parsed.data));

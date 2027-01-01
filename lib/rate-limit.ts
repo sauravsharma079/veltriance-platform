@@ -15,8 +15,8 @@ export function rateLimit(key: string, limit: number, windowMs: number, now = Da
 export function limitFor(pathname: string, method: string): { name: string; limit: number; windowMs: number } | null {
   if (pathname.startsWith("/api/auth/") || pathname === "/api/supplier/login") return { name: "auth", limit: 10, windowMs: 60_000 };
   if (pathname === "/api/oauth2/token") return { name: "token", limit: 30, windowMs: 60_000 };
+  if (pathname === "/api/organizations/confirm") return { name: "open-workspace", limit: 10, windowMs: 10 * 60_000 };
   if (pathname === "/api/organizations") return { name: "new-workspace", limit: 5, windowMs: 10 * 60_000 };
-  if (pathname === "/api/orgs") return { name: "workspace-search", limit: 30, windowMs: 60_000 };
   if (pathname === "/api/integrations/test") return { name: "connection-test", limit: 10, windowMs: 60_000 };
   if (pathname === "/api/platform/session") return { name: "operator-login", limit: 5, windowMs: 60_000 };
   if (pathname.startsWith("/api/platform/")) return { name: "operator", limit: 60, windowMs: 60_000 };

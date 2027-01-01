@@ -1,149 +1,41 @@
 "use client";
 
+import { useState } from "react";
+import Link from "next/link";
+import { MailCheck } from "lucide-react";
 import { Entrance } from "@/components/Entrance";
-import { useState, useEffect } from "react";
-import { request } from "@/lib/request";
-
-function slugify(value: string) {
-  return value
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9\s-]/g, "")
-    .replace(/\s+/g, "-")
-    .replace(/-+/g, "-")
-    .slice(0, 32);
-}
+import { Err, Field, field, primary, textButton } from "@/components/FormParts";
+import { useAction } from "@/components/useAction";
 
 export default function CreateOrganizationPage() {
-  const [organizationName, setOrganizationName] = useState("");
-  const [slug, setSlug] = useState("");
-  const [slugEdited, setSlugEdited] = useState(false);
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [pendingConfirmation, setPendingConfirmation] = useState(false);
-  const [rootDomain, setRootDomain] = useState("veltriance-platform.com");
+  const { run, error, busy } = useAction();
+  const [form, setForm] = useState({ organizationName: "", name: "", email: "" });
+  const [sent, setSent] = useState(false);
+  const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm(f => ({ ...f, [k]: e.target.value }));
+  const send = async () => { if (await run("go", { url: "/api/organizations", body: form })) setSent(true); };
 
-  // Read the actual host only after hydration to avoid server/client mismatch
-  useEffect(() => {
-    setRootDomain(window.location.host);
-  }, []);
-
-  function handleOrgNameChange(value: string) {
-    setOrganizationName(value);
-    if (!slugEdited) setSlug(slugify(value));
-  }
-
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    setLoading(true);
-    setError(null);
-
-    const res = await request("/api/organizations", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ organizationName, slug, name, email, password }),
-    });
-    const data = await res.json();
-    setLoading(false);
-
-    if (!res.ok) {
-      setError(typeof data.error === "string" ? data.error : "Please check the form and try again.");
-      return;
-    }
-
-    if (data.immediate) {
-      const protocol = window.location.protocol;
-      const portSuffix = window.location.port && window.location.hostname === "localhost" ? `:${window.location.port}` : "";
-      const baseHost = rootDomain.replace(/:\d+$/, "");
-      window.location.href = `${protocol}//${data.slug}.${baseHost}${portSuffix}/login`;
-      return;
-    }
-
-    setPendingConfirmation(true);
-  }
-
-  if (pendingConfirmation) {
-    return (
-      <Entrance>
-          <h1 className="text-2xl font-semibold text-gray-900 mb-2">Check your email</h1>
-          <p className="text-sm text-gray-500">
-            We&apos;ve sent a confirmation link to <strong>{email}</strong>. Click it to finish setting up your workspace at{" "}
-            <strong>{slug}.{rootDomain.replace(/:\d+$/, "")}</strong>.
-          </p>
-      </Entrance>
-    );
-  }
+  if (sent) return (
+    <Entrance>
+      <MailCheck aria-hidden="true" className="size-9 text-brand" />
+      <h1 className="mt-4 text-2xl font-semibold text-gray-900">Check your email</h1>
+      <p className="mt-2 text-sm leading-relaxed text-gray-600">We&apos;ve sent a link to <strong className="break-words font-semibold text-gray-900">{form.email}</strong>. Open it to choose your password and go into your new workspace. It works for 24 hours.</p>
+      <p className="mt-4 text-sm leading-relaxed text-gray-600">Nothing after a few minutes? Look in your spam folder, or <button type="button" onClick={() => setSent(false)} className={textButton}>check the address and send it again</button>.</p>
+    </Entrance>
+  );
 
   return (
     <Entrance>
-        <h1 className="text-2xl font-semibold text-gray-900">Create your workspace</h1>
-        <p className="mb-6 mt-1 text-sm text-gray-500">Set up Ocriwa for your company.</p>
-
-        <form onSubmit={handleSubmit} className="space-y-3">
-          <Field label="Company name">
-            <input
-              required
-              value={organizationName}
-              onChange={(e) => handleOrgNameChange(e.target.value)}
-              className="input"
-              placeholder="Acme Corporation"
-            />
-          </Field>
-
-          <Field label="Workspace URL">
-            <div className="flex items-center border border-gray-300 rounded-lg overflow-hidden focus-within:border-brand focus-within:ring-1 focus-within:ring-brand">
-              <input
-                required
-                value={slug}
-                onChange={(e) => { setSlug(slugify(e.target.value)); setSlugEdited(true); }}
-                className="flex-1 px-3.5 py-2.5 text-sm outline-none"
-                placeholder="acme"
-              />
-              <span className="px-3 text-xs text-gray-400 whitespace-nowrap">.{rootDomain.replace(/:\d+$/, "")}</span>
-            </div>
-          </Field>
-
-          <div className="h-px bg-gray-100 !my-5" />
-
-          <Field label="Your name">
-            <input required value={name} onChange={(e) => setName(e.target.value)} className="input" placeholder="Jane Doe" />
-          </Field>
-          <Field label="Work email">
-            <input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="input" placeholder="jane@acme.com" />
-          </Field>
-          <Field label="Password">
-            <input required type="password" minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} className="input" placeholder="Min 8 characters" />
-          </Field>
-
-          {error && <p className="text-sm text-red-700">{error}</p>}
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full bg-brand text-white rounded-lg py-2.5 text-sm font-medium hover:bg-brand-hover transition-colors disabled:opacity-50 !mt-5"
-          >
-            {loading ? "Creating workspace…" : "Create workspace"}
-          </button>
-          <p className="text-xs text-gray-400 text-center !mt-3">
-            Starts a free 14-day trial. You&apos;ll be the workspace&apos;s first Admin.
-          </p>
-        </form>
-      <style jsx global>{`
-        .input { width: 100%; border: 1px solid var(--color-gray-300); border-radius: 0.5rem; padding: 0.625rem 0.875rem; font-size: 0.875rem; outline: none; }
-        .input:focus { border-color: var(--color-brand); box-shadow: 0 0 0 1px var(--color-brand); }
-      `}</style>
+      <h1 className="text-2xl font-semibold text-gray-900">Start your free trial</h1>
+      <p className="mt-1 text-sm text-gray-600">14 days with every part of Ocriwa. No card needed.</p>
+      <form onSubmit={e => { e.preventDefault(); send(); }} className="mt-6 space-y-4">
+        <Field label="Company name"><input required minLength={2} maxLength={120} autoComplete="organization" value={form.organizationName} onChange={set("organizationName")} className={field} /></Field>
+        <Field label="Your name"><input required maxLength={120} autoComplete="name" value={form.name} onChange={set("name")} className={field} /></Field>
+        <Field label="Work email"><input required type="email" autoComplete="email" value={form.email} onChange={set("email")} className={field} /></Field>
+        <p className="text-sm text-gray-500">Use your company&apos;s address, not a personal one like Gmail. It decides which company the workspace belongs to.</p>
+        <Err>{error}</Err>
+        <button disabled={!!busy} className={`${primary} w-full justify-center`}>{busy ? "Sending…" : "Email me a link"}</button>
+      </form>
+      <p className="mt-6 text-sm text-gray-600">Already have an account? <Link href="/login" className="font-medium text-brand hover:underline">Sign in</Link></p>
     </Entrance>
-  );
-}
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <label className="block">
-      <span className="block text-xs font-medium text-gray-600 mb-1">{label}</span>
-      {children}
-    </label>
   );
 }

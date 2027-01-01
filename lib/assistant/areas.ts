@@ -21,32 +21,32 @@ type Area = {
 const ADMIN: Role[] = ["ADMIN"], SIGNERS: Role[] = ["APPROVER", "PROCUREMENT", "ADMIN"];
 
 export const AREAS: Record<AreaKey, Area> = {
-  today: { label: "Today", href: "/dashboard", roles: ALL, module: "INTAKE_TO_PO", owner: "Procurement", what: "Your home page. It lists what needs you, shows where each purchase stands, and adds up what has been spent." },
-  spending: { label: "Spending", href: "/dashboard", roles: ALL, module: "INTAKE_TO_PO", owner: "Procurement", what: "What has been ordered, month by month, and which suppliers and categories it went to." },
-  intake: { label: "New request", href: "/dashboard/intake", roles: ALL, module: "INTAKE_TO_PO", owner: "Procurement", what: "Where a purchase starts. You say what you need in your own words, answer what's missing, and see who approves it before you submit." },
-  requests: { label: "Requisitions", href: "/dashboard/requisitions", roles: ALL, module: "INTAKE_TO_PO", owner: "Procurement", what: "A request to buy something, also called a requisition. It's approved first, then becomes an order to the supplier." },
-  approvals: { label: "My approvals", href: "/dashboard/approvals", roles: ALL, module: "INTAKE_TO_PO", owner: "Procurement", what: "Everything waiting for your decision: purchase requests, orders that grew beyond what was approved, and contracts." },
-  catalogs: { label: "Catalogs", href: "/dashboard/catalogs", roles: ALL, module: "INTAKE_TO_PO", owner: "an Admin", what: "Things you can order without asking for a quote, because the price is already agreed. Some are kept here, and some are the supplier's own shop." },
-  suppliers: { label: "Suppliers", href: "/dashboard/suppliers", roles: ALL, owner: "Procurement", what: "The companies you buy from. Each one is approved before an order can go to them." },
-  onboarding: { label: "Supplier onboarding", href: "/dashboard/suppliers", roles: ALL, module: "SUPPLIER_RISK", owner: "Procurement", what: "How a new supplier is set up. They fill in their company, tax and bank details and send their documents through a private link, and Procurement approves them." },
-  risk: { label: "Supplier risk", href: "/dashboard/suppliers", roles: ALL, module: "SUPPLIER_RISK", owner: "Procurement", what: "A rating from low to critical for each supplier, worked out from what they declared, their documents, their country and any problems on record." },
-  tprm: { label: "Third-party risk", href: "/dashboard/risk", roles: BUYERS, module: "TPRM", owner: "Procurement", what: "Looking closely at the companies you depend on: how much harm each could do, what they say about how they work, what falls short, and who puts it right by when." },
-  sourcing: { label: "Sourcing", href: "/dashboard/sourcing", roles: BUYERS, module: "SOURCING", owner: "Procurement", what: "Asking several suppliers to quote for the same thing, comparing what they send, and choosing one." },
-  contracts: { label: "Contracts", href: "/dashboard/contracts", roles: SIGNERS, module: "CONTRACTS", owner: "Procurement", what: "Agreements with suppliers, from the first draft through negotiation, approval and signing, to the day they end or renew." },
-  orders: { label: "Purchase orders", href: "/dashboard/purchase-orders", roles: ALL, module: "INTAKE_TO_PO", owner: "Procurement", what: "What is sent to a supplier once a request is approved. It says what you're buying, for how much, and when it's due." },
-  invoices: { label: "Invoices", href: "/dashboard/invoices", roles: BUYERS, module: "INVOICING", owner: "Procurement", what: "Bills from suppliers. Each one is checked against its order and what was delivered before anyone is asked to pay it." },
-  agents: { label: "Agents", href: "/dashboard/agents", roles: BUYERS, module: "AGENTS", owner: "Procurement", what: "Assistants that do routine work on their own, such as inviting suppliers, chasing deliveries and comparing quotes. You decide how much they may do without asking." },
-  policies: { label: "Policies", href: "/dashboard/policies", roles: BUYERS, module: "INTAKE_TO_PO", owner: "an Admin", what: "Rules that apply to every request, such as approving small purchases straight away or sending large ones out for quotes." },
-  budgets: { label: "Budgets", href: "/dashboard/budgets", roles: BUYERS, module: "INTAKE_TO_PO", owner: "an Admin", what: "How much may be spent over a period, on everything or on one department, cost centre or category. Requests are checked against them." },
-  rules: { label: "Approval rules", href: "/dashboard/admin?tab=rules", roles: ADMIN, module: "INTAKE_TO_PO", owner: "an Admin", what: "Who approves a purchase request, by amount, supplier, chart of accounts, account code, category and more. They're checked from the top, and the first one that fits is used. Other rules can stop a request, warn the requester or keep people informed." },
-  people: { label: "People", href: "/dashboard/admin?tab=people", roles: ADMIN, owner: "an Admin", what: "Who can sign in, and what each person can do." },
-  questions: { label: "Questions", href: "/dashboard/admin?tab=questions", roles: ADMIN, owner: "an Admin", what: "Anything you want to know that the standard request and supplier forms don't ask." },
-  lists: { label: "Lists", href: "/dashboard/admin?tab=lists", roles: ADMIN, owner: "an Admin", what: "The choices people get on forms, such as categories, departments, cost centres and delivery addresses." },
-  codes: { label: "Chart of accounts", href: "/dashboard/admin?tab=codes", roles: ADMIN, owner: "an Admin", what: "The codes from your accounts that each purchase is booked to. Requesters choose the chart first, then its codes. They carry through to the order and the invoice, and each one can have its own reviewers." },
-  plan: { label: "Your plan", href: "/dashboard/admin?tab=general", roles: ADMIN, owner: "an Admin", what: "Your workspace's name, what your plan includes, how many seats are used, and how soon approvers are reminded." },
-  connections: { label: "Connections", href: "/dashboard/integrations", roles: BUYERS, owner: "an Admin", what: "Links to your other systems. Today, supplier records can be sent to an ERP." },
-  activity: { label: "Activity", href: "/dashboard/history", roles: BUYERS, owner: "Procurement", what: "A record of who did what and when, which you can search and download." },
-  developer: { label: "Developer", href: "/dashboard/developer", roles: ADMIN, owner: "an Admin", what: "Access for your other systems to read and add records here, with instructions for whoever connects them." },
+  today: { label: "Today", href: "/home", roles: ALL, module: "INTAKE_TO_PO", owner: "Procurement", what: "Your home page. It lists what needs you, shows where each purchase stands, and adds up what has been spent." },
+  spending: { label: "Spending", href: "/home", roles: ALL, module: "INTAKE_TO_PO", owner: "Procurement", what: "What has been ordered, month by month, and which suppliers and categories it went to." },
+  intake: { label: "New request", href: "/intake", roles: ALL, module: "INTAKE_TO_PO", owner: "Procurement", what: "Where a purchase starts. You say what you need in your own words, answer what's missing, and see who approves it before you submit." },
+  requests: { label: "Requisitions", href: "/requisitions", roles: ALL, module: "INTAKE_TO_PO", owner: "Procurement", what: "A request to buy something, also called a requisition. It's approved first, then becomes an order to the supplier." },
+  approvals: { label: "My approvals", href: "/approvals", roles: ALL, module: "INTAKE_TO_PO", owner: "Procurement", what: "Everything waiting for your decision: purchase requests, orders that grew beyond what was approved, and contracts." },
+  catalogs: { label: "Catalogs", href: "/catalogs", roles: ALL, module: "INTAKE_TO_PO", owner: "an Admin", what: "Things you can order without asking for a quote, because the price is already agreed. Some are kept here, and some are the supplier's own shop." },
+  suppliers: { label: "Suppliers", href: "/suppliers", roles: ALL, owner: "Procurement", what: "The companies you buy from. Each one is approved before an order can go to them." },
+  onboarding: { label: "Supplier onboarding", href: "/suppliers", roles: ALL, module: "SUPPLIER_RISK", owner: "Procurement", what: "How a new supplier is set up. They fill in their company, tax and bank details and send their documents through a private link, and Procurement approves them." },
+  risk: { label: "Supplier risk", href: "/suppliers", roles: ALL, module: "SUPPLIER_RISK", owner: "Procurement", what: "A rating from low to critical for each supplier, worked out from what they declared, their documents, their country and any problems on record." },
+  tprm: { label: "Third-party risk", href: "/risk", roles: BUYERS, module: "TPRM", owner: "Procurement", what: "Looking closely at the companies you depend on: how much harm each could do, what they say about how they work, what falls short, and who puts it right by when." },
+  sourcing: { label: "Sourcing", href: "/sourcing", roles: BUYERS, module: "SOURCING", owner: "Procurement", what: "Asking several suppliers to quote for the same thing, comparing what they send, and choosing one." },
+  contracts: { label: "Contracts", href: "/contracts", roles: SIGNERS, module: "CONTRACTS", owner: "Procurement", what: "Agreements with suppliers, from the first draft through negotiation, approval and signing, to the day they end or renew." },
+  orders: { label: "Purchase orders", href: "/purchase-orders", roles: ALL, module: "INTAKE_TO_PO", owner: "Procurement", what: "What is sent to a supplier once a request is approved. It says what you're buying, for how much, and when it's due." },
+  invoices: { label: "Invoices", href: "/invoices", roles: BUYERS, module: "INVOICING", owner: "Procurement", what: "Bills from suppliers. Each one is checked against its order and what was delivered before anyone is asked to pay it." },
+  agents: { label: "Agents", href: "/agents", roles: BUYERS, module: "AGENTS", owner: "Procurement", what: "Assistants that do routine work on their own, such as inviting suppliers, chasing deliveries and comparing quotes. You decide how much they may do without asking." },
+  policies: { label: "Policies", href: "/policies", roles: BUYERS, module: "INTAKE_TO_PO", owner: "an Admin", what: "Rules that apply to every request, such as approving small purchases straight away or sending large ones out for quotes." },
+  budgets: { label: "Budgets", href: "/budgets", roles: BUYERS, module: "INTAKE_TO_PO", owner: "an Admin", what: "How much may be spent over a period, on everything or on one department, cost centre or category. Requests are checked against them." },
+  rules: { label: "Approval rules", href: "/settings?tab=rules", roles: ADMIN, module: "INTAKE_TO_PO", owner: "an Admin", what: "Who approves a purchase request, by amount, supplier, chart of accounts, account code, category and more. They're checked from the top, and the first one that fits is used. Other rules can stop a request, warn the requester or keep people informed." },
+  people: { label: "People", href: "/settings?tab=people", roles: ADMIN, owner: "an Admin", what: "Who can sign in, and what each person can do." },
+  questions: { label: "Questions", href: "/settings?tab=questions", roles: ADMIN, owner: "an Admin", what: "Anything you want to know that the standard request and supplier forms don't ask." },
+  lists: { label: "Lists", href: "/settings?tab=lists", roles: ADMIN, owner: "an Admin", what: "The choices people get on forms, such as categories, departments, cost centres and delivery addresses." },
+  codes: { label: "Chart of accounts", href: "/settings?tab=codes", roles: ADMIN, owner: "an Admin", what: "The codes from your accounts that each purchase is booked to. Requesters choose the chart first, then its codes. They carry through to the order and the invoice, and each one can have its own reviewers." },
+  plan: { label: "Your plan", href: "/settings?tab=general", roles: ADMIN, owner: "an Admin", what: "Your workspace's name, what your plan includes, how many seats are used, and how soon approvers are reminded." },
+  connections: { label: "Connections", href: "/integrations", roles: BUYERS, owner: "an Admin", what: "Links to your other systems. Today, supplier records can be sent to an ERP." },
+  activity: { label: "Activity", href: "/history", roles: BUYERS, owner: "Procurement", what: "A record of who did what and when, which you can search and download." },
+  developer: { label: "Developer", href: "/developer", roles: ADMIN, owner: "an Admin", what: "Access for your other systems to read and add records here, with instructions for whoever connects them." },
 };
 export const AREA_KEYS = Object.keys(AREAS) as [AreaKey, ...AreaKey[]];
 
@@ -73,15 +73,15 @@ export function refusal(area: AreaKey, who: Who, admins: string[] = []): string 
 
 /** Which area a page belongs to. Pure. */
 export function areaOfPage(path: string, tab?: string | null): AreaKey | null {
-  if (path.startsWith("/dashboard/admin")) return ({ people: "people", rules: "rules", groups: "rules", questions: "questions", lists: "lists", codes: "codes", catalogs: "catalogs" } as Record<string, AreaKey>)[tab ?? ""] ?? "plan";
-  if (path === "/dashboard") return "today";
-  const at = path.split("/")[2] ?? "";
+  if (path.startsWith("/settings")) return ({ people: "people", rules: "rules", groups: "rules", questions: "questions", lists: "lists", codes: "codes", catalogs: "catalogs" } as Record<string, AreaKey>)[tab ?? ""] ?? "plan";
+  if (path === "/home") return "today";
+  const at = path.split("/")[1] ?? "";
   return ({ intake: "intake", requisitions: "requests", approvals: "approvals", catalogs: "catalogs", suppliers: "suppliers", risk: "tprm", sourcing: "sourcing", contracts: "contracts", "purchase-orders": "orders", invoices: "invoices", agents: "agents", policies: "policies", budgets: "budgets", integrations: "connections", history: "activity", developer: "developer" } as Record<string, AreaKey>)[at] ?? null;
 }
 const RECORD_PAGES = { requisitions: "request", "purchase-orders": "order", invoices: "invoice", suppliers: "supplier", risk: "supplier", sourcing: "sourcing", contracts: "contract" } as const;
 /** The record whose page someone is on. Pure. */
 export function recordOfPage(path: string) {
-  const m = path.match(/^\/dashboard\/([a-z-]+)\/([0-9a-f]{8}-[0-9a-f-]{27})/);
+  const m = path.match(/^\/([a-z-]+)\/([0-9a-f]{8}-[0-9a-f-]{27})/);
   return m && Object.hasOwn(RECORD_PAGES, m[1]) ? { kind: RECORD_PAGES[m[1] as keyof typeof RECORD_PAGES], id: m[2] } : null;
 }
 

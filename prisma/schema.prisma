@@ -17,6 +17,8 @@ model Organization {
   id        String   @id @default(uuid())
   name      String
   slug      String   @unique
+  /// The company's email domain, proved when the workspace was created. One workspace per company.
+  emailDomain String? @unique
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -75,6 +77,20 @@ model Organization {
   agentActions     AgentAction[]
 
   @@index([slug])
+}
+
+/// Someone who asked for a workspace and hasn't yet proved the email address is theirs. Nothing else exists until they do.
+model WorkspaceSignup {
+  id          String    @id @default(uuid())
+  email       String    @unique
+  companyName String
+  personName  String
+  domain      String
+  tokenHash   String    @unique
+  sentAt      DateTime  @default(now())
+  expiresAt   DateTime
+  completedAt DateTime?
+  createdAt   DateTime  @default(now())
 }
 
 // Sellable capabilities. An org can hold any combination, so a customer can buy

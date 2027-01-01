@@ -23,7 +23,7 @@ export async function sendAgentDigests(now = new Date()): Promise<number> {
     ]);
     if (done.length === 0) continue;
     const people = await prisma.user.findMany({ where: { organizationId: org.id, role: { in: ["PROCUREMENT", "ADMIN"] }, authId: { not: null }, NOT: { authId: { startsWith: "pending_" } } }, select: { name: true, email: true } });
-    const text = `Since yesterday your agents did this on their own:\n\n${done.map(a => `  • ${describeAction(a).title}${a.rationale ? `\n    Why: ${a.rationale}` : ""}`).join("\n")}\n\n${waiting ? `${waiting} more ${waiting === 1 ? "is" : "are"} waiting for your decision.\n\n` : ""}See everything here:\n${publicBaseUrl()}/dashboard/agents\n\n${org.name}`;
+    const text = `Since yesterday your agents did this on their own:\n\n${done.map(a => `  • ${describeAction(a).title}${a.rationale ? `\n    Why: ${a.rationale}` : ""}`).join("\n")}\n\n${waiting ? `${waiting} more ${waiting === 1 ? "is" : "are"} waiting for your decision.\n\n` : ""}See everything here:\n${publicBaseUrl()}/agents\n\n${org.name}`;
     for (const p of people) if ((await sendEmail({ to: p.email, subject: `Your agents did ${done.length} thing${done.length === 1 ? "" : "s"} for you`, text: `Hello ${p.name},\n\n${text}` })).sent) sent++;
   }
   return sent;

@@ -7,7 +7,7 @@ import { request } from "@/lib/request";
 import { CouldntLoad } from "@/components/LoadProblem";
 
 // Matches the shape getAuditLogs() / GET /api/audit actually return (see
-// lib/audit.ts) — same shape the standalone /dashboard/history page already
+// lib/audit.ts) — same shape the standalone /history page already
 // consumes, so this stays a drop-in for either.
 type LogRow = {
   id: string; event: string; createdAt: string;
@@ -46,7 +46,7 @@ function timeAgo(iso: string): string {
 /**
  * Drop-in activity/history panel scoped to one record — pass `entity` +
  * `entityId` for a requisition/supplier/PO's own history. For the org-wide
- * feed across every module, link to /dashboard/history instead (it already
+ * feed across every module, link to /history instead (it already
  * has search, stats, and expandable raw detail — no need to duplicate it here).
  */
 export function ActivityLog({ entity, entityId, limit = 20, title = "Activity" }: { entity?: string; entityId?: string; limit?: number; title?: string }) {

@@ -104,7 +104,7 @@ export const bidEvaluator: AgentDef = {
   maxSteps: 5,
   requireWriteBeforeFinish: true,
   timeBudgetMs: 120_000,
-  launch: { label: "Open a sourcing event to use it", href: "/dashboard/sourcing" },
+  launch: { label: "Open a sourcing event to use it", href: "/sourcing" },
   inputSchema: z.object({ eventId: z.string().min(1) }),
   instructions: `You evaluate supplier bids for a buyer. Call get_bids, then call save_evaluation ONCE.
 Base your recommendation on the facts returned, starting from the deterministic score (price ${WEIGHTS.price}%, lead time ${WEIGHTS.leadTime}%, supplier risk ${WEIGHTS.risk}%). You may recommend a bid other than the top-scored one, but say exactly why. Look for and mention: a price far below the buyer's target or the other bids (a possible mistake or a corner being cut), missing lead times, short bid validity, unfavourable payment terms, high or unknown supplier risk, a blocked or inactive supplier, concerning answers to the questions, and bids that miss items. Keep the summary to a few short paragraphs a busy buyer can act on, and add a short note for each bidder. Use only numbers from the tool result. You recommend; you do not award.`,

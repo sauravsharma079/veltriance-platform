@@ -1,151 +1,20 @@
-"use client";
-
-import { useState } from "react";
+import { redirect } from "next/navigation";
 import { Entrance } from "@/components/Entrance";
-import { useRouter } from "next/navigation";
-import { request } from "@/lib/request";
+import { ProfileForm } from "@/components/ProfileForm";
+import { prisma } from "@/lib/prisma";
+import { getCurrentUser } from "@/lib/supabase/server";
 
-const CURRENCIES = ["USD", "EUR", "GBP", "INR", "AUD", "CAD", "SGD", "AED"];
-
-export default function OnboardingPage() {
-  const router = useRouter();
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [form, setForm] = useState({
-    employeeId: "",
-    department: "",
-    businessUnit: "",
-    costCenter: "",
-    country: "",
-    currency: "USD",
-  });
-
-  function update<K extends keyof typeof form>(key: K, value: string) {
-    setForm((f) => ({ ...f, [key]: value }));
-  }
-
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    setLoading(true);
-    setError(null);
-    const res = await request("/api/user/profile", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...form, onboardingComplete: true }),
-    });
-    setLoading(false);
-    if (!res.ok) {
-      setError("Something went wrong. Please try again.");
-      return;
-    }
-    router.push("/dashboard");
-    router.refresh();
-  }
-
+/** Where someone who was invited says who they are. What an Admin already filled in is kept and shown. */
+export default async function OnboardingPage() {
+  const me = await getCurrentUser();
+  if (!me) redirect("/login");
+  const { profile: p, organization } = me;
+  const departments = await prisma.lookup.findMany({ where: { organizationId: organization.id, type: "DEPARTMENT", active: true }, orderBy: [{ sortOrder: "asc" }, { label: "asc" }], select: { label: true } });
   return (
-    <Entrance wide>
-        <h1 className="text-2xl font-semibold text-gray-900 mb-1">Complete your profile</h1>
-        <p className="text-sm text-gray-500 mb-6">
-          This information is used to route your requests to the right approver and cost center.
-        </p>
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Employee ID">
-              <input
-                value={form.employeeId}
-                onChange={(e) => update("employeeId", e.target.value)}
-                className="input"
-                placeholder="EMP-1042"
-              />
-            </Field>
-            <Field label="Country">
-              <input
-                value={form.country}
-                onChange={(e) => update("country", e.target.value)}
-                className="input"
-                placeholder="India"
-              />
-            </Field>
-          </div>
-
-          <Field label="Department">
-            <input
-              required
-              value={form.department}
-              onChange={(e) => update("department", e.target.value)}
-              className="input"
-              placeholder="Engineering"
-            />
-          </Field>
-
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Business Unit">
-              <input
-                value={form.businessUnit}
-                onChange={(e) => update("businessUnit", e.target.value)}
-                className="input"
-                placeholder="Product & Technology"
-              />
-            </Field>
-            <Field label="Cost Center">
-              <input
-                required
-                value={form.costCenter}
-                onChange={(e) => update("costCenter", e.target.value)}
-                className="input"
-                placeholder="CC-4410"
-              />
-            </Field>
-          </div>
-
-          <Field label="Currency">
-            <select
-              value={form.currency}
-              onChange={(e) => update("currency", e.target.value)}
-              className="input"
-            >
-              {CURRENCIES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          </Field>
-
-          {error && <p className="text-sm text-red-700">{error}</p>}
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full bg-brand text-white rounded-lg py-2.5 text-sm font-medium hover:bg-brand-hover transition-colors disabled:opacity-50"
-          >
-            {loading ? "Saving…" : "Continue to dashboard"}
-          </button>
-        </form>
-      <style jsx global>{`
-        .input {
-          width: 100%;
-          border: 1px solid var(--color-gray-300);
-          border-radius: 0.5rem;
-          padding: 0.625rem 0.875rem;
-          font-size: 0.875rem;
-          outline: none;
-        }
-        .input:focus {
-          border-color: var(--color-brand);
-          box-shadow: 0 0 0 1px var(--color-brand);
-        }
-      `}</style>
+    <Entrance wide name={organization.name}>
+      <h1 className="text-2xl font-semibold text-gray-900">Complete your profile</h1>
+      <p className="mt-1 text-sm text-gray-600">Your requests use this to find the right approver. You choose what each purchase is charged to when you make it.</p>
+      <ProfileForm departments={departments.map(d => d.label)} now={{ department: p.department ?? "", jobTitle: p.jobTitle ?? "", employeeId: p.employeeId ?? "", businessUnit: p.businessUnit ?? "", country: p.country ?? "", currency: p.currency }} />
     </Entrance>
-  );
-}
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <label className="block">
-      <span className="block text-xs font-medium text-gray-600 mb-1">{label}</span>
-      {children}
-    </label>
   );
 }

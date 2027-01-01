@@ -18,7 +18,7 @@ export default function SetPasswordPage() {
   const router = useRouter();
   const [stage, setStage] = useState<Stage>("checking");
   const [welcome, setWelcome] = useState(false);
-  const [next, setNext] = useState("/dashboard");
+  const [next, setNext] = useState("/home");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState<string | null>(null);

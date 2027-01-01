@@ -8,7 +8,9 @@ import { errorMessage } from "@/lib/errors";
 
 /** Someone sent back here because a sign-in link or Google sign-in didn't work. */
 function LinkProblem() {
-  return useSearchParams().get("error") ? <p role="alert" className="mb-4 text-sm text-red-700">That sign-in didn&apos;t work. The link may have expired or been used already. Try again below.</p> : null;
+  const why = useSearchParams().get("error");
+  if (!why) return null;
+  return <p role="alert" className="mb-4 text-sm leading-relaxed text-red-700">{why === "no_access" ? <>That account isn&apos;t part of a workspace here. Check the email address, or ask your Admin for an invitation. If your company is new to Ocriwa, <Link href="/create-organization" className="font-medium underline">start a free trial</Link>.</> : "That sign-in didn't work. The link may have expired or been used already. Try again below."}</p>;
 }
 
 export default function LoginPage() {
@@ -29,7 +31,7 @@ export default function LoginPage() {
       setError(errorMessage(error, "You couldn't be signed in. Please try again"));
       return;
     }
-    router.push("/dashboard");
+    router.push("/home");
     router.refresh();
   }
 
@@ -95,9 +97,9 @@ export default function LoginPage() {
       </form>
 
       <p className="text-center text-sm text-gray-500 mt-6">
-        Don&apos;t have an account?{" "}
-        <Link href="/signup" className="text-brand font-medium hover:underline">
-          Create one
+        New to Ocriwa?{" "}
+        <Link href="/create-organization" className="text-brand font-medium hover:underline">
+          Start a free trial
         </Link>
       </p>
     </div>

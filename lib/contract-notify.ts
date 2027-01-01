@@ -19,7 +19,7 @@ export async function tellOwner(contractId: string, news: News, opts: { by: stri
     const c = await prisma.contract.findUnique({ where: { id: contractId }, select: { id: true, title: true, contractNumber: true, ownerId: true, owner: { select: { name: true, email: true, authId: true } }, organization: { select: { name: true } } } });
     if (!c || c.ownerId === opts.byId || !c.owner.authId) return;
     const w = WORDS[news];
-    await sendEmail({ to: c.owner.email, subject: `${w.subject}: ${c.title}`, text: `Hello ${c.owner.name},\n\nAbout "${c.title}" (${c.contractNumber}):\n${w.line(opts.by)}${opts.quote ? `\n\n"${opts.quote.slice(0, 1000)}"` : ""}\n\nOpen the contract:\n${publicBaseUrl(opts.origin)}/dashboard/contracts/${c.id}\n\n${c.organization.name}` });
+    await sendEmail({ to: c.owner.email, subject: `${w.subject}: ${c.title}`, text: `Hello ${c.owner.name},\n\nAbout "${c.title}" (${c.contractNumber}):\n${w.line(opts.by)}${opts.quote ? `\n\n"${opts.quote.slice(0, 1000)}"` : ""}\n\nOpen the contract:\n${publicBaseUrl(opts.origin)}/contracts/${c.id}\n\n${c.organization.name}` });
   } catch (e) { console.error("[contract email]", e instanceof Error ? e.name : "failed"); }
 }
 

@@ -42,7 +42,7 @@ export async function notifyApprovers(opts: {
   recipients: { name: string; email: string }[];
   requestedBy: string; orgName: string; origin: string;
 }): Promise<{ emailed: number; failed: number; note?: string }> {
-  const link = `${workspaceOrigin(opts.origin)}/dashboard/contracts/${opts.contract.id}`;
+  const link = `${workspaceOrigin(opts.origin)}/contracts/${opts.contract.id}`;
   let emailed = 0, failed = 0; let note: string | undefined;
   for (const r of opts.recipients) {
     const res = await sendEmail({

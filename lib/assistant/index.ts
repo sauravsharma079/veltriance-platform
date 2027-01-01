@@ -19,7 +19,7 @@ import { adminNames } from "@/lib/assistant/admins";
 export type { Found } from "@/lib/assistant/types";
 export type Question = { text: string; path?: string; tab?: string | null; last?: About | null; before?: string[] };
 
-const start = (text: string) => ({ label: "Start this request", href: `/dashboard/intake?say=${encodeURIComponent(text.slice(0, 1500))}` });
+const start = (text: string) => ({ label: "Start this request", href: `/intake?say=${encodeURIComponent(text.slice(0, 1500))}` });
 const page = (k: AreaKey) => ({ label: AREAS[k].label, href: AREAS[k].href });
 
 /** Only suggests what this person could get an answer to. Pure. */
@@ -67,7 +67,7 @@ function show(c: Ctx, a: Ask, text: string): Promise<Found> | Found {
 }
 
 const everyone = (c: Ctx) => prisma.supplier.findMany({ where: { organizationId: c.org.id }, select: { id: true, name: true, code: true }, orderBy: { name: "asc" }, take: 5000 });
-const which = (rows: { id: string; name: string; code: string | null }[]): Found => ({ text: "Which one do you mean?", items: rows.slice(0, 6).map(s => ({ label: s.name, href: `/dashboard/suppliers/${s.id}`, detail: s.code ?? undefined })), links: [], next: rows.slice(0, 3).map(s => `Tell me about ${s.name}`), about: { area: "suppliers" } });
+const which = (rows: { id: string; name: string; code: string | null }[]): Found => ({ text: "Which one do you mean?", items: rows.slice(0, 6).map(s => ({ label: s.name, href: `/suppliers/${s.id}`, detail: s.code ?? undefined })), links: [], next: rows.slice(0, 3).map(s => `Tell me about ${s.name}`), about: { area: "suppliers" } });
 
 async function buy(c: Ctx, text: string): Promise<Found> {
   const words = tellingWords(text).slice(0, 2), stock = { active: true, catalog: { organizationId: c.org.id, status: "ACTIVE" as const, type: "HOSTED" as const } };
@@ -81,7 +81,7 @@ async function addSupplier(c: Ctx, text: string): Promise<Found> {
   const named = suppliersIn(text, await everyone(c));
   if (named.length === 1) { const s = await describeRecord(c, "supplier", { id: named[0].id }); if (s) return { ...s, text: `They're already on file. ${s.text}` }; }
   if (named.length > 1) return which(named);
-  return { text: `I'll fill in what I can for you to check.${c.buyer ? "" : " Procurement approves them before anyone can order from them."}${has(c, "INTAKE_TO_PO") ? " If you want to buy from them straight away, name them in a request instead, and they're set up as part of it." : ""}`, links: [{ label: c.buyer ? "Add this supplier" : "Ask for this supplier", href: `/dashboard/suppliers/new?say=${encodeURIComponent(text.slice(0, 1500))}` }], next: fitting(["How does supplier onboarding work?"], c.who), about: { area: "suppliers" } };
+  return { text: `I'll fill in what I can for you to check.${c.buyer ? "" : " Procurement approves them before anyone can order from them."}${has(c, "INTAKE_TO_PO") ? " If you want to buy from them straight away, name them in a request instead, and they're set up as part of it." : ""}`, links: [{ label: c.buyer ? "Add this supplier" : "Ask for this supplier", href: `/suppliers/new?say=${encodeURIComponent(text.slice(0, 1500))}` }], next: fitting(["How does supplier onboarding work?"], c.who), about: { area: "suppliers" } };
 }
 
 /** Looks for a name everywhere this person can look. Every word has to be there. */
@@ -97,10 +97,10 @@ async function search(c: Ctx, words: string[]): Promise<Found | null> {
     can("catalogs") ? all(["name", "sku"], n => prisma.catalogItem.count({ where: { AND: [{ active: true, catalog: { ...org, status: "ACTIVE", type: "HOSTED" } }, n] } })) : 0,
   ]);
   const hits: (Item & { kind: RecordKind; id: string })[] = [
-    ...sup.map(s => ({ kind: "supplier" as const, id: s.id, label: s.name, detail: ["Supplier", s.category].filter(Boolean).join(", "), href: `/dashboard/suppliers/${s.id}` })), ...req.map(r => ({ kind: "request" as const, id: r.id, label: r.title, detail: `Request ${r.requisitionNumber}`, href: `/dashboard/requisitions/${r.id}` })),
-    ...con.map(k => ({ kind: "contract" as const, id: k.id, label: k.title, detail: `Contract ${k.contractNumber}`, href: `/dashboard/contracts/${k.id}` })), ...rfx.map(e => ({ kind: "sourcing" as const, id: e.id, label: e.title, detail: `Request for quotes ${e.eventNumber}`, href: `/dashboard/sourcing/${e.id}` })), ...inv.map(i => ({ kind: "invoice" as const, id: i.id, label: i.invoiceNumber, detail: `Invoice from ${i.supplier.name}`, href: `/dashboard/invoices/${i.id}` })),
+    ...sup.map(s => ({ kind: "supplier" as const, id: s.id, label: s.name, detail: ["Supplier", s.category].filter(Boolean).join(", "), href: `/suppliers/${s.id}` })), ...req.map(r => ({ kind: "request" as const, id: r.id, label: r.title, detail: `Request ${r.requisitionNumber}`, href: `/requisitions/${r.id}` })),
+    ...con.map(k => ({ kind: "contract" as const, id: k.id, label: k.title, detail: `Contract ${k.contractNumber}`, href: `/contracts/${k.id}` })), ...rfx.map(e => ({ kind: "sourcing" as const, id: e.id, label: e.title, detail: `Request for quotes ${e.eventNumber}`, href: `/sourcing/${e.id}` })), ...inv.map(i => ({ kind: "invoice" as const, id: i.id, label: i.invoiceNumber, detail: `Invoice from ${i.supplier.name}`, href: `/invoices/${i.id}` })),
   ];
-  const shop = cat ? { label: `${some(cat, "catalog item")}`, href: "/dashboard/catalogs" } : null;
+  const shop = cat ? { label: `${some(cat, "catalog item")}`, href: "/catalogs" } : null;
   if (hits.length === 1 && !shop) return describeRecord(c, hits[0].kind, { id: hits[0].id });
   if (hits.length === 0) return shop ? catalogs(c, { act: "show", area: "catalogs", mine: false, words, sure: true }, "") : null;
   return { text: `This is what I found for ${quoted(words)}.`, items: hits.slice(0, 7).map(({ kind: _k, id: _i, ...h }) => h), links: shop ? [shop] : [], next: buyer && sup.length === 1 ? fitting([`Orders from ${sup[0].name}`], c.who) : [] };

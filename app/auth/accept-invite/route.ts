@@ -41,5 +41,5 @@ export async function GET(request: NextRequest) {
       return NextResponse.redirect(`${origin}/auth/set-password?next=/onboarding`);
     }
   }
-  return NextResponse.redirect(`${origin}/dashboard`);
+  return NextResponse.redirect(`${origin}/home`);
 }

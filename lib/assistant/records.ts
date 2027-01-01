@@ -71,7 +71,7 @@ async function request(c: Ctx, where: Prisma.RequisitionWhereInput): Promise<Fou
     facts: facts([["Asked for by", own ? "You" : r.requestor.name], ["Total", price.amount > 0 ? money(price.amount, price.currency) : "No price yet"], ["Approved for", price.from !== "request" && Number(r.totalAmount) > 0 && Number(r.totalAmount) !== price.amount && money(Number(r.totalAmount), r.currency)], ["Supplier", list(chosen.length ? chosen : suppliers.map(s => s.name)) || "Not chosen yet"], ["Needed by", r.requiredDate && day(r.requiredDate)], ["Category", r.category], ["Cost centre", r.costCenter]]),
     items: r.lineItems.slice(0, 4).map((l, i) => { const b = bought[i] ?? l; return { label: l.description, detail: l.pricingType === "AMOUNT" ? "Fixed price" : quantity(b), value: Number(b.lineTotal) > 0 ? money(Number(b.lineTotal), bought[i] ? price.currency : r.currency) : undefined }; }),
     journey: steps(j), note: r.lineItems.length > 4 ? `And ${some(r.lineItems.length - 4, "more item", "more items")}.` : undefined,
-    links: [...(mine ? [{ label: "Decide now", href: `/dashboard/approvals?open=${r.id}` }] : []), { label: `Open ${r.requisitionNumber}`, href: `/dashboard/requisitions/${r.id}` }],
+    links: [...(mine ? [{ label: "Decide now", href: `/approvals?open=${r.id}` }] : []), { label: `Open ${r.requisitionNumber}`, href: `/requisitions/${r.id}` }],
     next: [waiting ? "What happens if an approver doesn't answer?" : "", own && r.status === "REJECTED" ? "How do I raise a request again?" : "", own && waiting ? "Can I cancel or change a request?" : "", "Where are my requests?"].filter(Boolean).slice(0, 3),
     about: { area: "requests", record: { kind: "request", id: r.id } },
   };
@@ -91,7 +91,7 @@ async function order(c: Ctx, where: Prisma.PurchaseOrderWhereInput): Promise<Fou
     facts: facts([["Supplier", o.supplier?.name ?? "Not chosen yet"], ["Ordered from", o.site && [o.site.name, placeText(o.site)].filter(Boolean).join(", ")], ["Total", Number(o.totalAmount) > 0 ? money(Number(o.totalAmount), o.currency) : "No price yet"], ["Due", o.expectedDelivery && day(o.expectedDelivery)], ["For", o.requisition && `${o.requisition.requestor.name}, ${o.requisition.requisitionNumber}`], ["Deliver to", o.deliveryAddress], ["Payment terms", o.paymentTerms], ["Invoices", invoicing && o.invoices.length > 0 && `${some(o.invoices.length, "invoice")}, ${o.invoices.filter(i => i.status === "PAID").length} paid`]]),
     items: o.lineItems.slice(0, 4).map(l => { const n = Number(l.quantity), got = Number(l.receivedQty); return { label: l.description, detail: [l.pricingType === "AMOUNT" ? "Fixed price" : quantity(l), live || got > 0 ? (got >= n ? (isService(l) ? "done" : "delivered") : got > 0 ? "partly delivered" : "") : ""].filter(Boolean).join(", "), value: Number(l.lineTotal) > 0 ? money(Number(l.lineTotal), o.currency) : undefined }; }),
     journey: steps(orderJourney(view, invoicing, c.now)), note: o.lineItems.length > 4 ? `And ${some(o.lineItems.length - 4, "more item", "more items")}.` : undefined,
-    links: [{ label: `Open ${o.poNumber}`, href: `/dashboard/purchase-orders/${o.id}` }],
+    links: [{ label: `Open ${o.poNumber}`, href: `/purchase-orders/${o.id}` }],
     next: [receives ? (c.buyer ? "How do I record a delivery?" : "How do I say something has arrived?") : "", c.buyer && o.status === "DRAFT" ? "How do I send an order?" : "", c.buyer && live ? "How do I change or cancel an order?" : "", c.buyer ? "Which orders are late?" : "Where are my requests?"].filter(Boolean).slice(0, 3),
     about: { area: "orders", record: { kind: "order", id: o.id } },
   };
@@ -111,7 +111,7 @@ async function invoice(c: Ctx, where: Prisma.InvoiceWhereInput): Promise<Found |
     facts: facts([["Total", money(Number(i.totalAmount), i.currency)], ["Order", i.purchaseOrder?.poNumber ?? "None"], ["Invoice date", day(i.invoiceDate)], ["Due", i.dueDate && day(i.dueDate)], [i.status === "PAID" ? "Paid into" : "To be paid into", into], ["Our number", i.internalNumber]]),
     journey: steps(invoiceJourney(v, c.now)),
     note: held ? (c.me.role === "ADMIN" ? "It's checked again by itself when a delivery is recorded. You can also approve it as it is, with a reason." : "It's checked again by itself when a delivery is recorded. Only an Admin can approve it as it is.") : undefined,
-    links: [{ label: `Open invoice ${i.invoiceNumber}`, href: `/dashboard/invoices/${i.id}` }], next: [held ? "How does invoice matching work?" : "How do I approve or pay an invoice?", "What do we have to pay?"],
+    links: [{ label: `Open invoice ${i.invoiceNumber}`, href: `/invoices/${i.id}` }], next: [held ? "How does invoice matching work?" : "How do I approve or pay an invoice?", "What do we have to pay?"],
     about: { area: "invoices", record: { kind: "invoice", id: i.id } },
   };
 }
@@ -131,7 +131,7 @@ async function sourcing(c: Ctx, where: Prisma.SourcingEventWhereInput): Promise<
     text: `"${e.title}": ${say(lower(sourcingHeadline(v)))}${passed ? " The due date has passed, so it's ready to compare." : ""}`,
     facts: facts([["Asking for", EVENT_TYPE_OPTIONS.find(([k]) => k === e.type)?.[1]], ["Quotes due", e.deadline && day(e.deadline)], ["Looked after by", e.owner.name], ["Items", String(e.items.length)]]),
     items: bids.slice(0, 6).map((i): Item => ({ label: i.name, detail: i.bid ? (i.bid.leadTimeDays != null ? `${some(i.bid.leadTimeDays, "day")} to deliver` : "No delivery time given") : i.status === "DECLINED" ? "Won't be quoting" : i.invitedAt ? "Hasn't answered yet" : "Not asked yet", value: i.bid ? money(Number(i.bid.totalAmount), e.currency) : undefined, status: i.id === e.awardedInviteId ? { label: "Chosen", tone: "good" } : undefined })),
-    journey: steps(sourcingJourney(v, c.now)), links: [{ label: `Open ${e.eventNumber}`, href: `/dashboard/sourcing/${e.id}` }],
+    journey: steps(sourcingJourney(v, c.now)), links: [{ label: `Open ${e.eventNumber}`, href: `/sourcing/${e.id}` }],
     next: [e.status === "OPEN" ? "How do I give suppliers more time?" : "", e.status === "EVALUATION" || passed ? "How do I choose a supplier?" : "", "What's out for quotes?"].filter(Boolean), about: { area: "sourcing", record: { kind: "sourcing", id: e.id } },
   };
 }
@@ -146,7 +146,7 @@ async function contract(c: Ctx, where: Prisma.ContractWhereInput): Promise<Found
     text: `"${k.title}": ${say(lower(contractHeadline(v, c.now)))}${end?.soon ? (end.noticePassed ? ` The last day to give notice was ${day(end.noticeBy)}.` : ` The last day to give notice is ${day(end.noticeBy)}.`) : ""}`,
     facts: facts([["Supplier", k.supplier?.name ?? "Not chosen yet"], ["Kind", contractType(k.type)], ["Value", k.value != null && money(Number(k.value), k.currency)], ["Starts", k.startDate && day(k.startDate)], ["Ends", k.endDate ? `${day(k.endDate)}${k.autoRenew ? ", then renews by itself" : ""}` : "No end date"], ["Owner", k.owner.name]]),
     items: todo.length ? todo.map(x => ({ label: x.text, status: { label: "To do", tone: "waiting" as const } })) : k.status === "PENDING_SIGNATURE" ? k.signatories.map(s => ({ label: s.name, detail: s.party === "BUYER" ? c.org.name : k.supplier?.name, status: s.status === "SIGNED" ? { label: "Signed", tone: "good" as const } : { label: "Not yet", tone: "waiting" as const } })) : undefined,
-    journey: steps(contractJourney(v, c.now)), links: [{ label: `Open ${k.contractNumber}`, href: `/dashboard/contracts/${k.id}` }],
+    journey: steps(contractJourney(v, c.now)), links: [{ label: `Open ${k.contractNumber}`, href: `/contracts/${k.id}` }],
     next: c.buyer ? [k.status === "ACTIVE" ? "What happens when a contract ends?" : "How do I get a contract signed?", "Which contracts end soon?"] : ["What's waiting for me?"], about: { area: "contracts", record: { kind: "contract", id: k.id } },
   };
 }
@@ -154,9 +154,9 @@ async function contract(c: Ctx, where: Prisma.ContractWhereInput): Promise<Found
 async function supplier(c: Ctx, where: Prisma.SupplierWhereInput, about: "suppliers" | "onboarding" | "risk" | "tprm" = "suppliers"): Promise<Found | null> {
   const s = await prisma.supplier.findFirst({ where: { AND: [where], organizationId: c.org.id }, omit: { portalTokenHash: true }, include: { requestedBy: { select: { name: true } }, assignedUser: { select: { name: true } } } });
   if (!s) return null;
-  const onboarding = has(c, "SUPPLIER_RISK"), rights = supplierRights(c.me, s, await canEditSupplier(c.me, s)), insight = onboarding && rights.insight, open = { label: `Open ${s.name}`, href: `/dashboard/suppliers/${s.id}` }, memory = { area: about, record: { kind: "supplier" as const, id: s.id } };
+  const onboarding = has(c, "SUPPLIER_RISK"), rights = supplierRights(c.me, s, await canEditSupplier(c.me, s)), insight = onboarding && rights.insight, open = { label: `Open ${s.name}`, href: `/suppliers/${s.id}` }, memory = { area: about, record: { kind: "supplier" as const, id: s.id } };
   const b = insight ? s.riskBreakdown as unknown as RiskBreakdown | null : null;
-  const file = c.buyer && has(c, "TPRM") && onboarding ? { label: "Open their risk file", href: `/dashboard/risk/${s.id}` } : null;
+  const file = c.buyer && has(c, "TPRM") && onboarding ? { label: "Open their risk file", href: `/risk/${s.id}` } : null;
   if (about === "tprm" && file) {
     const [rounds, problems] = await Promise.all([prisma.riskAssessment.findMany({ where: { supplierId: s.id, status: { not: "CANCELLED" } }, orderBy: { createdAt: "desc" }, take: 4, select: { status: true, dueDate: true, createdById: true, decision: true, decidedAt: true, decidedByName: true, decisionNote: true } }), prisma.riskFinding.count({ where: { supplierId: s.id, status: { not: "CLOSED" } } })]);
     const last = rounds.find(r => r.status === "DECIDED"), now = standing(rounds.find(r => OPEN.includes(r.status)), last, c.now);

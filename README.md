@@ -2,12 +2,11 @@
 
 AI-assisted intake → supplier validation → approval routing → (future) downstream
 ERP requisition creation, built per the Ocriwa MVP scope. Multi-tenant:
-each client company gets its own subdomain and fully isolated data.
+each client company gets its own workspace and fully isolated data.
 
 ## What's built (Sprints 1–4 of the original roadmap, now multi-tenant)
 
-- **Multi-tenancy** — every client is an `Organization` with its own subdomain
-  (`acme.veltriance-platform.com`). All data — users, suppliers, requisitions —
+- **Multi-tenancy** — every client is an `Organization`. All data — users, suppliers, requisitions —
   is scoped to an organization at the database level, enforced in every query,
   not just hidden in the UI. See "Multi-tenancy" below for the full picture.
 - **User module** — email/password + Google sign-in (Supabase Auth), profile
@@ -26,25 +25,23 @@ each client company gets its own subdomain and fully isolated data.
 
 ## Multi-tenancy
 
-**How a new client gets onboarded:** visiting the root domain (e.g.
-`veltriance-platform.com`, or `localhost:3000` locally) always lands on
-`/create-organization` — a form that takes a company name, a workspace URL
-(the subdomain, auto-suggested from the company name), and the first user's
-details. Submitting it creates the `Organization` row and that first user as
-its `ADMIN` — no manual SQL step needed anymore, unlike earlier in this
-project's setup. They're then directed to sign in at their new subdomain.
+**How a new client gets onboarded:** someone fills in `/create-organization` with
+their company name, their name and a work email. Personal and throwaway mailboxes
+are refused (`lib/company-email.ts`). We email a link; opening it and choosing a
+password creates the `Organization`, named after the email's domain, and that
+person as its `ADMIN`, on a 14-day trial with every module. Until then nothing
+exists except a `WorkspaceSignup` row (`lib/workspace-signup.ts`). One company
+domain gets one workspace; a second person from it is told who to ask.
 
-**How it's enforced, not just displayed:** `middleware.ts` reads the request's
-`Host` header, extracts the subdomain, and forwards it downstream as a header
-(`x-tenant-slug`) — middleware runs on the Edge runtime and deliberately never
-touches the database directly. `lib/tenant.ts`'s `getCurrentOrganization()` is
-the one place that resolves that header into an actual `Organization` row, and
-every API route and Server Component in the app calls it and includes
-`organizationId` in its Prisma `where` clause. `getCurrentUser()`
-(`lib/supabase/server.ts`) additionally cross-checks that the logged-in user's
-own `organizationId` matches the organization resolved from the current
-subdomain — if a session somehow ends up on the wrong subdomain, this returns
-null rather than another tenant's data.
+**Which workspace a request is for:** everyone can use the one shared address
+(`app.veltriance.com`), where the workspace is that of whoever is signed in. A
+workspace can also have its own address (`acme.app.veltriance.com`), where
+`proxy.ts` reads it from the `Host` header. `lib/tenant.ts`'s
+`getCurrentOrganization()` settles both cases, and every API route and page
+includes `organizationId` in its queries. That answer is a claim, not a
+permission: `getCurrentUser()`, `getMemberOrganization()`, `orgAccess()` and
+`requireAdmin()` check the signed-in person with Supabase and that they belong
+to it.
 
 **What changed in the schema:** every previously-globally-unique field that
 should really be unique *per client* now is — `User.employeeId`,
@@ -53,28 +50,16 @@ should really be unique *per client* now is — `User.employeeId`,
 requisition numbering independently starts at `REQ-2026-00001`, two different
 clients can both have an employee `EMP-001`, and so on.
 
-**Local development:** `acme.localhost:3000` resolves automatically in
-Chrome and Edge — no `/etc/hosts` editing needed. Create a workspace at
-`localhost:3000/create-organization`, then you'll be redirected to
-`{your-slug}.localhost:3000` to actually use it.
+**Local development:** use `localhost:3000`, or `acme.localhost:3000` to act as a
+workspace's own address. No `/etc/hosts` editing needed.
 
-**Going live with real client subdomains:** this requires owning a domain for
-this platform (separate from veltriance.com) and configuring a wildcard DNS
-record — `*.yourdomain.com` pointed at Vercel, the same kind of DNS change
-made for veltriance.com's own domain, except wildcard instead of a single
-record. In Vercel's project settings, add both `yourdomain.com` and
-`*.yourdomain.com` as domains. Then set `NEXT_PUBLIC_ROOT_DOMAIN` in Vercel's
-environment variables to `yourdomain.com`. This is a step only you can do
-when you're ready to onboard a real second client, since it requires owning
-and configuring an actual domain.
-
-**Known simplification, worth knowing about:** after creating a workspace on
-the root domain, you're sent to sign in again at your new subdomain rather
-than being kept logged in automatically. Sharing a session across subdomains
-is possible (a shared cookie domain) but it's exactly the kind of
-cross-cutting auth behavior that's risky to ship without being able to test
-it against a real deployed domain — so for now it's one extra, deliberate
-sign-in, not a bug.
+**Giving workspaces their own addresses:** add a wildcard DNS record
+(`*.app.yourdomain.com` to Vercel) and the same wildcard domain in Vercel's
+project settings. `NEXT_PUBLIC_ROOT_DOMAIN` must be the shared address. Settings
+shows a workspace its own address only once it really answers
+(`lib/own-address.ts`). Without the wildcard everything works at the shared
+address. A session belongs to the address it was made on, so someone who
+switches from one to the other signs in again.
 
 ## Deliberately not built yet
 

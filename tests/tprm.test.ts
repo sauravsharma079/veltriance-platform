@@ -65,7 +65,7 @@ test("who may decide, and where an assessment stands", () => {
 });
 test("the module is sold with what it needs, and only shown to the buying team", () => {
   assert.deepEqual(withNeeded(["TPRM"]).sort(), ["SUPPLIER_RISK", "TPRM"]); assert.deepEqual(withNeeded(["SOURCING"]), ["SOURCING"]);
-  const sees = (role: "REQUESTOR" | "APPROVER" | "ADMIN", m: ("TPRM" | "SUPPLIER_RISK")[]) => menuFor(role, m).some(a => a.pages.some(p => p.href === "/dashboard/risk"));
+  const sees = (role: "REQUESTOR" | "APPROVER" | "ADMIN", m: ("TPRM" | "SUPPLIER_RISK")[]) => menuFor(role, m).some(a => a.pages.some(p => p.href === "/risk"));
   assert.ok(sees("ADMIN", ["TPRM", "SUPPLIER_RISK"])); assert.ok(!sees("APPROVER", ["TPRM", "SUPPLIER_RISK"])); assert.ok(!sees("REQUESTOR", ["TPRM", "SUPPLIER_RISK"])); assert.ok(!sees("ADMIN", ["SUPPLIER_RISK"]));
 });
 test("each step reads as a sentence in the activity", () => {

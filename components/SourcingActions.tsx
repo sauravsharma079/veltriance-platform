@@ -81,7 +81,7 @@ export function AfterAward({ id, contract, order }: { id: string; contract: bool
   const make = async (what: "contract" | "po") => {
     const r = await run(what, { url: api(id, `/create-${what}`) });
     const made = (r?.contract ?? r?.purchaseOrder) as { id: string } | undefined;
-    if (made) router.push(`/dashboard/${what === "contract" ? "contracts" : "purchase-orders"}/${made.id}`);
+    if (made) router.push(`/${what === "contract" ? "contracts" : "purchase-orders"}/${made.id}`);
   };
   if (!contract && !order) return null;
   return (
@@ -246,7 +246,7 @@ export function NewSourcing({ categories, currency, currencies, agents }: { cate
     if (f.title.trim().length < 3) return setError("Give it a title");
     if (help && f.description.trim().length < 10) return setError("Describe what you need, so the assistant has something to work from");
     const r = await run("make", { url: "/api/sourcing", body: { title: f.title.trim(), type: f.type, category: f.category || null, description: f.description.trim() || null, currency: f.currency, deadline: fromLocalInput(f.deadline), requiredDate: f.requiredDate || null, deliveryLocation: f.deliveryLocation.trim() || null } });
-    if (r) { setLeaving(true); router.push(`/dashboard/sourcing/${(r.event as { id: string }).id}${help ? "?setup=1" : ""}`); }
+    if (r) { setLeaving(true); router.push(`/sourcing/${(r.event as { id: string }).id}${help ? "?setup=1" : ""}`); }
   }
   return (
     <form className="mt-8 max-w-2xl space-y-8" onSubmit={e => { e.preventDefault(); create(); }}>
@@ -272,7 +272,7 @@ export function NewSourcing({ categories, currency, currencies, agents }: { cate
       {agents && <Tick checked={help} onChange={setHelp}>Have the assistant list the items and suggest suppliers from my description</Tick>}
       <div>
         <Err>{error}</Err>
-        <div className="mt-4 flex flex-wrap gap-2.5"><button disabled={waiting} className={primary}>{waiting ? "Creating…" : "Continue"}</button><button type="button" disabled={waiting} onClick={() => router.push("/dashboard/sourcing")} className={secondary}>Cancel</button></div>
+        <div className="mt-4 flex flex-wrap gap-2.5"><button disabled={waiting} className={primary}>{waiting ? "Creating…" : "Continue"}</button><button type="button" disabled={waiting} onClick={() => router.push("/sourcing")} className={secondary}>Cancel</button></div>
         <p className="mt-3 text-sm text-gray-600">Nothing is sent until you&apos;ve checked it.</p>
       </div>
     </form>

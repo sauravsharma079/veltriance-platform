@@ -38,7 +38,7 @@ export function OnboardingDecision({ id, name, email, invited, missing, onboardi
         {ready && second && second.length > 0 && !asked && <button disabled={busy} onClick={async () => { const r = await run("ask", { url: `/api/suppliers/${id}/approval-request` }); if (r) setAsked(r.asked as string[]); }} className={primary}>{sending === "ask" ? "Asking…" : "Ask them to approve"}</button>}
         {ready && !second && <button disabled={busy} onClick={() => run("approve", { url: `/api/suppliers/${id}/status`, body: { to: "ACTIVE" } })} className={primary}>{sending === "approve" ? "Approving…" : "Approve"}</button>}
         {canSend && fixing === null && <button disabled={busy} onClick={() => send()} className={primary}>{sending === "invite" ? "Sending…" : invited ? "Send again" : "Send them the onboarding link"}</button>}
-        {onboarding && <Link href={`/dashboard/suppliers/${id}/details`} className={`${secondary} inline-flex items-center`}>{ready ? "See or change their details" : "Fill in for them"}</Link>}
+        {onboarding && <Link href={`/suppliers/${id}/details`} className={`${secondary} inline-flex items-center`}>{ready ? "See or change their details" : "Fill in for them"}</Link>}
         <AskReason label="Turn down" red title={`Turn down ${name}?`} note="They can't be ordered from. Whoever asked for them is told why. You can bring them back into review later." submit="Turn down" call={{ url: `/api/suppliers/${id}/status`, body: { to: "INACTIVE" } }} />
       </div>
     </div>

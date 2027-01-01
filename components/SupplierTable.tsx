@@ -30,7 +30,7 @@ export function SupplierTable({ rows, sight, share, spendHead }: { rows: Supplie
           {rows.map(s => { const main = share && s.spend.find(x => x.currency === share.currency); return (
             <tr key={s.id} className="relative transition-colors hover:bg-brand-soft">
               <td className={`${td} min-w-40 max-w-80`}>
-                <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1"><Link href={`/dashboard/suppliers/${s.id}`} className="max-w-full truncate font-medium text-gray-900 outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-brand">{s.name}</Link>{sight.next && s.status !== "ACTIVE" && <SupplierStatusPill status={s.status} />}{sight.risks && <span className="md:hidden"><RiskPill level={s.riskLevel} /></span>}{s.preferred && <span className="text-xs text-good">Preferred</span>}</span>
+                <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1"><Link href={`/suppliers/${s.id}`} className="max-w-full truncate font-medium text-gray-900 outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-brand">{s.name}</Link>{sight.next && s.status !== "ACTIVE" && <SupplierStatusPill status={s.status} />}{sight.risks && <span className="md:hidden"><RiskPill level={s.riskLevel} /></span>}{s.preferred && <span className="text-xs text-good">Preferred</span>}</span>
                 <span className="mt-0.5 block truncate text-xs text-gray-500">{[...new Set([s.category, s.costCenter, s.code].filter(Boolean))].join(", ")}</span>
                 {s.checked && <span className="block text-xs text-gray-500 md:hidden">Risk: {s.checked}</span>}
                 {sight.next && <span className="mt-2 block sm:hidden"><WhatsNext next={s.next} /></span>}
@@ -57,7 +57,7 @@ export function SpendShare({ share }: { share: Share }) {
       {lead && <p className="mt-0.5 text-sm text-gray-600">{percent(first.amount, share.total)} of it goes to {first.name}, so it&apos;s worth having someone else who could step in.</p>}
       <ul className="mt-4 flex gap-0.5">
         {share.parts.map(p => { const body = <><span aria-hidden="true" className={`block h-2.5 rounded-sm transition-colors ${p.id ? "bg-brand-light group-hover:bg-brand" : "bg-gray-300"}`} /><span className="mt-2 block truncate pr-2 text-sm font-medium text-gray-900 group-hover:text-brand">{p.name}</span><span className="block truncate pr-2 text-xs text-gray-500">{moneyShort(p.amount, share.currency)}, {percent(p.amount, share.total)}</span></>;
-          return <li key={p.id ?? "others"} title={`${p.name}: ${money(p.amount, share.currency)}`} className="min-w-0" style={{ flex: `${p.amount / share.total} 1 0%` }}>{p.id ? <Link href={`/dashboard/suppliers/${p.id}`} className="group block rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2">{body}</Link> : body}</li>; })}
+          return <li key={p.id ?? "others"} title={`${p.name}: ${money(p.amount, share.currency)}`} className="min-w-0" style={{ flex: `${p.amount / share.total} 1 0%` }}>{p.id ? <Link href={`/suppliers/${p.id}`} className="group block rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2">{body}</Link> : body}</li>; })}
       </ul>
       {share.others && <p className="mt-3 text-xs text-gray-500">Only orders in {share.currency}. Other currencies aren&apos;t added in.</p>}
     </section>

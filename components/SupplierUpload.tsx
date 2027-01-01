@@ -76,7 +76,7 @@ export function SupplierUpload({ template, approvers }: { template: string[]; ap
           )}
           {rows.length > SHOWN && <p className="mt-2 text-sm text-gray-500">Showing the first {SHOWN} of {rows.length}.</p>}
           <div className="mt-6 flex flex-wrap items-center gap-4">
-            <button disabled={busy || some === 0 || alone} onClick={async () => { const r = await run("send", { url: "/api/suppliers/upload", body: { fileName: file.name, headers: file.headers, rows: file.rows, submit: true } }); if (r) router.push(`/dashboard/suppliers/upload/${r.id}`); }} className={primary}>{busy ? "Sending…" : `Send ${what} for approval`}</button>
+            <button disabled={busy || some === 0 || alone} onClick={async () => { const r = await run("send", { url: "/api/suppliers/upload", body: { fileName: file.name, headers: file.headers, rows: file.rows, submit: true } }); if (r) router.push(`/suppliers/upload/${r.id}`); }} className={primary}>{busy ? "Sending…" : `Send ${what} for approval`}</button>
             {!alone && some > 0 && <p className="text-sm text-gray-600">{approvers.length > 3 ? "The others in Procurement and your Admins are" : `${approvers.join(", ").replace(/, ([^,]*)$/, " and $1")} ${approvers.length === 1 ? "is" : "are"}`} emailed.</p>}
           </div>
         </section>

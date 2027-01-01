@@ -63,7 +63,7 @@ export async function GET() {
       contractAlerts.push({
         id: `contract-${c.id}`, type: "contract_renewal",
         title: days < 0 ? "Contract has ended" : `Contract ends in ${days} day${days === 1 ? "" : "s"}`,
-        body: `${c.contractNumber} — ${c.title}`, href: `/dashboard/contracts/${c.id}`,
+        body: `${c.contractNumber} — ${c.title}`, href: `/contracts/${c.id}`,
         urgent: days <= c.noticeDays, createdAt: new Date().toISOString(),
       });
     }
@@ -78,7 +78,7 @@ export async function GET() {
     });
     for (const c of waiting) contractApprovals.push({
       id: `contract-approval-${c.id}`, type: "contract_approval", title: "Contract awaiting your approval",
-      body: `${c.contractNumber} — ${c.title}`, href: `/dashboard/contracts/${c.id}`, urgent: true, createdAt: c.updatedAt.toISOString(),
+      body: `${c.contractNumber} — ${c.title}`, href: `/contracts/${c.id}`, urgent: true, createdAt: c.updatedAt.toISOString(),
     });
   }
 
@@ -86,9 +86,9 @@ export async function GET() {
   const vendorReviews: Notification[] = [];
   if (profile.role === "PROCUREMENT" || profile.role === "ADMIN") {
     const ready = await prisma.supplier.findMany({ where: { organizationId: orgId, status: "PENDING_APPROVAL", portalSubmittedAt: { not: null } }, select: { id: true, name: true, portalSubmittedAt: true }, orderBy: { portalSubmittedAt: "asc" }, take: 20 });
-    for (const v of ready) vendorReviews.push({ id: `vendor-review-${v.id}`, type: "vendor_review", title: "Vendor ready for review", body: `${v.name} has completed onboarding`, href: `/dashboard/suppliers/${v.id}`, urgent: true, createdAt: v.portalSubmittedAt!.toISOString() });
+    for (const v of ready) vendorReviews.push({ id: `vendor-review-${v.id}`, type: "vendor_review", title: "Vendor ready for review", body: `${v.name} has completed onboarding`, href: `/suppliers/${v.id}`, urgent: true, createdAt: v.portalSubmittedAt!.toISOString() });
     const lists = await prisma.supplierUpload.findMany({ where: { organizationId: orgId, status: "WAITING", uploadedById: { not: profile.id } }, select: { id: true, count: true, uploadedByName: true, createdAt: true }, orderBy: { createdAt: "asc" }, take: 20 });
-    for (const u of lists) vendorReviews.push({ id: `supplier-list-${u.id}`, type: "vendor_review", title: "Supplier list to approve", body: `${u.uploadedByName} uploaded ${u.count} supplier${u.count === 1 ? "" : "s"}`, href: `/dashboard/suppliers/upload/${u.id}`, urgent: true, createdAt: u.createdAt.toISOString() });
+    for (const u of lists) vendorReviews.push({ id: `supplier-list-${u.id}`, type: "vendor_review", title: "Supplier list to approve", body: `${u.uploadedByName} uploaded ${u.count} supplier${u.count === 1 ? "" : "s"}`, href: `/suppliers/upload/${u.id}`, urgent: true, createdAt: u.createdAt.toISOString() });
   }
 
   // Invoices needing a decision, and deliveries that should have arrived by now.
@@ -98,8 +98,8 @@ export async function GET() {
       prisma.invoice.count({ where: { organizationId: orgId, status: "EXCEPTION" } }),
       prisma.invoice.count({ where: { organizationId: orgId, status: "MATCHED", OR: [{ createdById: { not: profile.id } }, { source: "SUPPLIER" }] } }),
     ]);
-    if (exc > 0) invoiceAlerts.push({ id: "invoice-exceptions", type: "invoice_exception", title: `${exc} invoice${exc > 1 ? "s" : ""} to sort out`, body: "Doesn't match the order or the delivery", href: "/dashboard/invoices?view=fix", urgent: true, createdAt: new Date().toISOString() });
-    if (waiting > 0) invoiceAlerts.push({ id: "invoice-approvals", type: "invoice_approval", title: `${waiting} invoice${waiting > 1 ? "s" : ""} to approve`, body: "Matches the order and the delivery", href: "/dashboard/invoices?view=approve", urgent: true, createdAt: new Date().toISOString() });
+    if (exc > 0) invoiceAlerts.push({ id: "invoice-exceptions", type: "invoice_exception", title: `${exc} invoice${exc > 1 ? "s" : ""} to sort out`, body: "Doesn't match the order or the delivery", href: "/invoices?view=fix", urgent: true, createdAt: new Date().toISOString() });
+    if (waiting > 0) invoiceAlerts.push({ id: "invoice-approvals", type: "invoice_approval", title: `${waiting} invoice${waiting > 1 ? "s" : ""} to approve`, body: "Matches the order and the delivery", href: "/invoices?view=approve", urgent: true, createdAt: new Date().toISOString() });
   }
   if (hasModule(organization, "INTAKE_TO_PO")) {
     const late = await prisma.purchaseOrder.findMany({
@@ -107,11 +107,11 @@ export async function GET() {
         ...(profile.role === "PROCUREMENT" || profile.role === "ADMIN" ? {} : { createdById: profile.id }) },
       select: { id: true, poNumber: true, expectedDelivery: true, supplier: { select: { name: true } } }, orderBy: { expectedDelivery: "asc" }, take: 10,
     });
-    for (const p of late) invoiceAlerts.push({ id: `late-${p.id}`, type: "delivery_overdue", title: "Delivery overdue", body: `${p.poNumber}${p.supplier ? ` — ${p.supplier.name}` : ""} was due ${p.expectedDelivery!.toLocaleDateString()}`, href: `/dashboard/purchase-orders/${p.id}`, urgent: false, createdAt: p.expectedDelivery!.toISOString() });
+    for (const p of late) invoiceAlerts.push({ id: `late-${p.id}`, type: "delivery_overdue", title: "Delivery overdue", body: `${p.poNumber}${p.supplier ? ` — ${p.supplier.name}` : ""} was due ${p.expectedDelivery!.toLocaleDateString()}`, href: `/purchase-orders/${p.id}`, urgent: false, createdAt: p.expectedDelivery!.toISOString() });
   }
 
   const orderChanges: Notification[] = profile.role === "REQUESTOR" ? [] : (await orderChangesFor({ id: profile.id, organizationId: orgId })).map(c => ({
-    id: `change-${c.id}`, type: "approval_needed", title: c.purchaseOrder.status === "DRAFT" ? "Order above the approved amount" : "Bigger order needs approval", body: `${c.purchaseOrder.poNumber}, asked for by ${c.requestedBy.name}`, href: `/dashboard/purchase-orders/${c.purchaseOrderId}`, urgent: true, createdAt: c.createdAt.toISOString(),
+    id: `change-${c.id}`, type: "approval_needed", title: c.purchaseOrder.status === "DRAFT" ? "Order above the approved amount" : "Bigger order needs approval", body: `${c.purchaseOrder.poNumber}, asked for by ${c.requestedBy.name}`, href: `/purchase-orders/${c.purchaseOrderId}`, urgent: true, createdAt: c.createdAt.toISOString(),
   }));
 
   const notifications: Notification[] = [
@@ -125,7 +125,7 @@ export async function GET() {
       type: "approval_needed",
       title: "Approval required",
       body: `${s.requisition.requisitionNumber} — ${s.requisition.title}`,
-      href: `/dashboard/requisitions/${s.requisition.id}`,
+      href: `/requisitions/${s.requisition.id}`,
       urgent: true,
       createdAt: s.createdAt.toISOString(),
     })),
@@ -134,7 +134,7 @@ export async function GET() {
       type: s.status === "APPROVED" ? "approved" : "rejected",
       title: s.status === "APPROVED" ? "Request approved" : "Request rejected",
       body: `${s.requisition.requisitionNumber} — ${s.requisition.title}`,
-      href: `/dashboard/requisitions/${s.requisition.id}`,
+      href: `/requisitions/${s.requisition.id}`,
       urgent: false,
       createdAt: (s.decidedAt ?? s.createdAt).toISOString(),
     })),
@@ -143,7 +143,7 @@ export async function GET() {
       type: "suppliers",
       title: `${statusChanges} supplier${(statusChanges as number) > 1 ? "s" : ""} awaiting review`,
       body: "New supplier requests need your approval",
-      href: "/dashboard/suppliers",
+      href: "/suppliers",
       urgent: true,
       createdAt: new Date().toISOString(),
     }] : []),

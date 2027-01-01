@@ -13,10 +13,12 @@ const passedOn = async (host: string, headers: Record<string, string> = {}) => {
   return res.headers.get("x-middleware-request-x-tenant-slug");
 };
 test("the workspace reaches the page, on the request", async () => {
-  assert.equal(await passedOn("app.veltriance.com"), "ace");
+  // The shared address names no workspace: it's the signed-in person's (lib/tenant.ts).
+  for (const h of ["app.veltriance.com", "www.app.veltriance.com", "localhost:3000", "127.0.0.1:3000", "veltriance-platform.vercel.app"]) assert.equal(await passedOn(h), "", h);
   assert.equal(await passedOn("acme.app.veltriance.com"), "acme");
   assert.equal(await passedOn("acme.localhost:3000"), "acme");
 });
 test("a caller can't choose the workspace themselves", async () => {
   assert.equal(await passedOn("acme.app.veltriance.com", { "x-tenant-slug": "other" }), "acme");
+  assert.equal(await passedOn("app.veltriance.com", { "x-tenant-slug": "other" }), "");
 });

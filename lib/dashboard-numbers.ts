@@ -101,8 +101,8 @@ const STEP: Record<string, string> = { SUBMITTED: "with named reviewers", MANAGE
 /** The few things worth saying out loud, most costly first. Empty when nothing stands out. */
 export function standsOut(f: FactInput): Fact[] {
   const m = (n: number) => moneyShort(n, f.currency), out: Fact[] = [];
-  if (f.overdueInvoices.length) out.push({ text: `${m(total(f.overdueInvoices))} on ${f.overdueInvoices.length === 1 ? "an approved invoice is" : `${f.overdueInvoices.length} approved invoices is`} past its due date`, href: "/dashboard/invoices" });
-  for (const b of f.budgets.filter(b => b.pct >= b.warnPct).sort((a, b) => b.pct - a.pct).slice(0, 2)) out.push({ text: b.pct > 100 ? `${b.name} is ${Math.round(b.pct - 100) || "under 1"}% over budget` : `${b.name} has used ${Math.floor(b.pct)}% of its budget`, href: "/dashboard/budgets" });
+  if (f.overdueInvoices.length) out.push({ text: `${m(total(f.overdueInvoices))} on ${f.overdueInvoices.length === 1 ? "an approved invoice is" : `${f.overdueInvoices.length} approved invoices is`} past its due date`, href: "/invoices" });
+  for (const b of f.budgets.filter(b => b.pct >= b.warnPct).sort((a, b) => b.pct - a.pct).slice(0, 2)) out.push({ text: b.pct > 100 ? `${b.name} is ${Math.round(b.pct - 100) || "under 1"}% over budget` : `${b.name} has used ${Math.floor(b.pct)}% of its budget`, href: "/budgets" });
   if (f.late.length) out.push({ text: `${f.late.length === 1 ? "1 delivery is" : `${f.late.length} deliveries are`} late, worth ${m(total(f.late))}`, href: f.links.orders });
   if (f.waiting.length >= 3) {
     const by = new Map<string, number>(); for (const w of f.waiting) by.set(w.status, (by.get(w.status) ?? 0) + 1);
@@ -113,7 +113,7 @@ export function standsOut(f: FactInput): Fact[] {
   }
   const old = f.waiting.filter(w => f.now.getTime() - w.at.getTime() > 14 * DAY).length;
   if (old) out.push({ text: `${old} request${old === 1 ? " has" : "s have"} waited more than two weeks for approval`, href: f.links.requests });
-  if (f.endingContracts.length) out.push({ text: f.endingContracts.length === 1 ? `The contract "${f.endingContracts[0].title}" ends in the next 60 days` : `${f.endingContracts.length} contracts end in the next 60 days`, href: "/dashboard/contracts" });
+  if (f.endingContracts.length) out.push({ text: f.endingContracts.length === 1 ? `The contract "${f.endingContracts[0].title}" ends in the next 60 days` : `${f.endingContracts.length} contracts end in the next 60 days`, href: "/contracts" });
   return out.slice(0, 4);
 }
 

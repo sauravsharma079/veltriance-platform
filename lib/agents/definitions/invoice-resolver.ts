@@ -38,7 +38,7 @@ const askColleague = defineTool({
     if (!inv || routeNow(inv) !== input.about) throw new Error("This invoice has moved on, so there's nothing to ask");
     if (!who) throw new Error("That person is no longer in this workspace");
     // The delivery link acts on the person's behalf, so it's made now, for them, and never kept with the proposal.
-    const link = input.about === "goods" ? `Confirm it in one click, no sign-in needed:\n${publicBaseUrl()}/receive/${signLink("receive", { p: inv.purchaseOrder!.id, u: who.id }, 14)}\n\nIf something is missing or wrong, use the same link to say so.` : `Open the invoice:\n${publicBaseUrl()}/dashboard/invoices/${inv.id}`;
+    const link = input.about === "goods" ? `Confirm it in one click, no sign-in needed:\n${publicBaseUrl()}/receive/${signLink("receive", { p: inv.purchaseOrder!.id, u: who.id }, 14)}\n\nIf something is missing or wrong, use the same link to say so.` : `Open the invoice:\n${publicBaseUrl()}/invoices/${inv.id}`;
     const sent = await sendEmail({ to: who.email, subject: input.subject, text: `Hello ${who.name},\n\n${input.body}\n\n${link}` });
     if (sent.sent === false) throw new Error(`The email to ${who.name} didn't go out: ${sent.reason}`);
     return { asked: who.name };

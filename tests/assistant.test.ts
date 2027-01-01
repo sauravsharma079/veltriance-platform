@@ -48,8 +48,8 @@ test("\"it\" is what they're looking at, or what was just talked about", () => {
 
 test("every page in the menu can be asked about by exactly those who can open it", () => {
   for (const role of ROLES) for (const modules of [ALL_MODULES, ["INTAKE_TO_PO"], ["SUPPLIER_RISK"], ["CONTRACTS", "SOURCING"], []]) {
-    const w = who(role, modules), links = JSON.stringify(menuFor(role as never, modules as never)).match(/\/dashboard[^"]*/g) ?? [];
-    for (const href of links) { const [path, query] = href.split("?"), k = areaOfPage(path, new URLSearchParams(query).get("tab")); assert.ok(k, `${href} has no subject`); if (path !== "/dashboard") assert.equal(access(k!, w), "yes", `${role} can open ${href} with ${modules}, so can ask about it`); }
+    const w = who(role, modules), links = menuFor(role as never, modules as never).flatMap(a => a.pages.map(p => p.href));
+    for (const href of links) { const [path, query] = href.split("?"), k = areaOfPage(path, new URLSearchParams(query).get("tab")); assert.ok(k, `${href} has no subject`); if (path !== "/home") assert.equal(access(k!, w), "yes", `${role} can open ${href} with ${modules}, so can ask about it`); }
   }
 });
 test("nobody is told about what they can't open", () => {
@@ -66,7 +66,7 @@ test("whatever is suggested has an answer", () => {
   const offered = [...src.matchAll(/"((?:How do I|How does|How is|What happens when|What happens if|What happens after|Can I|Can one)[^"]*\?)"/g)].map(m => m[1]);
   assert.ok(offered.length > 30); for (const q of offered) if (!/^What happens next/.test(q)) assert.ok(known(q), `no guide for "${q}"`);
   for (const g of GUIDES) { const w = ROLES.flatMap(r => [who(r), who(r, ALL_MODULES.filter(m => m !== "TPRM"))]).find(x => guideQuestions(g.area, x).includes(g.q)); assert.ok(w, g.q); assert.equal(guideFor(g.area, g.q, w!)?.q, g.q); assert.ok(asAnswer(g, w!).text); const a = understand(g.q); assert.ok(a.area && a.sure, `"${g.q}" isn't understood`); }
-  for (const role of ROLES) for (const path of ["/dashboard", "/dashboard/requisitions", "/dashboard/suppliers", "/dashboard/admin"]) for (const q of starters(path, null, who(role))) { const a = understand(q); assert.ok(a.act === "help" || a.area, q); }
+  for (const role of ROLES) for (const path of ["/home", "/requisitions", "/suppliers", "/settings"]) for (const q of starters(path, null, who(role))) { const a = understand(q); assert.ok(a.act === "help" || a.area, q); }
 });
 test("a how-to is only given when it fits", () => {
   assert.equal(guideFor("orders", "how do I export orders", ADMIN), null); assert.equal(guideFor("requests", "can suppliers see my request", ADMIN), null);
@@ -74,7 +74,7 @@ test("a how-to is only given when it fits", () => {
 });
 test("pages and records are recognised from the address", () => {
   const id = "0b7c1f0e-1111-4222-8333-444455556666";
-  assert.deepEqual(recordOfPage(`/dashboard/purchase-orders/${id}`), { kind: "order", id }); assert.equal(recordOfPage("/dashboard/suppliers/new"), null); assert.equal(areaOfPage("/dashboard/admin", "codes"), "codes"); assert.equal(areaOfPage("/dashboard/admin"), "plan");
+  assert.deepEqual(recordOfPage(`/purchase-orders/${id}`), { kind: "order", id }); assert.equal(recordOfPage("/suppliers/new"), null); assert.equal(areaOfPage("/settings", "codes"), "codes"); assert.equal(areaOfPage("/settings"), "plan");
 });
 test("while a request is being written, a question is answered and a detail isn't", () => {
   for (const q of ["where are my requests?", "how do I add a supplier?", "who approves what I buy?", "what's in the catalogs?"]) assert.ok(asksInstead(q, true), q);

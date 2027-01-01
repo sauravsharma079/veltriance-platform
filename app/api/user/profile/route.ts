@@ -7,9 +7,9 @@ import { problem } from "@/lib/errors";
 
 const profileSchema = z.object({
   employeeId: z.string().optional(),
-  department: z.string().min(1),
+  department: z.string().trim().max(120).optional(),
+  jobTitle: z.string().trim().max(120).optional(),
   businessUnit: z.string().optional(),
-  costCenter: z.string().min(1),
   country: z.string().optional(),
   currency: z.string().optional(),
   onboardingComplete: z.boolean().optional(),

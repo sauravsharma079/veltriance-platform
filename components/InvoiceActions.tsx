@@ -137,7 +137,7 @@ export function ChooseOrder({ options, chosen }: { options: { id: string; label:
   const group = (ready: boolean) => options.filter(o => o.ready === ready).map(o => <option key={o.id} value={o.id}>{o.label}</option>);
   return (
     <Field label={loading ? "Which order is it for? Loading…" : "Which order is it for?"}>
-      <select value={chosen} disabled={loading} onChange={e => start(() => router.replace(`/dashboard/invoices/new?po=${e.target.value}`))} className={field}>
+      <select value={chosen} disabled={loading} onChange={e => start(() => router.replace(`/invoices/new?po=${e.target.value}`))} className={field}>
         <option value="" disabled>Choose an order</option>
         {options.some(o => o.ready) && <optgroup label="Delivered, not yet invoiced">{group(true)}</optgroup>}
         {options.some(o => !o.ready) && <optgroup label="Other orders">{group(false)}</optgroup>}
@@ -195,7 +195,7 @@ export function NewInvoice({ poId, currency, terms, lines, reader, sites, usual 
     if (!(Number(f.total) >= 0) || !(Number(f.tax || 0) >= 0)) return setError("Check the tax and total. They must be numbers");
     const r = await run("save", { url: "/api/invoices", body: { purchaseOrderId: poId, siteId: site && site !== usual ? site : null, invoiceNumber: f.number, invoiceDate: f.date, dueDate: f.due || null, subtotal: net, taxAmount: Number(f.tax) || 0, totalAmount: Number(f.total), notes: f.notes.trim() || null, lines: used.map(l => ({ poLineId: l.poLineId, description: l.description.trim(), quantity: Number(l.q), unitPrice: Number(l.p), lineTotal: r2(Number(l.q) * Number(l.p)) })) } });
     if (!r) return;
-    const to = `/dashboard/invoices/${(r.invoice as { id: string }).id}`;
+    const to = `/invoices/${(r.invoice as { id: string }).id}`;
     // The invoice is saved by now, so a failed upload is explained there instead of inviting a second save here.
     const problem = file ? await sendFile(`/api/invoices/${(r.invoice as { id: string }).id}/file`, file) : null;
     start(() => router.push(problem ? `${to}?file=${encodeURIComponent(problem)}` : to));

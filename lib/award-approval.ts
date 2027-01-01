@@ -28,7 +28,7 @@ export async function askAboutHigherOrder(opts: { organizationId: string; actor:
   });
   if (!change) return { status: 409, json: { error: "Someone has already been asked" } };
   await logAudit({ organizationId, userId: actor.id, userName: actor.name, action: "SUBMITTED", entity: "PURCHASE_ORDER", entityId: po.id, entityLabel: po.poNumber, details: { aboveApproved: true, approved: Number(r.totalAmount), total } });
-  const link = `${publicBaseUrl(opts.origin)}/dashboard/purchase-orders/${po.id}`;
+  const link = `${publicBaseUrl(opts.origin)}/purchase-orders/${po.id}`;
   await Promise.all(people.filter(p => p.id !== actor.id).map(p => sendEmail({ to: p.email, subject: `Approval needed: ${po.poNumber} costs more than was approved`, text: `Hello ${p.name},\n\n"${r.title}" (${r.requisitionNumber}) is ready to order${po.supplier ? ` from ${po.supplier.name}` : ""}, but it costs more than was approved.\n\nApproved: ${money(Number(r.totalAmount), r.currency)}\nThis order: ${money(total, po.currency)}\n\nNothing is sent until you decide:\n${link}` }).catch(() => {})));
   return { status: 202, json: { pending: true } };
 }

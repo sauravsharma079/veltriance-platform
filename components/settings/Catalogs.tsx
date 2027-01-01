@@ -26,7 +26,7 @@ export function Catalogs({ catalogs, opened, items, ...choices }: { catalogs: Ca
       {catalogs.length === 0 ? <Empty>No catalogs yet.</Empty> : <ul className={`${card} divide-y divide-gray-100`}>{catalogs.map(c => (
         <li key={c.id} className="px-5 py-4">
           <div className="flex items-start gap-4"><div className="min-w-0 flex-1"><p className="flex flex-wrap items-center gap-2 text-sm font-medium text-gray-900"><span className="break-words">{c.name}</span>{!c.active ? <TonePill label="Not offered" tone="quiet" /> : c.stopped && <TonePill label="Can't be ordered now" tone="waiting" />}</p><p className="mt-0.5 break-words text-sm text-gray-600">{[c.type === "HOSTED" ? `${c.items} ${c.items === 1 ? "item" : "items"}` : "Supplier's own shop", c.supplier && withSite(c.supplier, c.site ? { name: c.site } : null)].filter(Boolean).join(", ")}{c.active && c.stopped && `. ${c.stopped}.`}</p></div>
-            <Link scroll={false} href={`/dashboard/admin?tab=catalogs${opened === c.id ? "" : `&catalog=${c.id}`}`} aria-label={`${opened === c.id ? "Close" : "Open"} ${c.name}`} className={textButton}>{opened === c.id ? "Close" : "Open"}</Link></div>
+            <Link scroll={false} href={`/settings?tab=catalogs${opened === c.id ? "" : `&catalog=${c.id}`}`} aria-label={`${opened === c.id ? "Close" : "Open"} ${c.name}`} className={textButton}>{opened === c.id ? "Close" : "Open"}</Link></div>
           {opened === c.id && <CatalogDetail c={c} items={items} {...choices} />}
         </li>))}</ul>}
     </section>

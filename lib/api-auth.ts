@@ -34,7 +34,7 @@ export type UploadActor = { organizationId: string; userId: string | null; userN
 
 /**
  * Bulk-upload endpoints (CSV / integrator uploads) need to work two ways:
- * from the dashboard UI (Supabase session cookie) and from an external
+ * from the app (Supabase session cookie) and from an external
  * caller with an OAuth 2.0 bearer token (Postman, an integration, etc).
  * Bearer takes priority when present so API callers never fall through
  * to a session check that will always reject them.
@@ -62,7 +62,7 @@ export async function resolveUploadActor(
 
 /**
  * Same dual-auth shape as resolveUploadActor, for read endpoints that also
- * need to work both from the dashboard UI and from an external API caller
+ * need to work both from the app and from an external API caller
  * with a read-scoped bearer token (e.g. GET /api/catalogs).
  */
 export async function resolveReadActor(
@@ -75,7 +75,7 @@ export type AdminActor = { profile: { id: string; name: string; role: string }; 
 
 /**
  * Session-only admin gate (no bearer-token path — admin config endpoints are
- * dashboard-only). Several /api/admin/* routes were missing this check entirely
+ * app-only). Several /api/admin/* routes were missing this check entirely
  * on their base (list/create) endpoints while their [id] (edit/delete) siblings
  * had it, which meant any authenticated org member — not just ADMIN — could hit
  * the unguarded ones (e.g. create a user with role: "ADMIN", or delete approval

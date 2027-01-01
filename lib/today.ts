@@ -46,7 +46,7 @@ export function mainCurrency(list: string[]): string {
 export async function getToday(user: { id: string; role: string; organizationId: string }, modules: LicenseModule[], period: Period = 6, now = new Date()): Promise<Today> {
   const org = user.organizationId;
   const buyer = user.role === "PROCUREMENT" || user.role === "ADMIN";
-  const has = (m: LicenseModule) => modules.includes(m), tprm = has("TPRM") && has("SUPPLIER_RISK"), riskAt = (id: string) => (tprm ? `/dashboard/risk/${id}?tab=problems` : `/dashboard/suppliers/${id}`);
+  const has = (m: LicenseModule) => modules.includes(m), tprm = has("TPRM") && has("SUPPLIER_RISK"), riskAt = (id: string) => (tprm ? `/risk/${id}?tab=problems` : `/suppliers/${id}`);
   const when = <T,>(on: boolean, q: () => Promise<T[]>): Promise<T[]> => (on ? q() : Promise.resolve([]));
 
   // The buying team sees the whole workspace. Everyone else sees figures for their own purchases, throughout.
@@ -85,20 +85,20 @@ export async function getToday(user: { id: string; role: string; organizationId:
   // Where an agent has the decision ready, that one entry is enough.
   const proposed = new Set(agentActions.flatMap(a => { const i = a.input as { eventId?: string; invoiceId?: string }; return a.tool === "award_bid" ? [i.eventId] : a.tool === "return_invoice" ? [i.invoiceId] : []; }));
   const needs: NeedsYou[] = [
-    ...approvals.map(s => ({ id: `ap-${s.id}`, action: "Approve", title: s.requisition.title, detail: `${s.requisition.requisitionNumber} from ${s.requisition.requestor.name}${s.requisition.policyException ? ", flagged as an exception" : ""}`, href: `/dashboard/requisitions/${s.requisitionId}`, since: s.requisition.submittedAt ?? s.createdAt, amount: Number(s.requisition.totalAmount), currency: s.requisition.currency })),
-    ...drafts.map(r => ({ id: `dr-${r.id}`, action: "Submit", title: r.title, detail: `${r.requisitionNumber} is still a draft`, href: `/dashboard/requisitions/${r.id}`, since: r.createdAt, amount: Number(r.totalAmount), currency: r.currency })),
-    ...agentActions.map(a => ({ id: `ag-${a.id}`, action: "Decide", title: describeAction(a).title, detail: `Proposed by ${getAgent(a.agentKey)?.title ?? "an agent"}`, href: "/dashboard/agents", since: a.createdAt })),
-    ...contracts.map(c => ({ id: `co-${c.id}`, action: "Approve", title: c.title, detail: `Contract ${c.contractNumber}`, href: `/dashboard/contracts/${c.id}`, since: c.updatedAt })),
-    ...invoices.filter(i => !proposed.has(i.id)).map(i => ({ id: `in-${i.id}`, action: i.status === "EXCEPTION" ? "Resolve" : "Approve", title: `Invoice ${i.invoiceNumber} from ${i.supplier.name}`, detail: i.status === "EXCEPTION" ? "Doesn't match the order or the delivery" : "Matches the order and the delivery", href: `/dashboard/invoices/${i.id}`, since: i.createdAt, amount: Number(i.totalAmount), currency: i.currency })),
-    ...vendors.map(v => ({ id: `ve-${v.id}`, action: "Review", title: v.name, detail: "New supplier has finished onboarding", href: `/dashboard/suppliers/${v.id}`, since: v.portalSubmittedAt ?? v.createdAt })),
-    ...lists.map(u => ({ id: `su-${u.id}`, action: "Approve", title: `${u.count} supplier${u.count === 1 ? "" : "s"} from ${u.uploadedByName}`, detail: "An uploaded list of suppliers you already work with", href: `/dashboard/suppliers/upload/${u.id}`, since: u.createdAt })),
-    ...noSupplier.map(p => ({ id: `po-${p.id}`, action: !p.supplier ? "Assign" : approvalOf(p) !== "given" ? "Submit" : hasNoPrice(p) ? "Add price" : "Send", title: p.supplier ? `${p.poNumber} to ${p.supplier.name}` : `${p.poNumber} has no supplier`, detail: p.supplier ? (approvalOf(p) !== "given" ? "Needs approval before it can be sent" : hasNoPrice(p) ? "Needs a price before it can be sent" : "Order is ready but hasn't been sent") : "Choose who to buy from", href: `/dashboard/purchase-orders/${p.id}`, since: p.createdAt, amount: Number(p.totalAmount), currency: p.currency })),
-    ...late.map(p => ({ id: `la-${p.id}`, action: "Chase", title: `${p.poNumber}${p.supplier ? ` from ${p.supplier.name}` : ""}`, detail: "Delivery is overdue", href: `/dashboard/purchase-orders/${p.id}`, since: p.expectedDelivery!, amount: Number(p.totalAmount), currency: p.currency })),
-    ...evaluations.filter(e => !proposed.has(e.id)).map(e => ({ id: `ev-${e.id}`, action: "Award", title: e.title, detail: `Bidding on ${e.eventNumber} has closed`, href: `/dashboard/sourcing/${e.id}`, since: e.updatedAt })),
+    ...approvals.map(s => ({ id: `ap-${s.id}`, action: "Approve", title: s.requisition.title, detail: `${s.requisition.requisitionNumber} from ${s.requisition.requestor.name}${s.requisition.policyException ? ", flagged as an exception" : ""}`, href: `/requisitions/${s.requisitionId}`, since: s.requisition.submittedAt ?? s.createdAt, amount: Number(s.requisition.totalAmount), currency: s.requisition.currency })),
+    ...drafts.map(r => ({ id: `dr-${r.id}`, action: "Submit", title: r.title, detail: `${r.requisitionNumber} is still a draft`, href: `/requisitions/${r.id}`, since: r.createdAt, amount: Number(r.totalAmount), currency: r.currency })),
+    ...agentActions.map(a => ({ id: `ag-${a.id}`, action: "Decide", title: describeAction(a).title, detail: `Proposed by ${getAgent(a.agentKey)?.title ?? "an agent"}`, href: "/agents", since: a.createdAt })),
+    ...contracts.map(c => ({ id: `co-${c.id}`, action: "Approve", title: c.title, detail: `Contract ${c.contractNumber}`, href: `/contracts/${c.id}`, since: c.updatedAt })),
+    ...invoices.filter(i => !proposed.has(i.id)).map(i => ({ id: `in-${i.id}`, action: i.status === "EXCEPTION" ? "Resolve" : "Approve", title: `Invoice ${i.invoiceNumber} from ${i.supplier.name}`, detail: i.status === "EXCEPTION" ? "Doesn't match the order or the delivery" : "Matches the order and the delivery", href: `/invoices/${i.id}`, since: i.createdAt, amount: Number(i.totalAmount), currency: i.currency })),
+    ...vendors.map(v => ({ id: `ve-${v.id}`, action: "Review", title: v.name, detail: "New supplier has finished onboarding", href: `/suppliers/${v.id}`, since: v.portalSubmittedAt ?? v.createdAt })),
+    ...lists.map(u => ({ id: `su-${u.id}`, action: "Approve", title: `${u.count} supplier${u.count === 1 ? "" : "s"} from ${u.uploadedByName}`, detail: "An uploaded list of suppliers you already work with", href: `/suppliers/upload/${u.id}`, since: u.createdAt })),
+    ...noSupplier.map(p => ({ id: `po-${p.id}`, action: !p.supplier ? "Assign" : approvalOf(p) !== "given" ? "Submit" : hasNoPrice(p) ? "Add price" : "Send", title: p.supplier ? `${p.poNumber} to ${p.supplier.name}` : `${p.poNumber} has no supplier`, detail: p.supplier ? (approvalOf(p) !== "given" ? "Needs approval before it can be sent" : hasNoPrice(p) ? "Needs a price before it can be sent" : "Order is ready but hasn't been sent") : "Choose who to buy from", href: `/purchase-orders/${p.id}`, since: p.createdAt, amount: Number(p.totalAmount), currency: p.currency })),
+    ...late.map(p => ({ id: `la-${p.id}`, action: "Chase", title: `${p.poNumber}${p.supplier ? ` from ${p.supplier.name}` : ""}`, detail: "Delivery is overdue", href: `/purchase-orders/${p.id}`, since: p.expectedDelivery!, amount: Number(p.totalAmount), currency: p.currency })),
+    ...evaluations.filter(e => !proposed.has(e.id)).map(e => ({ id: `ev-${e.id}`, action: "Award", title: e.title, detail: `Bidding on ${e.eventNumber} has closed`, href: `/sourcing/${e.id}`, since: e.updatedAt })),
     ...findings.map(f => ({ id: `fi-${f.id}`, action: "Resolve", title: f.description, detail: `A risk problem past its date at ${f.supplier.name}`, href: riskAt(f.supplierId), since: f.dueDate! })),
-    ...assessed.filter(a => !ownAnswers(a, user.id)).map(a => ({ id: `as-${a.id}`, action: "Review", title: a.supplier.name, detail: "Their risk answers are in", href: `/dashboard/risk/${a.supplierId}?tab=assessment`, since: a.submittedAt ?? a.createdAt })),
-    ...accounts.map(a => ({ id: `ba-${a.id}`, action: "Approve", title: `New bank account for ${a.site.supplier.name}, ${a.site.name}`, detail: `Entered by ${a.enteredByName ?? "the supplier"}. Nothing is paid into it until someone checks it`, href: `/dashboard/suppliers/${a.supplierId}#sites`, since: a.createdAt })),
-    ...changes.map(c => ({ id: `ch-${c.id}`, action: "Approve", ...changeWords(c), href: `/dashboard/purchase-orders/${c.purchaseOrderId}`, since: c.createdAt, amount: Number(c.totalAfter), currency: c.purchaseOrder.currency })),
+    ...assessed.filter(a => !ownAnswers(a, user.id)).map(a => ({ id: `as-${a.id}`, action: "Review", title: a.supplier.name, detail: "Their risk answers are in", href: `/risk/${a.supplierId}?tab=assessment`, since: a.submittedAt ?? a.createdAt })),
+    ...accounts.map(a => ({ id: `ba-${a.id}`, action: "Approve", title: `New bank account for ${a.site.supplier.name}, ${a.site.name}`, detail: `Entered by ${a.enteredByName ?? "the supplier"}. Nothing is paid into it until someone checks it`, href: `/suppliers/${a.supplierId}#sites`, since: a.createdAt })),
+    ...changes.map(c => ({ id: `ch-${c.id}`, action: "Approve", ...changeWords(c), href: `/purchase-orders/${c.purchaseOrderId}`, since: c.createdAt, amount: Number(c.totalAfter), currency: c.purchaseOrder.currency })),
     ...exceptions.map(x => ({ id: `ex-${x.id}`, action: "Decide", title: x.justification, detail: `Someone asks to accept this risk at ${x.supplier.name}`, href: riskAt(x.supplierId), since: x.createdAt })),
   ].sort((a, b) => a.since.getTime() - b.since.getTime());
 
@@ -115,11 +115,11 @@ export async function getToday(user: { id: string; role: string; organizationId:
   const poAt = openPos.map(p => ({ ...p, at: p.issuedAt ?? p.createdAt }));
   const quoting = (r: { requireSourcing: boolean; sourcingEventId: string | null }) => r.requireSourcing || !!r.sourcingEventId;
   const stages = [
-    stage("approval", "In approval", "/dashboard/requisitions", [...reqAt.filter(r => r.status !== "APPROVED"), ...poAt.filter(p => p.status === "DRAFT" && p.changes.length > 0)]),
-    stage("quotes", "Out for quotes", buyer && has("SOURCING") ? "/dashboard/sourcing" : "/dashboard/requisitions", reqAt.filter(r => r.status === "APPROVED" && quoting(r))),
-    stage("order", "Ready to order", buyer ? "/dashboard/purchase-orders" : "/dashboard/requisitions", [...reqAt.filter(r => r.status === "APPROVED" && !quoting(r)), ...poAt.filter(p => p.status === "DRAFT" && approvalOf(p) !== "waiting")]),
-    stage("delivery", "Awaiting delivery", buyer ? "/dashboard/purchase-orders" : "/dashboard/requisitions", poAt.filter(p => p.status !== "DRAFT")),
-    ...(buyer && has("INVOICING") ? [stage("invoice", "Invoices to pay", "/dashboard/invoices", openInvoices.map(i => ({ ...i, at: i.createdAt })))] : []),
+    stage("approval", "In approval", "/requisitions", [...reqAt.filter(r => r.status !== "APPROVED"), ...poAt.filter(p => p.status === "DRAFT" && p.changes.length > 0)]),
+    stage("quotes", "Out for quotes", buyer && has("SOURCING") ? "/sourcing" : "/requisitions", reqAt.filter(r => r.status === "APPROVED" && quoting(r))),
+    stage("order", "Ready to order", buyer ? "/purchase-orders" : "/requisitions", [...reqAt.filter(r => r.status === "APPROVED" && !quoting(r)), ...poAt.filter(p => p.status === "DRAFT" && approvalOf(p) !== "waiting")]),
+    stage("delivery", "Awaiting delivery", buyer ? "/purchase-orders" : "/requisitions", poAt.filter(p => p.status !== "DRAFT")),
+    ...(buyer && has("INVOICING") ? [stage("invoice", "Invoices to pay", "/invoices", openInvoices.map(i => ({ ...i, at: i.createdAt })))] : []),
   ];
 
   const mine = <T extends { currency: string; totalAmount: unknown }>(rows: T[]) => rows.filter(r => r.currency === currency).map(r => ({ ...r, amount: Number(r.totalAmount) }));
@@ -129,7 +129,7 @@ export async function getToday(user: { id: string; role: string; organizationId:
   const payable = mine(openInvoices.filter(i => i.status === "APPROVED")).map(i => ({ ...i, at: i.createdAt }));
   const overdue = payable.filter(i => i.dueDate && i.dueDate < now);
   const live = budgets.filter(b => b.active && b.startDate <= now && b.endDate >= now).sort((a, b) => b.pct - a.pct);
-  const links = { requests: "/dashboard/requisitions", orders: buyer ? "/dashboard/purchase-orders" : "/dashboard/requisitions" };
+  const links = { requests: "/requisitions", orders: buyer ? "/purchase-orders" : "/requisitions" };
   const by = (key: string) => stages.find(s => s.key === key)!;
 
   const [handled, setup] = await Promise.all([
@@ -150,7 +150,7 @@ export async function getToday(user: { id: string; role: string; organizationId:
     months: monthly(mine(asked).map(r => ({ amount: r.amount, at: r.submittedAt ?? r.createdAt })), placed, period, now),
     orderedTotal: inPeriod.reduce((s, o) => s + o.amount, 0),
     categories: shares(inPeriod.map(o => ({ name: o.requisition?.category || o.supplier?.category || "No category", amount: o.amount }))),
-    suppliers: shares(inPeriod.map(o => ({ name: o.supplier?.name ?? "No supplier yet", amount: o.amount, ...(o.supplier && buyer && { href: `/dashboard/suppliers/${o.supplier.id}` }) }))),
+    suppliers: shares(inPeriod.map(o => ({ name: o.supplier?.name ?? "No supplier yet", amount: o.amount, ...(o.supplier && buyer && { href: `/suppliers/${o.supplier.id}` }) }))),
     budgets: live.map(b => ({ id: b.id, name: b.name, pct: b.pct, committed: b.committed, amount: b.amount, currency: b.currency, warnPct: b.warnPct })),
     facts: standsOut({ now, currency, links, waiting: reqAt.filter(r => r.status !== "APPROVED").map(r => ({ amount: r.currency === currency ? Number(r.totalAmount) : null, at: r.at, status: r.status })), late: lateOrders, overdueInvoices: overdue, budgets: live, endingContracts: ending.map(c => ({ title: c.title, endDate: c.endDate! })) }),
   };
@@ -191,9 +191,9 @@ async function handledAutomatically(organizationId: string, now: Date): Promise<
         : m.userName === "Auto-match" ? [`Cleared invoice ${label} for payment after it matched`, "invoices"]
         : m.userName === "Orchestrator" ? [`Asked suppliers to quote on ${label}`, "sourcing"]
         : [`Sent ${label} to the supplier`, "purchase-orders"];
-      return { id: l.id, text, href: m.entityId ? `/dashboard/${path}/${m.entityId}` : null, at: l.createdAt };
+      return { id: l.id, text, href: m.entityId ? `/${path}/${m.entityId}` : null, at: l.createdAt };
     }),
-    ...actions.map(a => ({ id: a.id, text: `${getAgent(a.agentKey)?.title ?? "An agent"}: ${describeAction(a).title}`, href: describeAction(a).href ?? "/dashboard/agents", at: a.createdAt })),
+    ...actions.map(a => ({ id: a.id, text: `${getAgent(a.agentKey)?.title ?? "An agent"}: ${describeAction(a).title}`, href: describeAction(a).href ?? "/agents", at: a.createdAt })),
   ].sort((a, b) => b.at.getTime() - a.at.getTime()).slice(0, 6);
   return { items, count: logCount + actionCount };
 }

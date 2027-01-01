@@ -88,7 +88,7 @@ export async function submit(a: Full, by: Actor | null, origin?: string): Promis
   await told(a, a.supplier.name, by ?? { name: `${a.supplier.name} (supplier)` }, { answered: true });
   if (!by) {
     const gaps = gapsOf(reviewOf(a)), n = gaps.length;
-    await Promise.all((await team(a, a.supplier.assignedUserId)).map(u => sendEmail({ to: u.email, subject: `${a.supplier.name} has answered your risk questions`, text: `Hello ${u.name},\n\n${a.supplier.name} has answered every question. ${n === 0 ? "Nothing falls short of what you look for." : `${n} answer${n === 1 ? " falls" : "s fall"} short of what you look for.`}\n\nReview and decide here:\n${publicBaseUrl(origin)}/dashboard/risk/${a.supplierId}?tab=assessment\n\n${a.organization.name}` }).catch(() => {})));
+    await Promise.all((await team(a, a.supplier.assignedUserId)).map(u => sendEmail({ to: u.email, subject: `${a.supplier.name} has answered your risk questions`, text: `Hello ${u.name},\n\n${a.supplier.name} has answered every question. ${n === 0 ? "Nothing falls short of what you look for." : `${n} answer${n === 1 ? " falls" : "s fall"} short of what you look for.`}\n\nReview and decide here:\n${publicBaseUrl(origin)}/risk/${a.supplierId}?tab=assessment\n\n${a.organization.name}` }).catch(() => {})));
   }
   return { ok: true };
 }
@@ -178,7 +178,7 @@ export async function runTprm(now = new Date(), organizationId?: string) {
     }).catch(e => { console.error("[tprm] review failed:", s.id, e); return null; });
     if (!made) continue;
     out.opened++;
-    await Promise.all((await team({ organizationId: s.organizationId, createdById: made.last.createdById }, s.assignedUserId)).map(u => sendEmail({ to: u.email, subject: `Time to review ${s.name}`, text: `Hello ${u.name},\n\n${s.name}'s risk was last decided on ${day(made.last.decidedAt ?? made.last.createdAt)}, and it's time to look again. A new assessment is ready, with last time's answers filled in.\n\nCheck what they do for you, then send it:\n${publicBaseUrl()}/dashboard/risk/${s.id}?tab=assessment\n\n${s.organization.name}` }).catch(() => {})));
+    await Promise.all((await team({ organizationId: s.organizationId, createdById: made.last.createdById }, s.assignedUserId)).map(u => sendEmail({ to: u.email, subject: `Time to review ${s.name}`, text: `Hello ${u.name},\n\n${s.name}'s risk was last decided on ${day(made.last.decidedAt ?? made.last.createdAt)}, and it's time to look again. A new assessment is ready, with last time's answers filled in.\n\nCheck what they do for you, then send it:\n${publicBaseUrl()}/risk/${s.id}?tab=assessment\n\n${s.organization.name}` }).catch(() => {})));
   }
   return out;
 }

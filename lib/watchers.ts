@@ -13,6 +13,6 @@ export async function tellWatchers(requisitionId: string, news: keyof typeof NEW
   const amount = Number(r.totalAmount) > 0 ? ` for ${money(Number(r.totalAmount), r.currency)}` : "";
   await Promise.all(r.watchers.map(w => sendEmail({
     to: w.user.email, subject: `${r.requisitionNumber} ${NEWS[news]}: ${r.title}`,
-    text: `Hello ${w.user.name},\n\n${r.requestor.name}'s request "${r.title}" (${r.requisitionNumber})${amount} ${NEWS[news]}.\n\nYou don't need to do anything. You're kept informed${w.why ? ` because of the rule "${w.why}"` : ""}.\n\nOpen it here: https://${host()}/dashboard/requisitions/${r.id}\n`,
+    text: `Hello ${w.user.name},\n\n${r.requestor.name}'s request "${r.title}" (${r.requisitionNumber})${amount} ${NEWS[news]}.\n\nYou don't need to do anything. You're kept informed${w.why ? ` because of the rule "${w.why}"` : ""}.\n\nOpen it here: https://${host()}/requisitions/${r.id}\n`,
   }).catch(() => null)));
 }

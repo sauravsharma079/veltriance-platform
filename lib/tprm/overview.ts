@@ -32,7 +32,7 @@ export function areaAverages(rows: Pick<RiskRow, "areas">[]) {
 
 /** What someone has to do, most pressing first. */
 export function toDo(rows: RiskRow[], currency: string) {
-  const at = (r: RiskRow) => `/dashboard/risk/${r.id}`, out: { key: string; do: string; name: string; why: string; href: string; bad?: boolean }[] = [];
+  const at = (r: RiskRow) => `/risk/${r.id}`, out: { key: string; do: string; name: string; why: string; href: string; bad?: boolean }[] = [];
   for (const r of rows) if (r.stands.key === "answered") out.push({ key: `a${r.id}`, do: "Review", name: r.name, why: `Answered ${r.open?.submittedAt ? ago(r.open.submittedAt) : ""}`, href: `${at(r)}?tab=assessment` });
   for (const r of rows) if (r.late) out.push({ key: `p${r.id}`, do: "Chase", name: r.name, why: `${r.late} problem${r.late === 1 ? "" : "s"} past the date to fix ${r.late === 1 ? "it" : "them"}`, href: `${at(r)}?tab=problems`, bad: true });
   for (const r of rows) if (r.stands.key === "late") out.push({ key: `l${r.id}`, do: "Chase", name: r.name, why: r.stands.text, href: `${at(r)}?tab=assessment`, bad: true });

@@ -61,7 +61,7 @@ export function IntakeAssistant({ userId, say }: { userId: string; say?: string 
   useEffect(() => {
     if (started.current) return;
     started.current = true;
-    if (say?.trim()) { window.history.replaceState(null, "", "/dashboard/intake"); turn({ message: say.trim() }, say.trim()); return; }
+    if (say?.trim()) { window.history.replaceState(null, "", "/intake"); turn({ message: say.trim() }, say.trim()); return; }
     try { const old = sessionStorage.getItem(KEY); if (old) { const x = JSON.parse(old) as State; if (x.draft) { state.current = x; setS(x); } } } catch { /* nothing kept, or not ours */ }
   }, [KEY, say, turn]);
   useEffect(() => { end.current?.scrollIntoView({ block: "nearest" }); }, [s.said.length, busy]);
@@ -70,7 +70,7 @@ export function IntakeAssistant({ userId, say }: { userId: string; say?: string 
   const pick = (value: string, label: string) => s.ask && turn({ choice: { field: s.ask.field, value, kind: "pick" } }, label);
   const change = (field: string, what: string) => turn({ choice: { field, value: "", kind: "change" } }, what);
   function restart() { keep(START); setError(null); setFailed(null); setText(""); box.current?.focus(); }
-  function openForm() { try { if (s.draft) sessionStorage.setItem(HANDOVER, JSON.stringify(s.draft)); } catch { /* the form just starts empty */ } router.push(s.draft ? "/dashboard/intake/form?from=assistant" : "/dashboard/intake/form"); }
+  function openForm() { try { if (s.draft) sessionStorage.setItem(HANDOVER, JSON.stringify(s.draft)); } catch { /* the form just starts empty */ } router.push(s.draft ? "/intake/form?from=assistant" : "/intake/form"); }
   async function submit() {
     if (!s.draft) return;
     setBusy("submitting"); setError(null);
@@ -78,7 +78,7 @@ export function IntakeAssistant({ userId, say }: { userId: string; say?: string 
     const r = await res.json().catch(() => null);
     if (!res.ok || !r?.requisition) { setBusy(null); setError(r?.error ?? "Your request couldn't be submitted. Please try again."); return; }
     try { sessionStorage.removeItem(KEY); } catch { /* as above */ }
-    router.push(`/dashboard/requisitions/${r.requisition.id}`);
+    router.push(`/requisitions/${r.requisition.id}`);
   }
 
   const d = s.draft, begun = s.said.length > 0;
@@ -218,7 +218,7 @@ function Summary({ d, s, busy, change, update, submit }: { d: Draft; s: State; b
         <div className="border-t border-gray-200 px-5 py-5">
           {(s.preview.duplicate || s.preview.warnings.length > 0) && (
             <ul className="mb-4 space-y-2">
-              {s.preview.duplicate && <Warn>You already asked for this in the last week, in <Link href={`/dashboard/requisitions/${s.preview.duplicate.id}`} target="_blank" className="font-medium text-brand underline underline-offset-2">{s.preview.duplicate.number}</Link>.</Warn>}
+              {s.preview.duplicate && <Warn>You already asked for this in the last week, in <Link href={`/requisitions/${s.preview.duplicate.id}`} target="_blank" className="font-medium text-brand underline underline-offset-2">{s.preview.duplicate.number}</Link>.</Warn>}
               {s.preview.warnings.map(w => <Warn key={w}>{w}</Warn>)}
             </ul>
           )}

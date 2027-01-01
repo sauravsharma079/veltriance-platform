@@ -107,7 +107,7 @@ export function NotificationCenter() {
           </div>
 
           <div className="px-4 py-2.5 border-t border-gray-100">
-            <Link href="/dashboard/approvals" onClick={() => setOpen(false)}
+            <Link href="/approvals" onClick={() => setOpen(false)}
               className="text-xs text-brand font-medium hover:underline">
               View all approvals →
             </Link>

@@ -1,4 +1,5 @@
 import { errorMessage } from "@/lib/errors";
+import { isAppPage } from "@/lib/nav";
 
 export type LoadProblem = "failed" | "signed-out";
 export const LOAD_PROBLEM = "veltriance:load-problem";
@@ -21,7 +22,7 @@ export async function request(url: string, init?: RequestInit): Promise<Response
   }
   if (loading && res.status >= 500) tell("failed");
   // Only inside the app: a supplier's portal and the emailed links are normally opened without signing in.
-  if (loading && res.status === 401 && window.location.pathname.startsWith("/dashboard")) tell("signed-out");
+  if (loading && res.status === 401 && isAppPage(window.location.pathname)) tell("signed-out");
   if (res.ok || res.headers.get("content-type")?.includes("application/json")) return res;
   return answer(res.status === 413 ? "That's too large to send" : errorMessage(null), res.status);
 }

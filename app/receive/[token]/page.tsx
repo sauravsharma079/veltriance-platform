@@ -44,7 +44,7 @@ export default function ReceivePage() {
       {d.canConfirm && (
         <div className="mt-5 space-y-3">
           <button disabled={busy} onClick={confirm} className="w-full text-sm px-5 py-3 rounded-lg bg-brand text-white hover:bg-brand-hover disabled:opacity-50">{busy ? "Recording…" : d.kind === "services" ? "Yes, it's all done" : d.kind === "both" ? "Yes, all of it" : "Yes, everything above arrived"}</button>
-          <p className="text-xs text-gray-500 text-center">{d.kind === "services" ? "Not finished, or not right?" : "Something missing or damaged?"} <a href={`/dashboard/purchase-orders/${d.poId}`} className="underline">Record {d.kind === "services" ? "how much is done" : "what actually arrived"} in the app</a>. Only what you accept is paid for.</p>
+          <p className="text-xs text-gray-500 text-center">{d.kind === "services" ? "Not finished, or not right?" : "Something missing or damaged?"} <a href={`/purchase-orders/${d.poId}`} className="underline">Record {d.kind === "services" ? "how much is done" : "what actually arrived"} in the app</a>. Only what you accept is paid for.</p>
         </div>
       )}
     </Shell>

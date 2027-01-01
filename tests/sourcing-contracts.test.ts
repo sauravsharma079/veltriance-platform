@@ -31,7 +31,7 @@ test("a request for quotes tells its story", () => {
   const won = event({ status: "AWARDED", awardedInviteId: "a", awardedAt: days(0), invites: [invite("a", { quoted: true }), invite("b")] });
   assert.equal(sourcingHeadline(won), "Supplier a was chosen");
   assert.equal(sourcingJourney(won, now).at(-1)?.state, "now");
-  assert.deepEqual(sourcingJourney({ ...won, order: { id: "o", poNumber: "PO-1" } }, now).at(-1), { key: "order", state: "done", title: "PO-1", detail: "Order", href: "/dashboard/purchase-orders/o" });
+  assert.deepEqual(sourcingJourney({ ...won, order: { id: "o", poNumber: "PO-1" } }, now).at(-1), { key: "order", state: "done", title: "PO-1", detail: "Order", href: "/purchase-orders/o" });
   // Cancelled before anyone was asked: it was never sent.
   assert.deepEqual(sourcingJourney(event({ status: "CANCELLED", invites: [invite("a", { invitedAt: null })] }), now).map(s => s.key), ["made", "cancelled"]);
 });

@@ -98,7 +98,7 @@ export const rfqAssistant: AgentDef = {
   maxSteps: 8,
   requireWriteBeforeFinish: true,
   timeBudgetMs: 120_000, // free-tier models can be slow and rate-limited
-  launch: { label: "Open a sourcing event to use it", href: "/dashboard/sourcing" },
+  launch: { label: "Open a sourcing event to use it", href: "/sourcing" },
   inputSchema: z.object({ eventId: z.string().min(1), instruction: z.string().max(1000).optional() }),
   instructions: `You help buyers set up a request for quotation. Load the event, then:
 1. From its brief, call propose_items ONCE with the concrete items suppliers should price (description, quantity, unit, and a specification where useful) and 3-5 relevant questions (e.g. warranty, delivery terms, certifications, references). Keep items specific and unambiguous.

@@ -55,7 +55,7 @@ export function sourcingJourney(e: EventView, now = new Date()): JourneyItem[] {
   const sentAt = e.invites.map(i => i.invitedAt).filter((d): d is Date => !!d).sort((a, b) => a.getTime() - b.getTime())[0];
   const got = quotes(e), declined = e.invites.filter(i => i.status === "DECLINED").length;
   const out: JourneyItem[] = [{ key: "made", state: "done", title: "Started", detail: `${e.owner.name}, ${ago(e.createdAt, now)}` }];
-  if (e.request) out.unshift({ key: "request", state: "done", title: e.request.requisitionNumber, detail: "The request behind it", href: `/dashboard/requisitions/${e.request.id}` });
+  if (e.request) out.unshift({ key: "request", state: "done", title: e.request.requisitionNumber, detail: "The request behind it", href: `/requisitions/${e.request.id}` });
   const sent = !["DRAFT", "CANCELLED"].includes(e.status) || !!sentAt;
   if (sent) out.push({ key: "sent", state: "done", title: `Sent to ${n(e.invites.length, "supplier")}`, detail: sentAt ? ago(sentAt, now) : undefined });
   if (e.status === "CANCELLED") return [...out, { key: "cancelled", state: "stopped", title: "Cancelled" }];
@@ -64,8 +64,8 @@ export function sourcingJourney(e: EventView, now = new Date()): JourneyItem[] {
   const closed = e.status === "EVALUATION" || e.status === "AWARDED";
   out.push({ key: "quotes", title: "Quotes", state: closed ? (got ? "done" : "stopped") : e.status === "OPEN" ? "now" : "next", detail: closed && !got ? `Nobody quoted in time${declined ? `, ${declined} declined` : ""}` : sent ? heard : undefined });
   out.push({ key: "choose", title: e.status === "AWARDED" ? `${winnerOf(e) ?? "Supplier"} chosen` : "Choose a supplier", state: e.status === "AWARDED" ? "done" : e.status === "EVALUATION" && got ? "now" : "next", detail: e.awardedAt && e.status === "AWARDED" ? ago(e.awardedAt, now) : undefined });
-  if (e.contract) out.push({ key: "contract", state: "done", title: e.contract.contractNumber, detail: "Contract", href: `/dashboard/contracts/${e.contract.id}` });
-  if (e.order) out.push({ key: "order", state: "done", title: e.order.poNumber, detail: "Order", href: `/dashboard/purchase-orders/${e.order.id}` });
+  if (e.contract) out.push({ key: "contract", state: "done", title: e.contract.contractNumber, detail: "Contract", href: `/contracts/${e.contract.id}` });
+  if (e.order) out.push({ key: "order", state: "done", title: e.order.poNumber, detail: "Order", href: `/purchase-orders/${e.order.id}` });
   if (!e.contract && !e.order) out.push({ key: "next", state: e.status === "AWARDED" ? "now" : "next", title: "Contract or order" });
   return out;
 }

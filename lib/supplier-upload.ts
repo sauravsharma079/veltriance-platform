@@ -138,7 +138,7 @@ export async function submitUpload(o: { org: { id: string; name: string }; actor
   if (team.length === 0) return fail(422, NOBODY);
   const up = await prisma.supplierUpload.create({ data: { organizationId: o.org.id, uploadedById: o.actor.id, uploadedByName: o.actor.name, fileName: o.fileName, count: rows.length, rows: rows as unknown as Prisma.InputJsonValue } });
   await logAudit({ organizationId: o.org.id, userId: o.actor.id, userName: o.actor.name, action: "SUBMITTED", entity: "SUPPLIER", entityLabel: `${o.fileName}, ${tally(rows)}`, details: { uploadId: up.id, count: rows.length } });
-  const link = `${publicBaseUrl(o.origin)}/dashboard/suppliers/upload/${up.id}`;
+  const link = `${publicBaseUrl(o.origin)}/suppliers/upload/${up.id}`;
   await Promise.all(team.map(u => sendEmail({ to: u.email, subject: `Please check ${tally(rows)} from ${o.actor.name}`, text: `Hello ${u.name},\n\n${o.actor.name} uploaded a list of ${tally(rows)} you already work with (${o.fileName}). Someone else has to approve it before anyone can order from ${rows.every(r => r.siteOf) ? "there" : "them"}.\n\nLook through it and approve it in one go:\n${link}\n\n${o.org.name}` }).catch(() => {})));
   return { ok: true, value: { id: up.id } };
 }

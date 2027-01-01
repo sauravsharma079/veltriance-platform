@@ -118,7 +118,7 @@ export function NewOrder({ options, suppliers, choices, requests, currency, curr
       ...(method !== "MANUAL" && { supplierEmail: to.trim() }), paymentTerms: terms.trim() || undefined, deliveryAddress: f.address.trim() || undefined, notes: f.notes.trim() || undefined, expectedDelivery: f.date || undefined,
       lineItems: lines.map(l => ({ ...sentLine(l), ...(!l.service && l.part.trim() && { partNumber: l.part.trim() }), ...(!chosen && l.code && (c => c && { glCoaId: c.chartOfAccountId, glCoding: c.glCoding })(sentCode(account.work(l.code)))) })),
     } });
-    if (made) { setLeaving(true); router.push(`/dashboard/purchase-orders/${(made.purchaseOrder as { id: string }).id}`); }
+    if (made) { setLeaving(true); router.push(`/purchase-orders/${(made.purchaseOrder as { id: string }).id}`); }
   }
 
   return (
@@ -171,7 +171,7 @@ export function NewOrder({ options, suppliers, choices, requests, currency, curr
           <Err>{error}</Err>
           <div className="mt-4 flex flex-wrap gap-2.5">
             <button disabled={waiting} onClick={submit} className={primary}>{waiting ? "Saving…" : chosen ? "Create order" : "Submit for approval"}</button>
-            <button disabled={waiting} onClick={() => router.push("/dashboard/purchase-orders")} className={secondary}>Cancel</button>
+            <button disabled={waiting} onClick={() => router.push("/purchase-orders")} className={secondary}>Cancel</button>
           </div>
         </div>
       </div>

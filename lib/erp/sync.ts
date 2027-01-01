@@ -13,7 +13,7 @@ import { errorDetail, errorMessage } from "@/lib/errors";
 // vendor-specific payload shape, and a live tenant to test against, none of which are
 // available here. What this genuinely does: POST the supplier as JSON to whatever
 // endpoint + credentials the org configured on the Connect an Integration page
-// (/dashboard/integrations), using whichever auth material is present. In practice
+// (/integrations), using whichever auth material is present. In practice
 // this is how most enterprises actually land ERP integrations anyway — through an
 // iPaaS/middleware layer (SAP BTP, Oracle Integration Cloud, MuleSoft, etc.) that
 // exposes a single REST endpoint in front of the real ERP. Point that endpoint at the

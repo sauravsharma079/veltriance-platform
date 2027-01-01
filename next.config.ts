@@ -13,6 +13,15 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // The app used to live under /dashboard. Links in old emails, bookmarks and notifications still point there.
+  async redirects() {
+    return [
+      { source: "/dashboard", destination: "/home", permanent: true },
+      { source: "/dashboard/admin/:path*", destination: "/settings/:path*", permanent: true },
+      { source: "/dashboard/:path*", destination: "/:path*", permanent: true },
+      { source: "/signup", destination: "/create-organization", permanent: true },
+    ];
+  },
   async headers() { return [{ source: "/:path*", headers: securityHeaders }]; },
 };
 export default nextConfig;

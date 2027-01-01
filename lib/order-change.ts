@@ -51,7 +51,7 @@ export async function changeOrder(opts: { organizationId: string; actor: Person;
       if (people.length === 0) return { status: 422, json: { error: `This is more than ${INCREASE_LIMIT_PCT}% above what was approved, and there's nobody who can approve it. Ask an Admin to join the workspace first.` } };
       const change = await prisma.orderChange.create({ data: { organizationId, purchaseOrderId: po.id, revision: pack(revision) as unknown as Prisma.InputJsonValue, totalBefore: po.totalAmount, totalAfter: plan.totalAmount, requestedById: actor.id } });
       await logAudit({ organizationId, userId: actor.id, userName: actor.name, action: "SUBMITTED", entity: "PURCHASE_ORDER", entityId: po.id, entityLabel: `change to ${po.poNumber}`, details: { orderChange: change.id, totalBefore: Number(po.totalAmount), totalAfter: plan.totalAmount } });
-      const link = `${publicBaseUrl(opts.origin)}/dashboard/purchase-orders/${po.id}`;
+      const link = `${publicBaseUrl(opts.origin)}/purchase-orders/${po.id}`;
       await Promise.all(people.filter(p => p.id !== actor.id).map(p => sendEmail({ to: p.email, subject: `Approval needed: ${po.poNumber} is going up to ${money(plan.totalAmount, po.currency)}`, text: `Hello ${p.name},\n\n${actor.name} wants to change order ${po.poNumber}${po.supplier ? ` with ${po.supplier.name}` : ""}.\n\nNow: ${money(Number(po.totalAmount), po.currency)}\nAfter the change: ${money(plan.totalAmount, po.currency)}\n\nThat's more than ${INCREASE_LIMIT_PCT}% above what was approved, so it needs your agreement. Nothing changes until you decide:\n${link}` }).catch(() => {})));
       return { status: 202, json: { pending: true } };
     }

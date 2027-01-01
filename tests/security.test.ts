@@ -6,8 +6,8 @@ import { limitFor } from "../lib/rate-limit";
 import { signLink, verifyLink } from "../lib/signed-links";
 
 test("a redirect target only ever stays inside the app", () => {
-  assert.equal(safePath("/dashboard/suppliers?x=1"), "/dashboard/suppliers?x=1");
-  for (const bad of [null, "", "dashboard", "//evil.com", "/\\evil.com", "@evil.com", ".evil.com", "https://evil.com", "/a\nb"]) assert.equal(safePath(bad), "/dashboard");
+  assert.equal(safePath("/suppliers?x=1"), "/suppliers?x=1");
+  for (const bad of [null, "", "dashboard", "//evil.com", "/\\evil.com", "@evil.com", ".evil.com", "https://evil.com", "/a\nb"]) assert.equal(safePath(bad), "/home");
 });
 
 test("deactivating someone parks their sign-in, and reactivating restores it", () => {
@@ -22,7 +22,7 @@ test("deactivating someone parks their sign-in, and reactivating restores it", (
 });
 
 test("sign-in and account-creating endpoints are rate limited", () => {
-  for (const p of ["/api/oauth2/token", "/api/organizations", "/api/orgs", "/api/auth/forgot-password", "/api/supplier/login", "/api/public/approve/x"]) assert.ok(limitFor(p, "POST"), p);
+  for (const p of ["/api/oauth2/token", "/api/organizations", "/api/organizations/confirm", "/api/auth/forgot-password", "/api/supplier/login", "/api/public/approve/x"]) assert.ok(limitFor(p, "POST"), p);
 });
 
 test("links can't be signed or checked without the server's secret", () => {

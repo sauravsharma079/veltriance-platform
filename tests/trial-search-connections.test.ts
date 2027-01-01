@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { trialDaysLeft, trialEnd, upgradeNeedsEndDate } from "../lib/trial";
-import { literalMatch, readWorkspaceQuery } from "../lib/workspace-address";
 import { isInternalAddress, sendOutbound } from "../lib/erp/outbound";
 import { readTestAnswer } from "../lib/erp/test-result";
 import { canConnect } from "../lib/integrations-catalog";
@@ -25,13 +24,6 @@ test("upgrading a trial must say when the licence ends", () => {
   assert.equal(upgradeNeedsEndDate("TRIAL", "FULL_SUITE", true), false);
   assert.equal(upgradeNeedsEndDate("TRIAL", undefined, false), false);
   assert.equal(upgradeNeedsEndDate("PROCURE_PLUS", "FULL_SUITE", false), false);
-});
-
-test("a workspace can be typed as a name, an address or a link, and wildcards are plain text", () => {
-  assert.deepEqual(readWorkspaceQuery(" Acme Ltd "), { name: "Acme Ltd", slug: null });
-  for (const t of ["acme", "ACME", "acme.app.veltriance.com", "https://acme.app.veltriance.com/login"]) assert.equal(readWorkspaceQuery(t).slug, "acme", t);
-  for (const t of ["%%", "__", ""]) assert.equal(readWorkspaceQuery(t).slug, null, t);
-  assert.equal(literalMatch("%a_b\\"), "\\%a\\_b\\\\");
 });
 
 test("requests never go to private or internal addresses", async () => {

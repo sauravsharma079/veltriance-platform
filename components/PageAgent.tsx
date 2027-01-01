@@ -23,7 +23,7 @@ export function PageAgent({ role, modules }: Who) {
   // The start of an answer is what to read first, so that's what's brought into view.
   useEffect(() => { last.current?.scrollIntoView({ block: "start" }); }, [said, open]);
   // These two pages are assistants themselves.
-  if (pathname === "/dashboard/intake" || pathname === "/dashboard/suppliers/new") return null;
+  if (pathname === "/intake" || pathname === "/suppliers/new") return null;
 
   const who = { role, modules }, area = areaOfPage(pathname, tab), close = () => { setOpen(false); opener.current?.focus(); };
   // On a small screen the panel would hide the page it has just opened.

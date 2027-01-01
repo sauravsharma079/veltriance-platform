@@ -16,7 +16,7 @@ import { addSums, spendBySite, supplierSight } from "@/lib/supplier-table";
 
 const SHOWN = 8;
 const NOT_YOURS = "Where suppliers are paid is only shown to Procurement and Admins.";
-const page = (id: string) => `/dashboard/suppliers/${id}#sites`;
+const page = (id: string) => `/suppliers/${id}#sites`;
 const WAITING = { status: "WAITING" as const, site: { supplier: { status: "ACTIVE" as const } } };
 
 /** One supplier's sites, or where they're paid. Null when the supplier isn't there for this person. */
@@ -69,7 +69,7 @@ export async function siteSpend(c: Ctx, supplierId: string): Promise<Found | nul
 
 /** When no supplier is named: the one a site's name points to, otherwise what there is to know about all of them. */
 export async function allSites(c: Ctx, words: string[], topic: Topic, text: string): Promise<Found> {
-  const org = { organizationId: c.org.id }, about = { area: "suppliers" as const }, suppliers = { label: "Suppliers", href: "/dashboard/suppliers" };
+  const org = { organizationId: c.org.id }, about = { area: "suppliers" as const }, suppliers = { label: "Suppliers", href: "/suppliers" };
   if (topic === "account" && !c.buyer) return { text: NOT_YOURS, links: [suppliers], about };
   const f = await narrow(words, ["name", "code", "city", "supplier.name"], n => prisma.supplierSite.count({ where: { AND: [org, n] } })) as Prisma.SupplierSiteWhereInput | null;
   if (f) {

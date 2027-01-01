@@ -89,12 +89,12 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({
     results: [
-      ...requisitions.map(r => ({ type: "requisition", id: r.id, title: r.title, sub: r.requisitionNumber, status: r.status, href: `/dashboard/requisitions/${r.id}` })),
-      ...suppliers.map(s => ({ type: "supplier", id: s.id, title: s.name, sub: s.category ?? "Supplier", status: s.status, href: `/dashboard/suppliers/${s.id}` })),
-      ...purchaseOrders.map(p => ({ type: "po", id: p.id, title: p.poNumber, sub: p.supplier?.name ?? "Purchase Order", status: p.status, href: `/dashboard/purchase-orders/${p.id}` })),
-      ...invoices.map(i => ({ type: "invoice", id: i.id, title: i.invoiceNumber, sub: i.supplier.name, status: i.status, href: `/dashboard/invoices/${i.id}` })),
-      ...quotes.map(e => ({ type: "sourcing", id: e.id, title: e.title, sub: e.eventNumber, status: e.status, href: `/dashboard/sourcing/${e.id}` })),
-      ...contracts.map(c => ({ type: "contract", id: c.id, title: c.title, sub: c.contractNumber, status: c.status, href: `/dashboard/contracts/${c.id}` })),
+      ...requisitions.map(r => ({ type: "requisition", id: r.id, title: r.title, sub: r.requisitionNumber, status: r.status, href: `/requisitions/${r.id}` })),
+      ...suppliers.map(s => ({ type: "supplier", id: s.id, title: s.name, sub: s.category ?? "Supplier", status: s.status, href: `/suppliers/${s.id}` })),
+      ...purchaseOrders.map(p => ({ type: "po", id: p.id, title: p.poNumber, sub: p.supplier?.name ?? "Purchase Order", status: p.status, href: `/purchase-orders/${p.id}` })),
+      ...invoices.map(i => ({ type: "invoice", id: i.id, title: i.invoiceNumber, sub: i.supplier.name, status: i.status, href: `/invoices/${i.id}` })),
+      ...quotes.map(e => ({ type: "sourcing", id: e.id, title: e.title, sub: e.eventNumber, status: e.status, href: `/sourcing/${e.id}` })),
+      ...contracts.map(c => ({ type: "contract", id: c.id, title: c.title, sub: c.contractNumber, status: c.status, href: `/contracts/${c.id}` })),
     ],
   });
 }

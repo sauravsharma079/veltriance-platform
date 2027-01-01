@@ -48,7 +48,7 @@ export function NewSupplier({ buyer, canInvite, countries, categories, steps, sa
   useEffect(() => {
     if (first.current || !say?.trim()) return;
     first.current = true;
-    window.history.replaceState(null, "", "/dashboard/suppliers/new");
+    window.history.replaceState(null, "", "/suppliers/new");
     ask(EMPTY_SUPPLIER, say.trim());
   }, [say, ask]);
 
@@ -62,10 +62,10 @@ export function NewSupplier({ buyer, canInvite, countries, categories, steps, sa
       // They're on file either way, so don't leave the form up to be sent twice.
       if (!sent?.emailed) return setMade({ id, note: sent?.emailNote ?? "the email couldn't be sent" });
     }
-    router.push(`/dashboard/suppliers/${id}`);
+    router.push(`/suppliers/${id}`);
   }
 
-  if (made) return <div role="alert" className="mt-6 max-w-2xl rounded-xl border border-amber-300 bg-white p-5 text-sm text-gray-700"><p>{f.name} was added, but the invitation didn&apos;t go out: {made.note}. Open the supplier to check the address and send it again.</p><button onClick={() => router.push(`/dashboard/suppliers/${made.id}`)} className={`mt-4 ${primary}`}>Open {f.name}</button></div>;
+  if (made) return <div role="alert" className="mt-6 max-w-2xl rounded-xl border border-amber-300 bg-white p-5 text-sm text-gray-700"><p>{f.name} was added, but the invitation didn&apos;t go out: {made.note}. Open the supplier to check the address and send it again.</p><button onClick={() => router.push(`/suppliers/${made.id}`)} className={`mt-4 ${primary}`}>Open {f.name}</button></div>;
   const stop = known.same.length > 0, off = busy || reading || stop, invites = canInvite && !!f.contactEmail.trim();
   return (
     <div className="mt-6 grid gap-10 lg:grid-cols-[minmax(0,1fr)_20rem]">
@@ -84,8 +84,8 @@ export function NewSupplier({ buyer, canInvite, countries, categories, steps, sa
             <Field label="Company name" wide><input required maxLength={200} value={f.name} onChange={set("name")} onBlur={() => ask(f)} className={field} /></Field>
             {(stop || known.similar.length > 0) && (
               <div className="sm:col-span-2"><Warn as="p">
-                {stop ? <>{known.same[0].name} is already on file ({known.same[0].status.toLowerCase()}), so there&apos;s no need to add them. <Link href={`/dashboard/suppliers/${known.same[0].id}`} className="font-medium text-brand underline underline-offset-2">Open {known.same[0].name}</Link></>
-                  : <>Is it one of these? {known.similar.map((s, i) => <span key={s.id}>{i > 0 && ", "}<Link href={`/dashboard/suppliers/${s.id}`} target="_blank" className="font-medium text-brand underline underline-offset-2">{s.name}</Link> ({s.status.toLowerCase()})</span>)}. If not, carry on.</>}
+                {stop ? <>{known.same[0].name} is already on file ({known.same[0].status.toLowerCase()}), so there&apos;s no need to add them. <Link href={`/suppliers/${known.same[0].id}`} className="font-medium text-brand underline underline-offset-2">Open {known.same[0].name}</Link></>
+                  : <>Is it one of these? {known.similar.map((s, i) => <span key={s.id}>{i > 0 && ", "}<Link href={`/suppliers/${s.id}`} target="_blank" className="font-medium text-brand underline underline-offset-2">{s.name}</Link> ({s.status.toLowerCase()})</span>)}. If not, carry on.</>}
               </Warn></div>
             )}
             <Field label="What they supply"><input required list="supplier-categories" maxLength={200} value={f.category} onChange={set("category")} className={field} /><datalist id="supplier-categories">{categories.map(c => <option key={c} value={c} />)}</datalist></Field>

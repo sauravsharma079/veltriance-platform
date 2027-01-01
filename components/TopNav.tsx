@@ -10,21 +10,21 @@ import { createClient } from "@/lib/supabase/client";
 import type { LicenseModuleKey } from "@/lib/license-catalog";
 import { menuFor, type Role } from "@/lib/nav";
 
-const within = (pathname: string, href: string) => pathname === href || (href !== "/dashboard" && pathname.startsWith(`${href}/`));
+const within = (pathname: string, href: string) => pathname === href || (href !== "/home" && pathname.startsWith(`${href}/`));
 
 export function TopNav({ role, name, email, organizationName, modules, planName }: {
   role: Role; name: string; email: string; organizationName: string; modules: LicenseModuleKey[]; planName: string;
 }) {
   const pathname = usePathname();
   const areas = menuFor(role, modules);
-  const active = areas.find(a => a.pages.some(p => within(pathname, p.href))) ?? (pathname.startsWith("/dashboard/intake") ? areas.find(a => a.label === "Requests") : undefined);
+  const active = areas.find(a => a.pages.some(p => within(pathname, p.href))) ?? (pathname.startsWith("/intake") ? areas.find(a => a.label === "Requests") : undefined);
   const tabs = active && active.pages.length > 1 ? active.pages : [];
 
   return (
     <header className="sticky top-0 z-40 shrink-0 print:hidden">
       <div className="border-b border-gray-200 bg-white text-gray-900">
         <div className="flex flex-wrap items-center gap-x-3 px-4 md:gap-x-5 md:px-8">
-          <Link href="/dashboard" className="flex h-14 min-w-0 items-center gap-2.5 rounded outline-offset-2 focus-visible:outline-2 focus-visible:outline-brand">
+          <Link href="/home" className="flex h-14 min-w-0 items-center gap-2.5 rounded outline-offset-2 focus-visible:outline-2 focus-visible:outline-brand">
             <BrandMark />
             <span className="max-w-24 truncate sm:max-w-40 font-display text-[15px] font-semibold" title={`${organizationName}, ${planName}`}>{organizationName}</span>
           </Link>
@@ -49,7 +49,7 @@ export function TopNav({ role, name, email, organizationName, modules, planName 
             <NotificationCenter />
             <AccountMenu name={name} email={email} role={role} />
             {modules.includes("INTAKE_TO_PO") && (
-              <Link href="/dashboard/intake" aria-label="New request" className="ml-1.5 flex h-9 items-center gap-1.5 rounded-lg bg-brand px-3 text-sm font-semibold text-white transition-colors hover:bg-brand-hover">
+              <Link href="/intake" aria-label="New request" className="ml-1.5 flex h-9 items-center gap-1.5 rounded-lg bg-brand px-3 text-sm font-semibold text-white transition-colors hover:bg-brand-hover">
                 <Plus className="size-4" /><span className="hidden lg:inline">New request</span>
               </Link>
             )}

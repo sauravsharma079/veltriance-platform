@@ -54,11 +54,11 @@ async function tellProcurement(o: { organizationId: string; org: Org & { name: s
   const { supplier: s } = o, risk = hasModule(o.org, "SUPPLIER_RISK"), start = onboardingStart(o.org, !!s.contactEmail), base = publicBaseUrl(o.origin);
   const next = {
     "sends-itself": `They're being emailed their onboarding link at ${s.contactEmail}. You'll hear from us when they've filled in their details and are ready for your review.`,
-    "waits-for-ok": `Their invitation is ready to go to ${s.contactEmail}. Check the address and send it with one click:\n${base}/dashboard/agents`,
+    "waits-for-ok": `Their invitation is ready to go to ${s.contactEmail}. Check the address and send it with one click:\n${base}/agents`,
     "needs-address": `There's no email address for them yet. Add one on their page${risk ? ", and they can be invited to fill in their details" : " and approve them when you have what you need"}.`,
     "by-hand": risk ? `Open their page to send them their onboarding link.` : `Open their page to check their details and approve them.`,
   }[start];
   const team = await prisma.user.findMany({ where: { organizationId: o.organizationId, role: { in: ["PROCUREMENT", "ADMIN"] }, authId: { not: null }, NOT: { authId: { startsWith: "pending_" } } }, select: { name: true, email: true, role: true } });
   const buyers = team.filter(u => u.role === "PROCUREMENT");
-  await Promise.all((buyers.length ? buyers : team).map(u => sendEmail({ to: u.email, subject: `New supplier needed: ${s.name}`, text: `Hello ${u.name},\n\n${o.why}\n\n${next}\n\nSupplier page:\n${base}/dashboard/suppliers/${s.id}\n\nNothing can be ordered from them until you approve them. ${o.after}\n\n${o.org.name}` }).catch(() => {})));
+  await Promise.all((buyers.length ? buyers : team).map(u => sendEmail({ to: u.email, subject: `New supplier needed: ${s.name}`, text: `Hello ${u.name},\n\n${o.why}\n\n${next}\n\nSupplier page:\n${base}/suppliers/${s.id}\n\nNothing can be ordered from them until you approve them. ${o.after}\n\n${o.org.name}` }).catch(() => {})));
 }

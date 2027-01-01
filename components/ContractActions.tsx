@@ -221,7 +221,7 @@ export function NewContract({ choices, currency, agents }: { choices: Choices; c
     const supplierId = await d.supplier();
     if (supplierId === null) return;
     const r = await d.run("make", { url: "/api/contracts", body: detailsBody(d.f, supplierId) });
-    if (r) { setLeaving(true); router.push(`/dashboard/contracts/${(r.contract as { id: string }).id}${help ? "?draft=1" : ""}`); }
+    if (r) { setLeaving(true); router.push(`/contracts/${(r.contract as { id: string }).id}${help ? "?draft=1" : ""}`); }
   };
   return (
     <form className="mt-8 max-w-2xl" onSubmit={e => { e.preventDefault(); create(); }}>
@@ -229,7 +229,7 @@ export function NewContract({ choices, currency, agents }: { choices: Choices; c
       <DetailFields value={d.f} onChange={d.setF} choices={choices} nv={d.nv} onNew={d.setNv} />
       {agents && <div className="mt-6"><Tick checked={help} onChange={setHelp}>Have the assistant write a first draft using your clause library</Tick></div>}
       <Err>{d.error}</Err>
-      <div className="mt-6 flex flex-wrap gap-2.5"><button disabled={waiting} className={primary}>{waiting ? "Creating…" : "Continue"}</button><button type="button" disabled={waiting} onClick={() => router.push("/dashboard/contracts")} className={secondary}>Cancel</button></div>
+      <div className="mt-6 flex flex-wrap gap-2.5"><button disabled={waiting} className={primary}>{waiting ? "Creating…" : "Continue"}</button><button type="button" disabled={waiting} onClick={() => router.push("/contracts")} className={secondary}>Cancel</button></div>
       <p className="mt-3 text-sm text-gray-600">Nothing goes to the supplier until you share it.</p>
     </form>
   );

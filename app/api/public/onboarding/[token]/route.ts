@@ -56,7 +56,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ token: str
 
   // Tell the people who can approve. Best effort — the in-app notification is the backstop.
   const team = await prisma.user.findMany({ where: { organizationId: sup.organizationId, role: { in: ["ADMIN", "PROCUREMENT"] }, AND: [{ authId: { not: null } }, { NOT: { authId: { startsWith: "pending_" } } }] }, select: { name: true, email: true } });
-  const link = `${publicBaseUrl(new URL(req.url).origin)}/dashboard/suppliers/${sup.id}`;
+  const link = `${publicBaseUrl(new URL(req.url).origin)}/suppliers/${sup.id}`;
   await Promise.all(team.map(u => sendEmail({ to: u.email, subject: `Supplier ready for review: ${sup.name}`, text: `Hello ${u.name},\n\n${sup.name} has completed their supplier onboarding and is ready for your review.\n\nReview and approve here:\n${link}\n\n${sup.organization.name}` })));
   return NextResponse.json({ ok: true, notified: team.length });
 }

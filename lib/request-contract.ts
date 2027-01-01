@@ -58,7 +58,7 @@ export async function startContracts(o: { requisitionId: string; organizationId:
     made++;
     await logAudit({ organizationId: o.organizationId, userName: "Ocriwa", action: "CREATED", entity: "CONTRACT", entityId: contract.id, entityLabel: `${contract.contractNumber} ${contract.title}`, details: { fromRequisition: req.requisitionNumber } });
     wake(o.organizationId, "contract-negotiator", { contractId: contract.id });
-    await sendEmail({ to: owner.email, subject: `Contract needed: ${req.title}`, text: `Hello ${owner.name},\n\n${req.requisitionNumber} (${req.title}) is approved, and your policies ask for a signed contract with ${name} before it's ordered. I've started ${contract.contractNumber} with what's being bought. The order goes out by itself once everyone has signed.\n\n${publicBaseUrl()}/dashboard/contracts/${contract.id}\n\n${req.organization.name}` }).catch(() => {});
+    await sendEmail({ to: owner.email, subject: `Contract needed: ${req.title}`, text: `Hello ${owner.name},\n\n${req.requisitionNumber} (${req.title}) is approved, and your policies ask for a signed contract with ${name} before it's ordered. I've started ${contract.contractNumber} with what's being bought. The order goes out by itself once everyone has signed.\n\n${publicBaseUrl()}/contracts/${contract.id}\n\n${req.organization.name}` }).catch(() => {});
   }
   return made;
 }
