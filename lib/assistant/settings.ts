@@ -18,7 +18,8 @@ import { canConnect, INTEGRATION_CATALOG } from "@/lib/integrations-catalog";
 import { ALL_MODULES, MODULE_CATALOG, planLabel } from "@/lib/license-catalog";
 import { seatUsage } from "@/lib/licensing";
 import { POLICIES, policySentence, type PolicyParams, type PolicyType } from "@/lib/policy-words";
-import { accessOf, listLabel, listUse, LISTS, QUESTION_TYPES, ROLES, SCOPES, STEPS, type RoleKey, type StepKey } from "@/lib/settings-words";
+import { FIXED, inWords, readConditions, type FieldKey } from "@/lib/rule-conditions";
+import { accessOf, listLabel, listUse, LISTS, QUESTION_TYPES, ROLES, RULES, SCOPES, STEPS, type RoleKey, type StepKey } from "@/lib/settings-words";
 
 // How the workspace is set up. Whoever calls these has already checked that the person can open the matching page.
 
@@ -78,18 +79,33 @@ export async function agents(c: Ctx, a: Ask, text: string): Promise<Found> {
 // ─── Workspace settings ──────────────────────────────────────────────────────
 
 const LAST_STEP = "When no rule fits, a request under 5,000 goes to the requester's manager. From 5,000 it goes to their manager, then Procurement, and from 25,000 to Procurement, then an Admin.";
-export async function rules(c: Ctx, a: Ask): Promise<Found> {
-  const all = await prisma.approvalRule.findMany({ where: { organizationId: c.org.id, module: { in: RULE_MODULES } }, orderBy: [{ priority: "asc" }, { createdAt: "asc" }], include: { steps: { orderBy: [{ sequence: "asc" }, { stepLabel: "asc" }] } } }), link = { label: "Approval rules", href: "/dashboard/admin?tab=rules" }, about = { area: "rules" as const };
-  const ids = [...new Set(all.flatMap(r => r.steps.flatMap(s => [...s.approverUserIds, ...(s.assignedUserId ? [s.assignedUserId] : [])])))], people = new Map((await prisma.user.findMany({ where: { organizationId: c.org.id, id: { in: ids } }, select: { id: true, name: true } })).map(u => [u.id, u.name])), currency = (await prisma.budget.findFirst({ where: { organizationId: c.org.id }, select: { currency: true } }))?.currency;
+const KINDS_OF_RULE = { BLOCK: "Stops the request", WARN: "Warns the requester", WATCH: "Keeps informed" } as const;
+export async function rules(c: Ctx, a: Ask, text = ""): Promise<Found> {
+  const org = { organizationId: c.org.id }, link = { label: "Approval rules", href: "/dashboard/admin?tab=rules" }, about = { area: "rules" as const };
+  const groups = await prisma.approvalGroup.findMany({ where: org, orderBy: { name: "asc" }, select: { id: true, name: true, description: true, members: { select: { user: { select: { name: true } } } } } });
+  if (/\bgroups?\b/i.test(text)) return groups.length ? { text: `There ${groups.length === 1 ? "is" : "are"} ${some(groups.length, "approval group")}.`, items: groups.slice(0, 10).map(g => ({ label: g.name, detail: `${g.members.map(m => m.user.name).join(", ") || "Nobody yet"}${g.description ? `. ${g.description}` : ""}` })), links: [{ label: "Approval groups", href: "/dashboard/admin?tab=groups" }], next: ["How do I make an approval group?", "What are our approval rules?"], about }
+    : { text: "There are no approval groups yet. A group lets you name several people at once in a rule or on an account code.", links: [{ label: "Approval groups", href: "/dashboard/admin?tab=groups" }], next: ["How do I make an approval group?"], about };
+  const all = await prisma.approvalRule.findMany({ where: { ...org, module: { in: RULE_MODULES } }, orderBy: [{ priority: "asc" }, { createdAt: "asc" }], include: { steps: { orderBy: [{ sequence: "asc" }, { stepLabel: "asc" }] } } });
+  const values = (f: string) => all.flatMap(r => (readConditions(r.conditions) ?? []).filter(x => x.field === f).flatMap(x => x.values)), ids = [...new Set([...all.flatMap(r => [...r.watcherUserIds, ...r.steps.flatMap(s => [...s.approverUserIds, ...(s.assignedUserId ? [s.assignedUserId] : [])])]), ...values("requester")])];
+  const [users, suppliers, charts, budget] = await Promise.all([
+    prisma.user.findMany({ where: { ...org, id: { in: ids } }, select: { id: true, name: true } }), prisma.supplier.findMany({ where: { ...org, id: { in: values("supplier") } }, select: { id: true, name: true } }),
+    prisma.chartOfAccount.findMany({ where: { ...org, id: { in: values("chart") } }, select: { id: true, name: true } }), prisma.budget.findFirst({ where: org, select: { currency: true } }),
+  ]);
+  const people = new Map([...users, ...groups].map(u => [u.id, u.name])), known = new Map([...users, ...suppliers, ...charts].map(x => [x.id, x.name])), currency = budget?.currency;
   const sum = (n: unknown) => (currency ? money(Number(n), currency) : Number(n).toLocaleString("en-GB"));
-  const when = (r: (typeof all)[number]) => [r.minAmount != null && r.maxAmount != null ? `from ${sum(r.minAmount)} to ${sum(r.maxAmount)}` : r.minAmount != null ? `of ${sum(r.minAmount)} or more` : r.maxAmount != null ? `up to ${sum(r.maxAmount)}` : "of any amount", r.category ? `in ${r.category}` : "", r.department ? `from ${r.department}` : ""].filter(Boolean).join(" ");
-  const who = (s: (typeof all)[number]["steps"][number]) => { const names = (s.approverUserIds.length ? s.approverUserIds : s.assignedUserId ? [s.assignedUserId] : []).map(i => people.get(i)).filter((x): x is string => !!x); return names.length ? list(names, s.approverMode === "ALL" ? "and" : "or") : lower(s.stepLabel || STEPS[s.stepType as StepKey]?.label || "someone you choose"); };
+  const said = (f: FieldKey, v: string) => known.get(v) ?? FIXED[f]?.find(o => o.value === v)?.label ?? (f === "code" ? v.split("|").slice(2).join("|") : v);
+  const when = (r: (typeof all)[number]) => [r.minAmount != null && r.maxAmount != null ? `from ${sum(r.minAmount)} to ${sum(r.maxAmount)}` : r.minAmount != null ? `of ${sum(r.minAmount)} or more` : r.maxAmount != null ? `up to ${sum(r.maxAmount)}` : "of any amount", r.category ? `in ${r.category}` : "", r.department ? `from ${r.department}` : "", (readConditions(r.conditions) ?? []).map(x => inWords(x, said)).map((s, i) => `${i ? "and" : "where"} ${lower(s)}`).join(" ")].filter(Boolean).join(" ");
+  const names = (us: string[], gs: string[]) => [...gs, ...us].map(i => people.get(i)).filter((x): x is string => !!x);
+  const who = (s: (typeof all)[number]["steps"][number]) => { const n = names(s.approverUserIds.length ? s.approverUserIds : s.assignedUserId ? [s.assignedUserId] : [], s.approverGroupIds); return n.length ? list(n, s.approverMode === "ALL" ? "and" : "or") : lower(s.stepLabel || STEPS[s.stepType as StepKey]?.label || "someone you choose"); };
   if (all.length === 0) return { text: `There are no approval rules yet. ${LAST_STEP}`, links: [link], next: ["How do I add an approval rule?"], about };
-  const pick = named(all, a.words, r => [r.name, r.category, r.department, ...r.steps.map(who)]), on = all.filter(r => r.active).length;
+  const only = /\b(block\w*|stop\w*)\b/i.test(text) ? "BLOCK" : /\bwarn\w*\b/i.test(text) ? "WARN" : /\b(watch\w*|informed)\b/i.test(text) ? "WATCH" : null, mine = only ? all.filter(r => r.kind === only) : all, kind = only && RULES[only];
+  if (kind && mine.length === 0) return { text: kind.empty, links: [{ label: kind.label, href: `/dashboard/admin?tab=rules&kind=${only!.toLowerCase()}` }], next: ["How do I stop a request from being submitted?", "How do I keep someone informed about requests?"], about };
+  const words = only ? a.words.filter(w => !/^(block|stop|warn|watch|inform|submission)/.test(w)) : a.words, pick = named(mine, words, r => [r.name, r.category, r.department, when(r), ...r.steps.map(who)]), approving = mine.filter(r => r.active && r.kind === "APPROVAL").length, on = mine.filter(r => r.active).length, others = on - approving;
+  const does = (r: (typeof all)[number]) => r.kind === "WATCH" ? `${KINDS_OF_RULE.WATCH}: ${list(names(r.watcherUserIds, r.watcherGroupIds)) || "nobody"}, for requests ${when(r)}` : r.kind === "BLOCK" || r.kind === "WARN" ? `${KINDS_OF_RULE[r.kind]}, for requests ${when(r)}. "${r.message ?? ""}"` : `Requests ${when(r)} go to ${inTurn(r.steps).map(g => `${g.map(who).join(" and ")}${g.length > 1 ? " at the same time" : ""}`).join(", then ") || "nobody"}`;
   return {
-    text: `${pick.lost ? lost(a.words) : ""}${pick.matched ? `${some(pick.rows.length, "rule")} ${pick.rows.length === 1 ? "matches" : "match"} ${quoted(a.words)}.` : `${some(on, "approval rule")} ${on === 1 ? "is" : "are"} switched on.${on > 1 ? " They're checked from the top, and the first one that fits is used." : ""}`}`,
-    items: pick.rows.slice(0, 10).map(r => ({ label: r.name, detail: `Requests ${when(r)} go to ${inTurn(r.steps).map(g => `${g.map(who).join(" and ")}${g.length > 1 ? " at the same time" : ""}`).join(", then ") || "nobody"}`, ...(!r.active && { status: { label: "Off", tone: "quiet" as const } }) })),
-    note: `${pick.rows.length > 10 ? `And ${pick.rows.length - 10} more. ` : ""}${LAST_STEP}`, links: [link], next: ["How do I add an approval rule?", "What happens if an approver doesn't answer?"], about,
+    text: `${pick.lost ? lost(words) : ""}${pick.matched ? `${some(pick.rows.length, "rule")} ${pick.rows.length === 1 ? "matches" : "match"} ${quoted(words)}.` : kind ? `${some(on, "rule")} of this kind ${on === 1 ? "is" : "are"} switched on.` : `${some(approving, "approval rule")} ${approving === 1 ? "is" : "are"} switched on.${approving > 1 ? " They're checked from the top, and the first one that fits is used." : ""}${others > 0 ? ` ${some(others, "other rule")} ${others === 1 ? "stops, warns about or follows" : "stop, warn about or follow"} requests.` : ""}`}`,
+    items: pick.rows.slice(0, 10).map(r => ({ label: r.name, detail: does(r), ...(!r.active && { status: { label: "Off", tone: "quiet" as const } }) })),
+    note: `${pick.rows.length > 10 ? `And ${pick.rows.length - 10} more. ` : ""}${only ? "" : LAST_STEP}` || undefined, links: [only ? { label: kind!.label, href: `/dashboard/admin?tab=rules&kind=${only.toLowerCase()}` } : link], next: ["How do I add an approval rule?", "What happens if an approver doesn't answer?"], about,
   };
 }
 
@@ -102,7 +118,7 @@ export async function whoApproves(c: Ctx, text: string): Promise<Found | null> {
   return {
     text: `A request for ${amount.value.toLocaleString("en-GB")}${category ? ` in ${category}` : ""}${department ? ` from ${department}` : ""} is approved by ${chain.length === 1 ? "one step" : `${chain.length} steps, in this order`}.${inTurn(chain).some(g => g.length > 1) ? " Some are asked at the same time." : ""}`,
     steps: chain.map(s => { const beside = chain.some(x => x !== s && x.sequence === s.sequence) ? ", alongside others" : "", names = (s.approverUserIds.length ? s.approverUserIds : s.assignedUserId ? [s.assignedUserId] : []).map(i => people.get(i)).filter((x): x is string => !!x); return `${names.length ? list(names, s.approverMode === "ALL" ? "and" : "or") : s.stepLabel || STEPS[s.stepType as StepKey]?.label || "Procurement"}${beside}`; }),
-    note: `${category ? "" : "The category can change this. "}Policies and budgets can add an approval, or approve it outright.`, links: [{ label: "New request", href: "/dashboard/intake" }, ...(c.me.role === "ADMIN" ? [{ label: "Approval rules", href: "/dashboard/admin?tab=rules" }] : [])], next: ["What happens if an approver doesn't answer?"], about: { area: "rules" },
+    note: `The ${category ? "" : "category, "}supplier and account code can change this. Policies and budgets can add an approval, or approve it outright.`, links: [{ label: "New request", href: "/dashboard/intake" }, ...(c.me.role === "ADMIN" ? [{ label: "Approval rules", href: "/dashboard/admin?tab=rules" }] : [])], next: ["What happens if an approver doesn't answer?"], about: { area: "rules" },
   };
 }
 
@@ -147,7 +163,7 @@ export async function lists(c: Ctx, a: Ask, text: string): Promise<Found> {
 }
 
 export async function codes(c: Ctx, a: Ask): Promise<Found> {
-  const charts = await prisma.chartOfAccount.findMany({ where: { organizationId: c.org.id }, orderBy: { name: "asc" }, include: { segments: { orderBy: { position: "asc" }, include: { _count: { select: { values: { where: { isActive: true } } } } } } } }), link = { label: "Account codes", href: "/dashboard/admin?tab=codes" }, about = { area: "codes" as const };
+  const charts = await prisma.chartOfAccount.findMany({ where: { organizationId: c.org.id }, orderBy: { name: "asc" }, include: { segments: { orderBy: { position: "asc" }, include: { _count: { select: { values: { where: { isActive: true } } } } } } } }), link = { label: "Chart of accounts", href: "/dashboard/admin?tab=codes" }, about = { area: "codes" as const };
   if (charts.length === 0) return { text: "There are no account codes yet, so purchases aren't booked to one.", links: [link], next: ["How do I add account codes?"], about };
   if (a.words.length) {
     const q = a.words.join(" "), found = await prisma.coaSegmentValue.findMany({ where: { isActive: true, segment: { chartOfAccount: { organizationId: c.org.id } }, OR: [{ code: { contains: q, mode: "insensitive" } }, { description: { contains: q, mode: "insensitive" } }] }, orderBy: { code: "asc" }, take: 9, include: { segment: { select: { name: true, chartOfAccount: { select: { name: true } } } } } });

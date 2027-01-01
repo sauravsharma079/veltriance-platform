@@ -23,10 +23,18 @@ export const STEPS = {
   PROCUREMENT: { label: "Procurement", note: "Anyone in Procurement" },
   DIRECTOR: { label: "Director", note: "Anyone in Procurement, unless you name people" },
   FINANCE: { label: "Finance", note: "Any Admin, unless you name people" },
-  CUSTOM: { label: "People I choose", note: "" },
+  CUSTOM: { label: "People or groups I choose", note: "" },
 } as const;
 export type StepKey = keyof typeof STEPS;
 export const STEP_KEYS = Object.keys(STEPS) as [StepKey, ...StepKey[]];
+
+/** The four kinds of rule about requests. */
+export const RULES = {
+  APPROVAL: { label: "Approval rules", add: "Add an approval rule", note: "Who approves a purchase request. Rules are checked from the top, and the first one that fits is used. Policies, budgets and account codes can add approvals on top.", empty: "", example: "Large IT purchases", says: "" },
+  BLOCK: { label: "Submission blockers", add: "Add a blocker", note: "Stops a request from being submitted, and tells the requester what to do instead. Every blocker that fits counts.", empty: "No blockers yet. Any complete request can be submitted.", example: "Closed cost centre", says: "This cost centre is closed. Choose another one, or ask Finance." },
+  WARN: { label: "Submission warnings", add: "Add a warning", note: "Shows the requester something to check before they submit. They can still go ahead.", empty: "No warnings yet.", example: "High-risk supplier", says: "This supplier is rated high risk. Check whether an approved one can do the same." },
+  WATCH: { label: "Watcher rules", add: "Add a watcher rule", note: "Keeps people informed about a request without asking them to approve it.", empty: "Nobody is kept informed automatically yet.", example: "Tell Legal about software", says: "" },
+} as const;
 
 export const QUESTION_TYPES = { TEXT: "Short answer", TEXTAREA: "Long answer", NUMBER: "Number", DATE: "Date", DROPDOWN: "Choose from a list", CHECKBOX: "Tick box" } as const;
 export type QuestionType = keyof typeof QUESTION_TYPES;

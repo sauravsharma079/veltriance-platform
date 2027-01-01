@@ -13,7 +13,7 @@ type Order = {
 /** What has to be loaded with an order to know this. */
 export const WITH_APPROVAL = {
   totalAmount: true, currency: true, approvedTotal: true, changes: { where: { status: "PENDING" }, select: { id: true }, take: 1 },
-  requisition: { select: { id: true, title: true, status: true, requisitionNumber: true, totalAmount: true, currency: true, customFieldAnswers: true } },
+  requisition: { select: { id: true, title: true, status: true, requisitionNumber: true, totalAmount: true, currency: true, customFieldAnswers: true, requireContract: true } },
 } as const;
 
 /** It costs more than its request was approved for, or is in another currency, so that approval doesn't cover it. */

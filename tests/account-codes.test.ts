@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { codeProblem, findCode, fromText, likelyCodes, mustCode, oneCode, readCode, withCodes, workOut, type CodeChart, type CodePart } from "@/lib/account-codes";
+import { centreOf, codeProblem, findCode, fromText, likelyCodes, mustCode, oneCode, readCode, suggested, withCodes, workOut, type CodeChart, type CodePart } from "@/lib/account-codes";
 import { applyAnswer, asRequest, emptyDraft, nextAsk, reopen, saysCode, skipAsk, type Draft, type Facts } from "@/lib/intake/draft";
 
 const centres = [{ code: "CC-1000", label: "CC-1000 — Finance" }, { code: "CC-3000", label: "CC-3000 — IT Infrastructure" }];
@@ -38,21 +38,32 @@ test("codes are found by code, name or part of a name, and read back in words", 
 
 const F: Facts = { categories: ["IT Hardware", "Catering"], addresses: [], costCenters: centres.map(c => c.label), questions: [], catalog: {}, suppliers: [], charts: [india] };
 const full = (x: Partial<Draft> = {}): Draft => ({ ...emptyDraft("INR", "CC-3000 — IT Infrastructure"), title: "Laptops", category: "IT Hardware", lines: [{ description: "Laptop", quantity: 1, unit: null, unitPrice: 60000, service: false, fixed: false }], supplier: { kind: "file", id: "s1", name: "Dell", pending: false }, deliveryLocation: "Pune", requiredDate: "2027-03-15", reason: "New team", ...x });
-test("the assistant asks for a code only when it can't work one out", () => {
-  assert.equal(nextAsk(full(), F), null);
-  const d = full({ category: "Catering" }), ask = nextAsk(d, F)!;
+/** With the chart already chosen. */
+const inIndia = (x: Partial<Draft> = {}) => full({ chart: "in", ...x });
+test("the assistant asks for the chart of accounts first, then a code for each part, and never chooses for anyone", () => {
+  const first = nextAsk(full(), F)!; assert.deepEqual([first.field, first.options.map(o => o.value), first.skip], ["chart", ["in"], undefined], "asked even when there's only one");
+  const chosen = applyAnswer(full(), "chart", "in", F)!.draft, next = nextAsk(chosen, F)!;
+  assert.deepEqual([next.field, next.options[0].value], ["code:2", "5100"], "the cost centre they named is carried over, and the usual account is only listed first");
+  assert.equal(nextAsk(applyAnswer(full({ costCenter: null }), "chart", "in", F)!.draft, F)!.field, "code:1");
+  const d = inIndia({ category: "Catering" }), ask = nextAsk(d, F)!;
   assert.deepEqual([ask.field, ask.skip, ask.options.length], ["code:2", undefined, 3]);
   assert.equal(applyAnswer(d, "code:2", "I don't know", F)!.notes.length, 1, "it has to be filled in");
   const done = applyAnswer(d, "code:2", "office", F)!.draft;
   assert.equal(nextAsk(done, F), null); assert.deepEqual(asRequest(done).glCoding, { "2": "6100" });
-  assert.equal(nextAsk(full({ costCenter: "CC-4410" }), F)!.text, "Which cost centre pays for it?");
-  assert.equal(applyAnswer(full({ costCenter: "CC-4410" }), "code:1", "CC-1000", F)!.draft.costCenter, "CC-1000 — Finance", "the request's own cost centre is put right");
-  assert.equal(nextAsk(full({ costCenter: null }), F)!.skip, undefined); assert.equal(nextAsk(full(), { ...F, charts: [] }), null);
+  assert.equal(nextAsk(inIndia({ costCenter: "CC-4410" }), F)!.text, "Which cost centre pays for it?");
+  assert.equal(applyAnswer(inIndia({ costCenter: "CC-4410" }), "code:1", "CC-1000", F)!.draft.costCenter, "CC-1000 — Finance", "the request's own cost centre is put right");
+  assert.equal(nextAsk(full(), { ...F, charts: [] }), null); assert.equal(nextAsk(full({ costCenter: null }), { ...F, charts: [] })!.field, "costCenter", "without a chart, who pays is still asked");
 });
 test("a code can be changed, by the button or in words, and an optional part can be left out", () => {
-  assert.equal(nextAsk(reopen(full(), "code:2"), F)!.field, "code:2");
+  const booked = inIndia({ codes: { "2": "5100" } });
+  assert.equal(nextAsk(booked, F), null); assert.equal(nextAsk(reopen(booked, "code:2"), F)!.field, "code:2");
   assert.deepEqual(saysCode(full(), "book it to account 5200 please", F)!.codes, { "2": "5200" }); assert.equal(saysCode(full(), "make them 5200 each", F), null, "that's a price");
-  const loose: Facts = { ...F, charts: [{ ...india, parts: [india.parts[0], { ...india.parts[1], needed: false }] }] }, open = reopen(full(), "code:2");
+  const loose: Facts = { ...F, charts: [{ ...india, parts: [india.parts[0], { ...india.parts[1], needed: false }] }] }, open = reopen(booked, "code:2");
   assert.equal(nextAsk(open, loose)!.skip, "Leave it out"); assert.equal(nextAsk(skipAsk(open, "code:2"), loose), null);
-  assert.equal(nextAsk(reopen(full(), "chart"), { ...F, charts: [india, uk] })!.field, "chart"); assert.equal(applyAnswer(full(), "chart", "uk", { ...F, charts: [india, uk] })!.draft.chart, "uk");
+  assert.equal(nextAsk(reopen(booked, "chart"), { ...F, charts: [india, uk] })!.field, "chart"); assert.equal(applyAnswer(full(), "chart", "uk", { ...F, charts: [india, uk] })!.draft.chart, "uk");
+});
+test("on the form nothing is filled in until it's chosen", () => {
+  const w = workOut([india], { ask: true, category: "IT Hardware", costCentre: "CC-3000 — IT Infrastructure" }); assert.deepEqual([w.chart, w.codes], [null, {}]);
+  const c = workOut([india], { ask: true, chartId: "in", category: "IT Hardware" }); assert.deepEqual([c.codes, c.open.length], [{}, 2]);
+  assert.equal(suggested(india, india.parts[1], { category: "IT Hardware" }), "5100"); assert.equal(centreOf({ chart: india, codes: { "1": "CC-1000" } }), "CC-1000 — Finance"); assert.equal(centreOf({ chart: india, codes: {} }), null); assert.equal(centreOf({ chart: null, codes: {} }), undefined);
 });

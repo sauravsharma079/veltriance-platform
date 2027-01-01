@@ -3,9 +3,9 @@ import { canActOnStep } from "@/lib/approval-matrix";
 type Step = Parameters<typeof canActOnStep>[0] & { sequence: number; status: string };
 type Person = { id: string; role: string };
 
-/** Who may open a request: whoever raised it, the buying team, and anyone who has approved it or may be asked to (or covers for them). */
-export function canSeeRequisition(req: { requestorId: string; approvalSteps: Step[] }, user: Person, coveringFor: string[]): boolean {
-  return user.role === "ADMIN" || user.role === "PROCUREMENT" || req.requestorId === user.id
+/** Who may open a request: whoever raised it, the buying team, anyone kept informed by a rule, and anyone who has approved it or may be asked to (or covers for them). */
+export function canSeeRequisition(req: { requestorId: string; approvalSteps: Step[]; watchers?: { userId: string }[] }, user: Person, coveringFor: string[]): boolean {
+  return user.role === "ADMIN" || user.role === "PROCUREMENT" || req.requestorId === user.id || !!req.watchers?.some(w => w.userId === user.id)
     || req.approvalSteps.some(s => canActOnStep(s, user, req.requestorId) || (!!s.approverId && coveringFor.includes(s.approverId)));
 }
 

@@ -38,11 +38,11 @@ export const AREAS: Record<AreaKey, Area> = {
   agents: { label: "Agents", href: "/dashboard/agents", roles: BUYERS, module: "AGENTS", owner: "Procurement", what: "Assistants that do routine work on their own, such as inviting suppliers, chasing deliveries and comparing quotes. You decide how much they may do without asking." },
   policies: { label: "Policies", href: "/dashboard/policies", roles: BUYERS, module: "INTAKE_TO_PO", owner: "an Admin", what: "Rules that apply to every request, such as approving small purchases straight away or sending large ones out for quotes." },
   budgets: { label: "Budgets", href: "/dashboard/budgets", roles: BUYERS, module: "INTAKE_TO_PO", owner: "an Admin", what: "How much may be spent over a period, on everything or on one department, cost centre or category. Requests are checked against them." },
-  rules: { label: "Approval rules", href: "/dashboard/admin?tab=rules", roles: ADMIN, module: "INTAKE_TO_PO", owner: "an Admin", what: "Who approves a purchase request, by amount, category and department. They're checked from the top, and the first one that fits is used." },
+  rules: { label: "Approval rules", href: "/dashboard/admin?tab=rules", roles: ADMIN, module: "INTAKE_TO_PO", owner: "an Admin", what: "Who approves a purchase request, by amount, supplier, chart of accounts, account code, category and more. They're checked from the top, and the first one that fits is used. Other rules can stop a request, warn the requester or keep people informed." },
   people: { label: "People", href: "/dashboard/admin?tab=people", roles: ADMIN, owner: "an Admin", what: "Who can sign in, and what each person can do." },
   questions: { label: "Questions", href: "/dashboard/admin?tab=questions", roles: ADMIN, owner: "an Admin", what: "Anything you want to know that the standard request and supplier forms don't ask." },
   lists: { label: "Lists", href: "/dashboard/admin?tab=lists", roles: ADMIN, owner: "an Admin", what: "The choices people get on forms, such as categories, departments, cost centres and delivery addresses." },
-  codes: { label: "Account codes", href: "/dashboard/admin?tab=codes", roles: ADMIN, owner: "an Admin", what: "The codes from your accounts that each purchase is booked to. They carry through from the request to the order and the invoice." },
+  codes: { label: "Chart of accounts", href: "/dashboard/admin?tab=codes", roles: ADMIN, owner: "an Admin", what: "The codes from your accounts that each purchase is booked to. Requesters choose the chart first, then its codes. They carry through to the order and the invoice, and each one can have its own reviewers." },
   plan: { label: "Your plan", href: "/dashboard/admin?tab=general", roles: ADMIN, owner: "an Admin", what: "Your workspace's name, what your plan includes, how many seats are used, and how soon approvers are reminded." },
   connections: { label: "Connections", href: "/dashboard/integrations", roles: BUYERS, owner: "an Admin", what: "Links to your other systems. Today, supplier records can be sent to an ERP." },
   activity: { label: "Activity", href: "/dashboard/history", roles: BUYERS, owner: "Procurement", what: "A record of who did what and when, which you can search and download." },
@@ -73,7 +73,7 @@ export function refusal(area: AreaKey, who: Who, admins: string[] = []): string 
 
 /** Which area a page belongs to. Pure. */
 export function areaOfPage(path: string, tab?: string | null): AreaKey | null {
-  if (path.startsWith("/dashboard/admin")) return ({ people: "people", rules: "rules", questions: "questions", lists: "lists", codes: "codes", catalogs: "catalogs" } as Record<string, AreaKey>)[tab ?? ""] ?? "plan";
+  if (path.startsWith("/dashboard/admin")) return ({ people: "people", rules: "rules", groups: "rules", questions: "questions", lists: "lists", codes: "codes", catalogs: "catalogs" } as Record<string, AreaKey>)[tab ?? ""] ?? "plan";
   if (path === "/dashboard") return "today";
   const at = path.split("/")[2] ?? "";
   return ({ intake: "intake", requisitions: "requests", approvals: "approvals", catalogs: "catalogs", suppliers: "suppliers", risk: "tprm", sourcing: "sourcing", contracts: "contracts", "purchase-orders": "orders", invoices: "invoices", agents: "agents", policies: "policies", budgets: "budgets", integrations: "connections", history: "activity", developer: "developer" } as Record<string, AreaKey>)[at] ?? null;
@@ -109,10 +109,10 @@ const ON_AREA: Partial<Record<AreaKey, string[]>> = {
   policies: ["What policies do we have?", "How do I approve small purchases automatically?", "How do I test a policy?"],
   budgets: ["How much budget is left?", "Which budgets are nearly used?", "What happens when we go over budget?"],
   people: ["Who has access?", "How do I invite someone?", "What can each role do?"],
-  rules: ["What are our approval rules?", "How do I add an approval rule?", "What happens if an approver doesn't answer?"],
+  rules: ["What are our approval rules?", "How do I add an approval rule?", "How do I make an approval group?", "What happens if an approver doesn't answer?"],
   questions: ["Which extra questions do we ask?", "How do I add a question to the form?"],
   lists: ["What lists do we have?", "How do I add a category?"],
-  codes: ["Which account codes do we have?", "How do I add account codes?"],
+  codes: ["Which account codes do we have?", "How do I add account codes?", "How do I change or delete an account code?"],
   plan: ["What's in our plan?", "How many seats are left?", "What can I change in settings?"],
   connections: ["Which systems are connected?", "How do I connect our ERP?"],
   activity: ["What changed today?", "How do I download the activity log?"],

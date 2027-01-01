@@ -6,6 +6,7 @@ import { logAudit } from "@/lib/audit";
 import { sha256 } from "@/lib/contracts";
 import { createVersion, VersionError } from "@/lib/contract-versions";
 import { tellOwner, tellSigners, wroteJustNow } from "@/lib/contract-notify";
+import { releaseHeldOrders } from "@/lib/intake/release";
 import { vendorReadiness } from "@/lib/vendors";
 import { problem } from "@/lib/errors";
 
@@ -137,6 +138,6 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ token: str
     published = r.count > 0;
   }
   await audit("APPROVED", { signed: true, version: contract.currentVersion, published });
-  if (published) after(() => Promise.all([tellOwner(contract.id, "signed", { by: signatory.name }), tellSigners(contract.id)]));
+  if (published) after(() => Promise.all([tellOwner(contract.id, "signed", { by: signatory.name }), tellSigners(contract.id), contract.supplierId ? releaseHeldOrders({ organizationId: contract.organizationId, supplierId: contract.supplierId, actor: { name: "Ocriwa" }, because: "contract" }).catch(e => console.error("[contract] held orders not released:", e)) : null]));
   return NextResponse.json({ ok: true, published });
 }

@@ -15,3 +15,5 @@ export function newSupplierOn(answers: unknown): { name: string; email: string |
   const v = (answers as Record<string, unknown> | null)?.[NEW_SUPPLIER] as { name?: unknown; email?: unknown } | undefined;
   return typeof v?.name === "string" && v.name ? { name: v.name, email: typeof v.email === "string" ? v.email : null } : null;
 }
+/** On a draft written from a message that named no supplier, or that someone asked Procurement to fill in. */
+export const FIND_SUPPLIER = "_findSupplier";

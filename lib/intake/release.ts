@@ -13,11 +13,11 @@ export function mayRelease(o: HeldOrder): boolean {
 }
 
 /**
- * A new supplier has just been approved. Orders that were approved earlier and only waiting for that go out now, and an
+ * A new supplier has just been approved, or has signed the contract an order waited for. Orders that were approved earlier and only waiting for that go out now, and an
  * award that couldn't become an order does. Anything that needs a person's eye (no price, a higher total) stays a draft.
  */
-export async function releaseHeldOrders(opts: { organizationId: string; supplierId: string; actor: { id?: string; name: string } }): Promise<{ sent: number; left: number }> {
-  const { organizationId, supplierId } = opts;
+export async function releaseHeldOrders(opts: { organizationId: string; supplierId: string; actor: { id?: string; name: string }; /** What they were waiting for. */ because?: "supplier" | "contract" }): Promise<{ sent: number; left: number }> {
+  const { organizationId, supplierId } = opts, signed = opts.because === "contract";
   const supplier = await prisma.supplier.findFirst({ where: { id: supplierId, organizationId, status: "ACTIVE" } });
   if (!supplier) return { sent: 0, left: 0 };
   let sent = 0, left = 0;
@@ -34,8 +34,8 @@ export async function releaseHeldOrders(opts: { organizationId: string; supplier
   }
 
   const held = await prisma.purchaseOrder.findMany({
-    where: { organizationId, supplierId, status: "DRAFT", requisition: { sourcingEventId: null, status: { in: ["APPROVED", "PO_CREATED"] } } },
-    include: { lineItems: { select: { lineTotal: true } }, requisition: { select: { id: true, requisitionNumber: true, title: true, totalAmount: true, customFieldAnswers: true, requestor: { select: { name: true, email: true } } } } }, orderBy: { createdAt: "asc" }, take: 50,
+    where: { organizationId, supplierId, status: "DRAFT", requisition: { ...(signed ? { requireContract: true } : { OR: [{ sourcingEventId: null }, { requireContract: true }] }), status: { in: ["APPROVED", "PO_CREATED"] } } },
+    include: { lineItems: { select: { lineTotal: true } }, requisition: { select: { id: true, requisitionNumber: true, title: true, totalAmount: true, sourcingEventId: true, requireContract: true, customFieldAnswers: true, requestor: { select: { name: true, email: true } } } } }, orderBy: { createdAt: "asc" }, take: 50,
   });
   const places = held.length ? await sitesOf(organizationId, [supplierId]) : new Map();
   for (const o of held) {
@@ -44,11 +44,11 @@ export async function releaseHeldOrders(opts: { organizationId: string; supplier
     if (!mayRelease(o)) { left++; continue; }
     // Onboarding may have corrected the address or terms copied when the order was drawn up.
     const site = settle(places, supplierId, o.siteId, o.deliveryAddress), d = orderDetails(supplier, site);
-    await prisma.purchaseOrder.update({ where: { id: o.id }, data: { siteId: site?.id ?? null, supplierEmail: d.supplierEmail, paymentTerms: o.paymentTerms ?? d.paymentTerms, routingMethod: site?.poTransmissionMethod ?? supplier.poTransmissionMethod ?? o.routingMethod, cxmlEndpoint: d.cxmlEndpoint ?? o.cxmlEndpoint } });
-    const r = await sendPurchaseOrder({ poId: o.id, organizationId, actorName: "Ocriwa (sent once the supplier was approved)" });
-    if ("error" in r) { left++; console.error("[release] order not sent, left as DRAFT:", r.error); continue; }
+    await prisma.purchaseOrder.update({ where: { id: o.id }, data: { siteId: site?.id ?? null, ...(!o.requisition?.sourcingEventId && { supplierEmail: d.supplierEmail }), paymentTerms: o.paymentTerms ?? d.paymentTerms, routingMethod: site?.poTransmissionMethod ?? supplier.poTransmissionMethod ?? o.routingMethod, cxmlEndpoint: d.cxmlEndpoint ?? o.cxmlEndpoint } });
+    const r = await sendPurchaseOrder({ poId: o.id, organizationId, actorName: `Ocriwa (sent once the ${signed ? "contract was signed" : "supplier was approved"})` });
+    if ("error" in r) { left++; if (!r.waits) console.error("[release] order not sent, left as DRAFT:", r.error); continue; }
     sent++;
-    if (o.requisition) await tellRequester(o.requisition, "ordered", { poNumber: o.poNumber, supplier: supplier.name });
+    if (o.requisition) await tellRequester(o.requisition, "ordered", { poNumber: o.poNumber, supplier: supplier.name, signed });
   }
   return { sent, left };
 }

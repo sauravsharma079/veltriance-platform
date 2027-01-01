@@ -8,13 +8,14 @@ import { money } from "@/lib/format";
 import { howMuch, LINE_ORDER, termsOf } from "@/lib/lines";
 import { sendBlocker, WITH_APPROVAL } from "@/lib/order-approval";
 import { greeting, MAIN, siteProblem, withSite } from "@/lib/supplier-sites";
+import { contractBlocker, startContracts } from "@/lib/request-contract";
 import { vendorReadiness } from "@/lib/vendors";
 
 type SupabaseClient = Awaited<ReturnType<typeof createClient>>;
 
 export type SendResult =
   | { method: string; detail: string; changeOrderNumber: number }
-  | { error: string; status: number };
+  | { error: string; status: number; /** It only waits for a signed contract, and goes out by itself. */ waits?: "contract" };
 
 /**
  * Transmits a PO to its supplier — EMAIL, cXML, or MANUAL — and marks it SENT.
@@ -57,6 +58,11 @@ export async function sendPurchaseOrder(opts: {
   if (po.supplier) {
     const ready = vendorReadiness(po.supplier);
     if (ready.ready === false) return { error: ready.reason, status: 422 };
+  }
+  const unsigned = isChangeOrder ? null : await contractBlocker(po);
+  if (unsigned) {
+    await startContracts({ requisitionId: po.requisitionId!, organizationId }).catch(e => console.error("[order] contract not started:", e));
+    return { error: unsigned, status: 422, waits: "contract" };
   }
   // A site that has been stopped takes nothing new. Changes to what it already has still reach it.
   const closed = isChangeOrder ? null : siteProblem(po.site);

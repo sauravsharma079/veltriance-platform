@@ -23,6 +23,7 @@ export const RULE_TYPES = {
   AUTO_APPROVE: z.object({ maxAmount: amount, currency, requirePreferredSupplier: z.boolean().default(true), categories: categories.default([]) }),
   REQUIRE_SOURCING: z.object({ minAmount: amount, currency, categories: categories.default([]), exemptIfContracted: z.boolean().default(true) }),
   SPLIT_ORDER: z.object({ thresholdAmount: amount, currency, windowDays: z.number().int("Use a whole number of days").min(1, "Use at least 1 day").max(365, "Use at most 365 days").default(30) }),
+  REQUIRE_CONTRACT: z.object({ minAmount: amount, currency, categories: categories.default([]) }),
   CATEGORY_STEP: z.object({ categories: categories.min(1, "Choose at least one category"), stepType: z.enum(["PROCUREMENT", "FINANCE", "DIRECTOR"]) }),
 } as const;
 export type RuleType = keyof typeof RULE_TYPES;
@@ -36,7 +37,7 @@ export type PolicyFacts = {
   recent: { amount: number; /** What it was approved for, when it has since come to more. */ asked?: number; currency?: string; category: string | null; supplierIds: string[]; ageDays: number }[];
 };
 export type PolicyDecision = {
-  steps: ApprovalStepDef[]; autoApproved: boolean; requireSourcing: boolean; blocked: string | null;
+  steps: ApprovalStepDef[]; autoApproved: boolean; requireSourcing: boolean; /** Nothing is ordered until the supplier has a signed contract. */ requireContract: boolean; blocked: string | null;
   flags: { code: string; message: string }[]; notes: string[];
 };
 
@@ -48,7 +49,7 @@ function addStep(steps: ApprovalStepDef[], type: ApprovalStepType, label: string
 
 /** Pure. `baseSteps` is what the normal approval matrix produced; the policy engine adjusts it. */
 export function evaluatePolicies(rules: PolicyRuleRow[], req: RequestFacts, facts: PolicyFacts, baseSteps: ApprovalStepDef[], budget: BudgetCheckResult | null): PolicyDecision {
-  const d: PolicyDecision = { steps: baseSteps.map(s => ({ ...s })), autoApproved: false, requireSourcing: false, blocked: null, flags: [], notes: [] };
+  const d: PolicyDecision = { steps: baseSteps.map(s => ({ ...s })), autoApproved: false, requireSourcing: false, requireContract: false, blocked: null, flags: [], notes: [] };
   let touched = false; // a rule added an approval or raised a flag, so this request can't be waved through
 
   // Malformed rule parameters are skipped rather than crashing every submission.
@@ -123,6 +124,15 @@ export function evaluatePolicies(rules: PolicyRuleRow[], req: RequestFacts, fact
     if (covered) { d.notes.push(`Above the quote threshold, but the supplier is under an active contract (${rule.name}), so it goes straight to an order.`); continue; }
     d.requireSourcing = true;
     d.notes.push(`Goes to competitive quotes after approval: ${money(req.amount, req.currency)} reaches the ${money(p.minAmount as number, req.currency)} limit (${rule.name}).`);
+    break;
+  }
+
+  // 6. A signed contract before anything is ordered. A supplier who already has one is covered by it.
+  if (!d.blocked) for (const { rule, type, p } of parsed) if (type === "REQUIRE_CONTRACT") {
+    if (req.amount < (p.minAmount as number) || !inList(p.categories as string[], req.category)) continue;
+    if (!d.requireSourcing && req.supplierIds.length > 0 && !req.unsourced && req.supplierIds.every(id => facts.contractedSupplierIds.includes(id))) { d.notes.push(`Already covered by the supplier's active contract (${rule.name}).`); continue; }
+    d.requireContract = true;
+    d.notes.push(`Needs a signed contract before it's ordered: ${money(req.amount, req.currency)} reaches the ${money(p.minAmount as number, req.currency)} limit (${rule.name}).`);
     break;
   }
   return d;

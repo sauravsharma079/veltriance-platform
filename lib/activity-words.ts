@@ -8,7 +8,7 @@ export type LogRow = {
 };
 export const KINDS: Record<string, string> = {
   REQUISITION: "Requests", PURCHASE_ORDER: "Orders", SUPPLIER: "Suppliers", CONTRACT: "Contracts", CONTRACT_CLAUSE: "Contract clauses", SOURCING: "Sourcing", INVOICE: "Invoices", GOODS_RECEIPT: "Deliveries",
-  AGENT: "Agents", USER: "People", APPROVAL_RULE: "Approval rules", POLICY: "Policies", BUDGET: "Budgets", CUSTOM_FIELD: "Questions", LOOKUP: "Lists", COA: "Account codes", CATALOG: "Catalogs", INTEGRATION: "Connections", API_CLIENT: "API access", WORKSPACE: "Workspace", LICENSE: "Licence",
+  AGENT: "Agents", USER: "People", APPROVAL_RULE: "Approval rules", APPROVAL_GROUP: "Approval groups", POLICY: "Policies", BUDGET: "Budgets", CUSTOM_FIELD: "Questions", LOOKUP: "Lists", COA: "Chart of accounts", CATALOG: "Catalogs", INTEGRATION: "Connections", API_CLIENT: "API access", WORKSPACE: "Workspace", LICENSE: "Licence",
 };
 export const ACTIONS: Record<string, string> = { CREATED: "Added", UPDATED: "Changed", DELETED: "Deleted", SUBMITTED: "Submitted", APPROVED: "Approved", REJECTED: "Turned down", SENT: "Sent", CANCELLED: "Cancelled", UPLOADED: "Uploaded" };
 const STEP: Record<string, string> = { MANAGER: "manager", DIRECTOR: "director", PROCUREMENT: "procurement", FINANCE: "finance" };
@@ -88,13 +88,16 @@ export function describe(row: LogRow): string {
 }
 
 
-const NAMES: Record<string, string> = { warnPct: "warning percentage", hardStop: "refuse requests over budget", startDate: "first day", endDate: "last day", active: "switched on",  managerId: "manager", costCenter: "cost centre", groupName: "supplier group", employeeId: "employee ID", approvalReminderHours: "days before a reminder", approvalEscalationHours: "days before telling someone else" };
+const NAMES: Record<string, string> = { warnPct: "warning percentage", hardStop: "refuse requests over budget", startDate: "first day", endDate: "last day", active: "switched on", required: "has to be filled in", people: "how many people", companyCode: "company code",  managerId: "manager", costCenter: "cost centre", groupName: "supplier group", employeeId: "employee ID", approvalReminderHours: "days before a reminder", approvalEscalationHours: "days before telling someone else" };
 const say = (v: unknown): string => (v === null || v === undefined || v === "" ? "nothing" : v === true ? "yes" : v === false ? "no" : typeof v === "object" ? "" : ROLES[v as RoleKey]?.label ?? String(v));
 /** What changed, from what to what, where that was recorded. People are kept by id there, so for a manager only the fact is given. */
 export function changes(row: { request: unknown }): string[] {
   const details = (row.request as LogRow["request"] | null)?.details ?? {};
   return Object.entries(details).flatMap(([k, v]) => {
     if (k === "partAdded" || k === "codeAdded") return [`added the ${k === "partAdded" ? "part" : "code"} ${v}`];
+    if (k === "partRemoved" || k === "codeRemoved") return [`removed the ${k === "partRemoved" ? "part" : "code"} ${v}`];
+    if (k === "codeChanged") return [`changed the code ${v}`];
+    if (k === "reviewersChanged") return ["who reviews it changed"];
     if (k === "secretReplaced") return ["secret replaced"];
     if (k === "access" || !v || typeof v !== "object" || !("from" in v) || !("to" in v)) return [];
     const name = NAMES[k] ?? k.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();

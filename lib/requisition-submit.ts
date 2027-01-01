@@ -1,10 +1,10 @@
 import { Prisma, RequisitionStatus, type Requisition } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { codesOf, fromText, workOut, type Coded } from "@/lib/account-codes";
+import { codesOf, fromText, workOut, type Coded, type Codes } from "@/lib/account-codes";
 import { chartsFor, codeColumns, usualCoding } from "@/lib/account-codes-server";
 import { logAudit } from "@/lib/audit";
 import { approvalRows, currentManager, statusAt } from "@/lib/approval-matrix";
-import { NEW_SUPPLIER, newSupplierOn, unanswered, type Answers } from "@/lib/intake/answers";
+import { FIND_SUPPLIER, NEW_SUPPLIER, newSupplierOn, unanswered, type Answers } from "@/lib/intake/answers";
 import { questionsFor } from "@/lib/intake/questions";
 import { newSupplierProblem, refusal } from "@/lib/intake/supplier";
 import { afterSubmit } from "@/lib/intake/submission";
@@ -30,7 +30,7 @@ export async function submitDraft(opts: {
   if (requisition.status !== "DRAFT") return no("Only draft requisitions can be submitted");
 
   const [lines, requester, questions] = await Promise.all([
-    prisma.requisitionLineItem.findMany({ where: { requisitionId: id }, select: { id: true, lineTotal: true, costCenter: true, glCoaId: true, glCoding: true, glAccount: true, supplier: { select: { id: true, name: true, status: true } } } }),
+    prisma.requisitionLineItem.findMany({ where: { requisitionId: id }, select: { id: true, description: true, itemType: true, lineTotal: true, costCenter: true, glCoaId: true, glCoding: true, glAccount: true, supplier: { select: { id: true, name: true, status: true } } } }),
     // It may be Procurement pressing the button, but it's the requester's manager who approves.
     prisma.user.findUniqueOrThrow({ where: { id: requisition.requestorId }, select: { managerId: true } }),
     questionsFor(organizationId, requisition.category),
@@ -43,13 +43,19 @@ export async function submitDraft(opts: {
   const added = newSupplierOn(requisition.customFieldAnswers), wrong = await newSupplierProblem(organizationId, added?.email);
   if (wrong) return no(wrong);
 
+  // A message to the assistant says who it's for or asks for someone to be found. A draft made any other way may say neither.
+  const nobody = lines.find(l => !l.supplier), finds = (requisition.customFieldAnswers as Record<string, unknown> | null)?.[FIND_SUPPLIER] === true;
+  if (nobody && !added && !finds) return no(`Choose a supplier${lines.length > 1 ? ` for "${nobody.description}"` : ""} first, or ask Procurement to find one. Open the request and choose Change it first.`, 422, "SUPPLIER");
+
+  const coded = await codesForDraft(organizationId, requisition, lines);
   const plan = await planRequisition({
+    findSupplier: !!nobody && !added, costCenters: lines.map(l => l.costCenter), kinds: [...new Set(lines.map(l => l.itemType))], priority: requisition.priority, booked: [coded.whole, ...coded.lines],
     organizationId, requestorId: requisition.requestorId, amount: Number(requisition.totalAmount), currency: requisition.currency,
     category: requisition.category, department: requisition.department, costCenter: requisition.costCenter, requisitionId: id, unpriced: lines.some(l => Number(l.lineTotal) <= 0),
     unsourced: lines.some(l => !l.supplier), exception: requisition.policyException,
     supplierIds: [...new Set([...lines.flatMap(l => (l.supplier ? [l.supplier.id] : [])), ...(added ? [`new:${added.name}`] : [])])],
   });
-  if (plan.decision.blocked) return no(plan.decision.blocked, 422, "BUDGET_BLOCKED");
+  if (plan.decision.blocked) return no(plan.decision.blocked, 422, plan.ruled ? "RULE_BLOCKED" : "BUDGET_BLOCKED");
   const approvalSteps = plan.decision.steps;
   const newStatus = statusAt(approvalSteps);
 
@@ -60,18 +66,19 @@ export async function submitDraft(opts: {
     const v = await registerNewVendor({ organizationId, actor: { id: requisition.requestorId, name: actor.name }, name: added.name, email: added.email, category: requisition.category, source: `asked for in ${requisition.requisitionNumber}` });
     await prisma.requisitionLineItem.updateMany({ where: { requisitionId: id, supplierId: null }, data: { supplierId: v.supplier.id } });
   }
-  const { [NEW_SUPPLIER]: _, ...answers } = (requisition.customFieldAnswers ?? {}) as Record<string, Prisma.InputJsonValue>;
+  const { [NEW_SUPPLIER]: _new, [FIND_SUPPLIER]: _find, ...answers } = (requisition.customFieldAnswers ?? {}) as Record<string, Prisma.InputJsonValue>;
   const updated = await prisma.requisition.update({
     where: { id },
     data: {
-      requireSourcing: plan.decision.requireSourcing, ...(added && { customFieldAnswers: answers }),
+      requireSourcing: plan.decision.requireSourcing, requireContract: plan.decision.requireContract, ...((added || finds) && { customFieldAnswers: answers }),
       ...(plan.policyException && { policyException: true, policyExceptionNote: [requisition.policyExceptionNote, plan.policyExceptionNote].filter(Boolean).join(" ") }),
       approvalSteps: { create: approvalRows(approvalSteps, managerId, requisition.requestorId) },
+      ...(plan.watchers.length && { watchers: { create: plan.watchers } }),
     },
     include: { lineItems: { orderBy: LINE_ORDER }, approvalSteps: true },
   });
   await placeDraft(organizationId, requisition).catch(e => console.error("[submit] supplier's site not filled in:", e));
-  await codeDraft(organizationId, requisition, lines).catch(e => console.error("[submit] account code not filled in:", e));
+  await saveCodes(requisition.id, coded).catch(e => console.error("[submit] account code not filled in:", e));
   await logAudit({ organizationId, userId: actor.id, userName: actor.name, action: "SUBMITTED", entity: "REQUISITION", entityId: id, entityLabel: requisition.requisitionNumber, details: { status: updated.status, ...(opts.via && { via: opts.via }), ...(added && { newSuppliers: [added.name] }) } });
   await afterSubmit({ requisitionId: id, number: requisition.requisitionNumber, organizationId, actor, plan, origin: opts.origin });
   return { status: 200, json: { requisition: updated, policy: { autoApproved: plan.decision.autoApproved, requireSourcing: plan.decision.requireSourcing, flags: plan.decision.flags, notes: plan.decision.notes } } };
@@ -83,16 +90,22 @@ async function placeDraft(organizationId: string, r: Requisition) {
   for (const l of lines) { const site = settle(places, l.supplierId, l.siteId, r.deliveryLocation); if (site && site.id !== l.siteId) await prisma.requisitionLineItem.update({ where: { id: l.id }, data: { siteId: site.id } }); }
 }
 
+type DraftCodes = { whole: { chartId: string | null; codes: Codes }; lines: { id: string; chartId: string | null; codes: Codes }[] };
 /** A request sent by email, Slack, an upload or a catalogue gets the account code that can be worked out. Nobody was there to ask for the rest, so Procurement adds it on the request. */
-async function codeDraft(organizationId: string, r: Requisition, lines: (Coded & { id: string; costCenter: string | null })[]) {
+async function codesForDraft(organizationId: string, r: Requisition, lines: (Coded & { id: string; costCenter: string | null })[]): Promise<DraftCodes> {
   const charts = await chartsFor(organizationId);
-  if (charts.length === 0) return;
+  if (charts.length === 0) return { whole: { chartId: null, codes: {} }, lines: [] };
   const known = { costCentre: r.costCenter, category: r.category, currency: r.currency, usual: await usualCoding(organizationId, charts, r.category) };
   const all = workOut(charts, { ...known, chartId: r.chartOfAccountId, codes: codesOf({ glCoding: r.glCoding }) });
-  if (all.chart && Object.keys(all.codes).length) await prisma.requisition.update({ where: { id: r.id }, data: { chartOfAccountId: all.chart.id, glCoding: all.codes } });
-  for (const l of lines) {
-    const typed = codesOf(l) ?? (all.chart && fromText(all.chart, l.glAccount)), w = typed ? workOut(charts, { ...known, chartId: l.glCoaId ?? all.chart?.id, codes: typed, costCentre: l.costCenter ?? r.costCenter }) : all;
-    const data = codeColumns(w.chart?.id, w.codes);
-    if (Object.keys(data).length) await prisma.requisitionLineItem.update({ where: { id: l.id }, data });
-  }
+  return {
+    whole: { chartId: all.chart?.id ?? null, codes: all.codes },
+    lines: lines.map(l => {
+      const typed = codesOf(l) ?? (all.chart && fromText(all.chart, l.glAccount)), w = typed ? workOut(charts, { ...known, chartId: l.glCoaId ?? all.chart?.id, codes: typed, costCentre: l.costCenter ?? r.costCenter }) : all;
+      return { id: l.id, chartId: w.chart?.id ?? null, codes: w.codes };
+    }),
+  };
+}
+async function saveCodes(requisitionId: string, c: DraftCodes) {
+  if (c.whole.chartId && Object.keys(c.whole.codes).length) await prisma.requisition.update({ where: { id: requisitionId }, data: { chartOfAccountId: c.whole.chartId, glCoding: c.whole.codes } });
+  for (const l of c.lines) { const data = codeColumns(l.chartId, l.codes); if (Object.keys(data).length) await prisma.requisitionLineItem.update({ where: { id: l.id }, data }); }
 }

@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
 import { sendEmail } from "@/lib/email";
 import { resolveApprovalSteps } from "@/lib/approval-matrix";
+import { answerRules, factsOf, withCodeReviews, type Booked } from "@/lib/request-rules";
 import { checkBudgets, type BudgetCheckResult } from "@/lib/budget";
 import { evaluatePolicies, type PolicyDecision, type PolicyFacts } from "@/lib/policy";
 import { hasModule } from "@/lib/licensing";
@@ -21,7 +22,7 @@ const ACTIVE_REQ = ["SUBMITTED", "MANAGER_APPROVAL", "DIRECTOR_APPROVAL", "PROCU
 const signedIn = { AND: [{ authId: { not: null } }, { NOT: { authId: { startsWith: "pending_" } } }] };
 const daysAgo = (d: Date) => Math.floor((Date.now() - d.getTime()) / 86_400_000);
 
-export type RequestPlan = { decision: PolicyDecision; budget: BudgetCheckResult; policyException: boolean; policyExceptionNote: string | null };
+export type RequestPlan = { decision: PolicyDecision; budget: BudgetCheckResult; policyException: boolean; policyExceptionNote: string | null; /** Stopped by one of their own submission rules. */ ruled: boolean; /** From submission warnings, for the requester. */ warnings: string[]; /** Kept informed, without deciding. */ watchers: { userId: string; why: string }[] };
 
 /**
  * How should this request travel? Combines the org's approval rules, its budgets and its policy rules
@@ -30,14 +31,18 @@ export type RequestPlan = { decision: PolicyDecision; budget: BudgetCheckResult;
 export async function planRequisition(r: {
   organizationId: string; requestorId: string; amount: number; currency: string;
   category: string | null; department: string | null; costCenter: string | null; supplierIds: string[]; requisitionId?: string; unpriced?: boolean; unsourced?: boolean; exception?: boolean; excludeOrderId?: string;
+  /** Said outright: nobody has been chosen, and Procurement is to find someone. */ findSupplier?: boolean;
+  costCenters?: (string | null | undefined)[]; kinds?: string[]; priority?: string | null; booked?: Booked[];
 }): Promise<RequestPlan> {
-  const [org, baseSteps, rules, budget, suppliers, contracts, recent] = await Promise.all([
+  const about = { ...r, costCenters: [r.costCenter, ...(r.costCenters ?? [])] }, seen = await factsOf(r.organizationId, about);
+  const [org, own, ruled, rules, budget, suppliers, contracts, recent] = await Promise.all([
     prisma.organization.findUniqueOrThrow({ where: { id: r.organizationId }, select: { licensedModules: true, licenseExpiresAt: true } }),
-    resolveApprovalSteps(r.organizationId, r.amount, r.category, r.department),
+    resolveApprovalSteps(r.organizationId, r.amount, r.category, r.department, seen).then(steps => withCodeReviews(r.organizationId, about, steps)),
+    answerRules(r.organizationId, r.amount, seen, r.requestorId),
     prisma.policyRule.findMany({ where: { organizationId: r.organizationId, active: true }, orderBy: { createdAt: "asc" } }),
     checkBudgets({ organizationId: r.organizationId, amount: r.amount, currency: r.currency, department: r.department, costCenter: r.costCenter, category: r.category, excludeRequisitionId: r.requisitionId, excludeOrderId: r.excludeOrderId }),
     prisma.supplier.findMany({ where: { organizationId: r.organizationId, id: { in: r.supplierIds } }, select: { id: true, status: true, preferred: true, riskLevel: true } }),
-    prisma.contract.findMany({ where: { organizationId: r.organizationId, status: "ACTIVE", supplierId: { in: r.supplierIds }, OR: [{ endDate: null }, { endDate: { gt: new Date() } }] }, select: { supplierId: true } }),
+    prisma.contract.findMany({ where: { organizationId: r.organizationId, status: "ACTIVE", type: { not: "NDA" }, supplierId: { in: r.supplierIds }, OR: [{ endDate: null }, { endDate: { gt: new Date() } }] }, select: { supplierId: true } }),
     prisma.requisition.findMany({
       where: { organizationId: r.organizationId, requestorId: r.requestorId, status: { in: [...ACTIVE_REQ] }, ...(r.requisitionId && { id: { not: r.requisitionId } }), createdAt: { gte: new Date(Date.now() - 366 * 86_400_000) } }, // as far back as a split-purchase rule can look
       select: { id: true, ...WITH_PRICE, purchaseOrders: { select: { ...ORDERED, supplierId: true } }, category: true, createdAt: true, lineItems: { select: { supplierId: true } } },
@@ -50,14 +55,18 @@ export async function planRequisition(r: {
     // What was really ordered, and from whom. One that went out for quotes had neither a price nor a supplier of its own.
     recent: recent.map(x => ({ ...spentOn(x, awards.get(x.id)), category: x.category, supplierIds: [...x.lineItems, ...x.purchaseOrders.filter(o => o.status !== "CANCELLED")].map(l => l.supplierId).filter((y): y is string => !!y), ageDays: daysAgo(x.createdAt) })),
   };
-  const decision = evaluatePolicies(rules, { amount: r.amount, currency: r.currency, category: r.category, department: r.department, requestorId: r.requestorId, supplierIds: r.supplierIds, unpriced: r.unpriced, unsourced: r.unsourced, exception: r.exception }, facts, baseSteps, budget);
+  const decision = evaluatePolicies(rules, { amount: r.amount, currency: r.currency, category: r.category, department: r.department, requestorId: r.requestorId, supplierIds: r.supplierIds, unpriced: r.unpriced, unsourced: r.unsourced, // A review someone asked for on a code isn't skipped by approving automatically.
+    exception: r.exception || own.added > 0 }, facts, own.steps, budget);
+  if (ruled.blocked) decision.blocked = ruled.blocked;
   // Quotes need the Sourcing module. Without it nobody could open the event, and the request would wait there for ever.
   if (!hasModule(org, "SOURCING")) {
     if (decision.requireSourcing) decision.notes = decision.notes.filter(n => !n.startsWith("Goes to competitive quotes"));
     decision.requireSourcing = false;
-  } else if (r.unpriced && !decision.blocked) decision.requireSourcing = true;
+  } else if ((r.unpriced || r.findSupplier) && !decision.blocked) decision.requireSourcing = true;
+  // The same goes for contracts.
+  if (!hasModule(org, "CONTRACTS")) { if (decision.requireContract) decision.notes = decision.notes.filter(n => !n.startsWith("Needs a signed contract")); decision.requireContract = false; }
   const flagged = decision.flags.length > 0;
-  return { decision, budget, policyException: flagged, policyExceptionNote: flagged ? decision.flags.map(f => f.message).join(" ") : null };
+  return { decision, budget, policyException: flagged, policyExceptionNote: flagged ? decision.flags.map(f => f.message).join(" ") : null, warnings: ruled.warnings, watchers: ruled.watchers, ruled: !!ruled.blocked };
 }
 
 // ─── Sourcing that starts by itself ──────────────────────────────────────────

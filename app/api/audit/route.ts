@@ -23,7 +23,7 @@ export async function GET(req: NextRequest) {
     if (!profile) return NextResponse.json({ error: "This workspace wasn't found" }, { status: 404 });
     if (profile.role !== "PROCUREMENT" && profile.role !== "ADMIN") {
       if (!entityId) return NextResponse.json({ logs: [] });
-      const request = await prisma.requisition.findFirst({ where: { id: entityId, organizationId: org.id }, select: { requestorId: true, approvalSteps: true } });
+      const request = await prisma.requisition.findFirst({ where: { id: entityId, organizationId: org.id }, select: { requestorId: true, approvalSteps: true, watchers: { select: { userId: true } } } });
       if (!request || !canSeeRequisition(request, profile, await activeDelegators(profile.id))) return NextResponse.json({ logs: [] });
     }
     const logs = await getAuditLogs(org.id, { entity, entityId, action, limit });

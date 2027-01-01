@@ -28,7 +28,7 @@ export async function GET(req: NextRequest) {
   const buyer = profile.role === "PROCUREMENT" || profile.role === "ADMIN";
   const me = [profile.id, ...(buyer ? [] : await activeDelegators(profile.id))];
   const mayOpen: Prisma.RequisitionWhereInput = buyer ? {} : { OR: [
-    { requestorId: profile.id }, { approvalSteps: { some: { approverId: { in: me } } } },
+    { requestorId: profile.id }, { watchers: { some: { userId: profile.id } } }, { approvalSteps: { some: { approverId: { in: me } } } },
     ...(profile.role === "APPROVER" ? [{ approvalSteps: { some: { approverId: null, stepType: "MANAGER" as const } } }] : []),
   ] };
   const orderScope = (await purchaseOrderScope(user.id, orgId)) ?? { id: "" };

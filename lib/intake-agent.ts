@@ -13,7 +13,7 @@ import { signLink } from "@/lib/signed-links";
 import { carry } from "@/lib/inbound-verify";
 import { heardSchema, readingRules, workspaceCurrency } from "@/lib/intake/assist";
 import { emailIn, nameOnly, namesEvent, oneCurrency, pricedAs, type Facts } from "@/lib/intake/draft";
-import { NEW_SUPPLIER, unanswered, type Answers, type Question } from "@/lib/intake/answers";
+import { FIND_SUPPLIER, NEW_SUPPLIER, unanswered, type Answers, type Question } from "@/lib/intake/answers";
 import { questionsFor } from "@/lib/intake/questions";
 import { findSupplier, newSupplierProblem } from "@/lib/intake/supplier";
 
@@ -100,6 +100,7 @@ export async function handleIntakeMessage(opts: { channel: "email" | "slack"; se
 
   // A retried webhook or an impatient double-send must not create two drafts.
   const dupe = await prisma.requisition.findFirst({ where: { organizationId: orgId, requestorId: user.id, title, status: "DRAFT", createdAt: { gte: new Date(Date.now() - 10 * 60_000) } }, select: { id: true, requisitionNumber: true } });
+  const nobody = x.lines.some((_, i) => !own[i].supplierId && !(who?.kind === "match" && !own[i].elsewhere));
   let reqId = dupe?.id, number = dupe?.requisitionNumber;
   const lines = x.lines.map(l => { const quantity = l.fixed ? 1 : l.quantity!, unitPrice = Math.max(0, l.unitPrice ?? 0); return { ...l, quantity, unitPrice, lineTotal: Math.round(quantity * unitPrice * 100) / 100 }; });
   const total = Math.round(lines.reduce((s, l) => s + l.lineTotal * 100, 0)) / 100;
@@ -111,9 +112,9 @@ export async function handleIntakeMessage(opts: { channel: "email" | "slack"; se
     const created = await withNumber("REQUEST", orgId, requisitionNumber => prisma.requisition.create({
       data: {
         organizationId: orgId, requisitionNumber, title, category, priority: x.priority ?? "MEDIUM", status: "DRAFT", intakeSource: "CHATBOT",
-        requestorId: user.id, department: user.department, businessUnit: user.businessUnit, costCenter: centre ?? user.costCenter, currency, totalAmount: total, taxAmount: 0,
+        requestorId: user.id, department: user.department, businessUnit: user.businessUnit, costCenter: centre, currency, totalAmount: total, taxAmount: 0,
         deliveryLocation: x.deliveryLocation, requiredDate: when, businessJustification: x.reason,
-        customFieldAnswers: { ...answers, ...(added && { [NEW_SUPPLIER]: added }) } as Prisma.InputJsonValue,
+        customFieldAnswers: { ...answers, ...(added ? { [NEW_SUPPLIER]: added } : nobody && { [FIND_SUPPLIER]: true }) } as Prisma.InputJsonValue,
         lineItems: { create: inOrder(lines).map((l, i) => ({ createdAt: l.createdAt, startDate: own[i].startDate, endDate: own[i].endDate, scope: own[i].scope, description: l.description, unit: l.unit || undefined, quantity: l.quantity, unitPrice: l.unitPrice, lineTotal: l.lineTotal, taxRate: 0, taxAmount: 0, itemType: l.service ? "SERVICES" as const : "GOODS" as const, pricingType: l.fixed ? "AMOUNT" as const : "QUANTITY" as const, supplierId: own[i].supplierId ?? (who?.kind === "match" && !own[i].elsewhere ? who.supplier.id : undefined) })) },
       },
     }));
@@ -122,7 +123,7 @@ export async function handleIntakeMessage(opts: { channel: "email" | "slack"; se
   }
   const link = `${publicBaseUrl(opts.origin)}/intake-confirm/${signLink("intake-confirm", { r: reqId, u: user.id }, 3)}`;
   const items = lines.map((l, i) => `  • ${l.fixed ? `${l.description}, fixed price` : `${howMuch({ ...l, pricingType: null })} × ${l.description}`}${periodOf(own[i]) ? `, ${periodOf(own[i])!.replace(/^(From|Until)/, w => w.toLowerCase())}` : ""}${l.unitPrice ? ` @ ${currency} ${l.unitPrice.toLocaleString("en-IN")}` : ", price to be confirmed"}`).join("\n");
-  const from = who?.kind === "match" ? `Supplier: ${who.supplier.name}${who.supplier.status === "PENDING_APPROVAL" ? " (still being set up)" : ""}\n` : x.supplierName ? `Supplier: ${x.supplierName}. They're new, so setting them up starts when you confirm.\n` : "";
+  const from = who?.kind === "match" ? `Supplier: ${who.supplier.name}${who.supplier.status === "PENDING_APPROVAL" ? " (still being set up)" : ""}\n` : x.supplierName ? `Supplier: ${x.supplierName}. They're new, so setting them up starts when you confirm.\n` : "Supplier: none named, so Procurement finds one once you confirm. To choose one yourself, open the draft in the app.\n";
   const unknown = lost.length ? `I couldn't match ${lost.join(" or ")} to a supplier on file, so open the draft in the app to choose who that comes from.\n` : "";
   return { requisitionNumber: number, link, text: `I've prepared ${number}: ${title}\n${items}\nTotal ${currency} ${total.toLocaleString("en-IN")}, ${category}\n${from}${unknown}\nNothing is sent for approval until you confirm:\n${link}\n\nIt's also saved as a draft in the app, where you can change it first.` };
 }

@@ -1,5 +1,5 @@
 import type { Answers, Question } from "@/lib/intake/answers";
-import { findCode, likelyCodes, mustCode, plainLabel, workOut, type CodeChart, type Codes, type Coding, type WorkedOut } from "@/lib/account-codes";
+import { findCode, isCentre, likelyCodes, mustCode, plainLabel, suggested, workOut, type CodeChart, type Codes, type Coding, type WorkedOut } from "@/lib/account-codes";
 import { isPast, lastDay, parsePeriod, parseRequiredDate } from "@/lib/date-phrase";
 import { day } from "@/lib/format";
 import { chargeFor, endFrom } from "@/lib/lines";
@@ -46,30 +46,30 @@ const goodsIn = (d: Draft) => d.lines.some(l => !l.service);
 const work = (d: Draft, which: DraftLine[]) => (d.lines.length === 1 ? "the work" : which.length > 3 ? "the services" : which.map(l => `"${l.description}"`).join(" and "));
 const asOptions = (list: string[]): Option[] => list.map(x => ({ label: x, value: x }));
 
-export const codeOf = (d: Draft, f: Pick<Facts, "charts" | "usual">): WorkedOut => workOut(f.charts ?? [], { chartId: d.chart, codes: d.codes, costCentre: d.costCenter, category: d.category, currency: d.currency, usual: f.usual });
+export const codeOf = (d: Draft, f: Pick<Facts, "charts" | "usual">): WorkedOut => workOut(f.charts ?? [], { ask: true, chartId: d.chart, codes: d.codes, costCentre: d.costCenter, category: d.category, currency: d.currency });
 /** Enough to choose from without filling the screen. The rest are found by typing. */
 const SHOWN = 12;
 const optionsFor = (d: Draft, options: { code: string; label: string }[]): Option[] => likelyCodes(options, `${d.category ?? ""} ${d.lines.map(l => l.description).join(" ")}`, SHOWN).map(o => ({ label: plainLabel(o), value: o.code, detail: o.code }));
 
-/** What's still missing from the account code. */
+/** What's still missing from the account code: first which chart of accounts, then a code for each part of it. */
 function askCode(d: Draft, f: Facts): Ask | null {
   const charts = f.charts ?? [];
   if (!charts.length) return null;
   const w = codeOf(d, f);
-  if (!w.chart) return mustCode(charts) || d.chart === "" ? { field: "chart", text: "Which company's accounts does this belong to?", options: charts.map(c => ({ label: c.name, value: c.id, detail: c.code })) } : null;
-  // One someone wants to change is asked about even when it could be left out.
-  const p = w.chart.parts.find(x => w.open.includes(x) || (d.codes?.[String(x.position)] === "" && x.options.length > 0 && !d.skipped.includes(`code:${x.position}`)));
+  if (!w.chart) return d.skipped.includes("chart") ? null : { field: "chart", text: "Which chart of accounts does this belong to?", options: charts.map(c => ({ label: c.name, value: c.id, detail: c.code })), ...(!mustCode(charts) && { skip: "Leave it out" }) };
+  // What could be left out is still asked when it says who pays or what it's booked to, and when someone wants to change it.
+  const p = w.chart.parts.find(x => w.open.includes(x) || (x.options.length > 0 && !w.codes[String(x.position)] && !d.skipped.includes(`code:${x.position}`) && (x.kind === "account" || isCentre(x) || d.codes?.[String(x.position)] === "")));
   if (!p) return null;
-  const many = p.options.length > SHOWN;
+  const many = p.options.length > SHOWN, usual = suggested(w.chart, p, { usual: f.usual, category: d.category }), first = usual ? p.options.find(o => o.code === usual) : undefined;
   return {
     field: `code:${p.position}`, text: `${p.kind === "centre" ? "Which cost centre pays for it?" : p.kind === "account" ? "Which account should it be booked to?" : `Which ${p.name.toLowerCase()} is it for?`}${many ? " These are the likeliest. You can also type a name or code." : ""}`,
-    options: optionsFor(d, p.options), placeholder: many ? "Name or code" : undefined, ...(!p.needed && { skip: "Leave it out" }),
+    options: [...(first ? [{ label: plainLabel(first), value: first.code, detail: `${first.code}, usual for ${d.category}` }] : []), ...optionsFor(d, p.options.filter(o => o !== first)).slice(0, first ? SHOWN - 1 : SHOWN)], placeholder: many ? "Name or code" : undefined, ...(!p.needed && { skip: "Leave it out" }),
   };
 }
 
 /** "Book it to account 5200" names a code. A bare number could be a price, so it has to say what it's about. */
 export function saysCode(d: Draft, message: string, f: Facts): Draft | null {
-  const w = codeOf(d, f);
+  const known = codeOf(d, f), w = known.chart || f.charts?.length !== 1 ? known : codeOf({ ...d, chart: f.charts[0].id }, f);
   if (!w.chart || !/\b(account|gl|ledger|code|book|charge|cost cent(re|er)|project)\b/i.test(message)) return null;
   const tokens = message.split(/[\s,;()"']+/).map(t => t.replace(/[.?!]+$/, "").toLowerCase()), codes: Codes = {};
   let costCenter = d.costCenter;
@@ -77,7 +77,7 @@ export function saysCode(d: Draft, message: string, f: Facts): Draft | null {
     const hit = p.options.find(o => /\d/.test(o.code) && o.code.length >= 3 && tokens.includes(o.code.toLowerCase()));
     if (hit && p.kind === "centre" && f.costCenters.includes(hit.label)) costCenter = hit.label; else if (hit) codes[String(p.position)] = hit.code;
   }
-  return Object.keys(codes).length || costCenter !== d.costCenter ? { ...d, costCenter, ...(Object.keys(codes).length && { chart: w.chart.id, codes: { ...d.codes, ...codes } }) } : null;
+  return Object.keys(codes).length || costCenter !== d.costCenter ? { ...d, costCenter, chart: w.chart.id, ...(Object.keys(codes).length && { codes: { ...d.codes, ...codes } }) } : null;
 }
 
 /** The one thing to ask next, or null when there's enough to submit. Only asks what can't be worked out. */
@@ -109,9 +109,10 @@ export function nextAsk(d: Draft, f: Facts): Ask | null {
   if (begun.length && !skipped("end")) return { field: "end", text: `When does ${work(d, begun)} finish? A date or a length of time is fine.`, options: ["1 month", "3 months", "6 months", "12 months"].map(x => ({ label: x, value: x })), placeholder: "31 August, 2 weeks…", skip: "Not sure yet" };
   // A fixed price only means something next to what it buys.
   for (let i = 0; i < d.lines.length; i++) if (d.lines[i].service && d.lines[i].fixed && !d.lines[i].scope && !skipped(`scope:${i}`)) return { field: `scope:${i}`, text: `What should the fixed price${forLine(d, i)} include? The supplier reads this, so it's what they agree to do.`, options: [], placeholder: "What they do, and what you get at the end", skip: "Skip" };
-  if (!d.costCenter && f.costCenters.length && !skipped("costCenter")) return { field: "costCenter", text: "Which cost centre pays for it?", options: asOptions(f.costCenters), ...(!codeOf(d, f).open.some(p => p.kind === "centre") && { skip: "I don't know" }) };
   const code = askCode(d, f);
   if (code) return code;
+  // The chart of accounts asks who pays. Without one, or when it doesn't, this does.
+  if (!d.costCenter && f.costCenters.length && !skipped("costCenter") && !codeOf(d, f).chart?.parts.some(isCentre)) return { field: "costCenter", text: "Which cost centre pays for it?", options: asOptions(f.costCenters), skip: "I don't know" };
   for (const q of f.questions) if (q.required && (d.answers[q.fieldKey] === undefined || d.answers[q.fieldKey] === "")) return { field: `q:${q.fieldKey}`, text: q.helpText ? `${q.name}? ${q.helpText}` : /[?.]$/.test(q.name) ? q.name : `${q.name}?`, options: q.fieldType === "DROPDOWN" ? asOptions(q.options) : q.fieldType === "CHECKBOX" ? [{ label: "Yes", value: "yes" }, { label: "No", value: "no" }] : [] };
   if (!d.reason && !skipped("reason")) return { field: "reason", text: "What's it for? Approvers decide faster when they know.", options: [], placeholder: "One line is enough", skip: "Skip" };
   return null;
@@ -193,7 +194,7 @@ export function reopen(d: Draft, field: string): Draft {
     case "delivery": return { ...next, deliveryLocation: null };
     case "date": return { ...next, requiredDate: null };
     case "costCenter": return { ...next, costCenter: null };
-    case "chart": return { ...next, chart: "", codes: undefined };
+    case "chart": return { ...next, chart: "", codes: undefined, costCenter: null, skipped: next.skipped.filter(s => !s.startsWith("code:")) };
     case "code": return { ...next, codes: { ...next.codes, [field.slice(5)]: "" } };
     case "reason": return { ...next, reason: null };
     case "q": { const answers = { ...next.answers }; delete answers[field.slice(2)]; return { ...next, answers }; }
@@ -453,7 +454,7 @@ function readOne(message: string, f: Pick<Facts, "categories">): Heard {
 export function asRequest(d: Draft) {
   const s = d.supplier;
   return {
-    title: d.title ?? (d.lines.length ? titleFor(d.lines) : ""), category: d.category ?? "", currency: d.currency, priority: d.priority, intakeSource: "CHATBOT" as const,
+    findSupplier: s?.kind === "find", title: d.title ?? (d.lines.length ? titleFor(d.lines) : ""), category: d.category ?? "", currency: d.currency, priority: d.priority, intakeSource: "CHATBOT" as const,
     requiredDate: d.requiredDate, deliveryLocation: d.deliveryLocation, costCenter: d.costCenter, businessJustification: d.reason,
     chartOfAccountId: d.chart || null, ...(d.codes && Object.keys(d.codes).length && { glCoding: d.codes }),
     ...(Object.keys(d.answers).length && { customFieldAnswers: d.answers }),

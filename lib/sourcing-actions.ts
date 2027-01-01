@@ -144,7 +144,7 @@ export async function createContractFromAward(opts: Actor & { id: string }): Pro
       const c = await tx.contract.create({
         data: {
           organizationId: a.org.id, contractNumber,
-          title: `${event.title} — ${winner.name}`, type: "PURCHASE_AGREEMENT", supplierId: contractSupplierId, ownerId: a.profile.id,
+          title: `${event.title} — ${winner.name}`, type: "PURCHASE_AGREEMENT", supplierId: contractSupplierId, requisitionId: event.requisitionId, ownerId: a.profile.id,
           description: `Awarded from ${event.eventNumber}.`, // The drafting assistant reads this, so why they were chosen stays on the sourcing event.
           value: winner.bid!.totalAmount, currency: event.currency,
           versions: { create: { versionNumber: 1, body, source: "HUMAN", createdById: a.profile.id, createdByName: a.profile.name, changeNote: `Created from ${event.eventNumber} award` } },
@@ -241,7 +241,7 @@ export async function createPoFromAward(opts: Actor & { id: string }): Promise<R
         note = asked.json.error ?? "The order costs more than was approved, so it goes to the supplier once someone else agrees to it.";
       } else if (req && mayRelease({ totalAmount: po.totalAmount, requisition: req, lineItems })) {
         const sent = await sendPurchaseOrder({ poId: po.id, organizationId: org.id, actorName: profile.name, actorId: profile.id });
-        if ("error" in sent) console.error("[award] order not sent, left as DRAFT:", sent.error);
+        if ("error" in sent) { if (sent.waits) { held.push({ why: "contract", supplier: winner.name }); note = `${sent.error}.`; } else console.error("[award] order not sent, left as DRAFT:", sent.error); }
         else po.status = "SENT";
       }
       if (req) await tellRequester(req, "ordered", { poNumber: po.poNumber, held });

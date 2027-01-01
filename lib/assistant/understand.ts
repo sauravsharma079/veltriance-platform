@@ -46,7 +46,7 @@ export const NOUNS: [AreaKey, RegExp][] = [
   ["developer", /\b(apis?|developers?|webhooks?|postman|client (id|secret)s?|access tokens?|systems? (have|has|with) access)\b/],
   ["activity", /\b(activity|audit( trail| logs?)?|change log|who (changed|deleted|edited|added|did|removed|updated)|what('s| has| have| was)? (been )?changed|history)\b/],
   ["suppliers", new RegExp(`${ACCOUNT.source}|\\b(sites?|branch)('s|s')? (bank )?accounts?\\b|\\b(which|what|how many|list)( \\w+){0,2} (sites?|branch(es)?)\\b(?!.*\\b(spen[dt]|ordered|approval rules?)\\b)`)],
-  ["rules", /\b(do i need (an? )?approval|remind(ers?|ed)|escalat\w*|approval (rules?|limits?|thresholds?|matrix|chains?|flows?|process|steps?)|who (has to |needs to |must |should |can |will |else |would )*approves?\b|approvers? (doesn'?t|does not|don'?t|never|is slow|ignores?))/],
+  ["rules", /\b(approval groups?|submission (rules?|blockers?|warnings?)|blockers?|watchers?|watcher rules?|kept? informed|keep \w+ informed|stop \w+ request|do i need (an? )?approval|remind(ers?|ed)|escalat\w*|approval (rules?|limits?|thresholds?|matrix|chains?|flows?|process|steps?)|who (has to |needs to |must |should |can |will |else |would )*approves?\b|approvers? (doesn'?t|does not|don'?t|never|is slow|ignores?))/],
   ["codes", /\b(account(ing)? codes?|charts? of accounts?|coa|gl( codes?| accounts?)?|general ledger|cost codes?)\b/],
   ["connections", /\b(erps?|connections?|integrat\w+|systems? (are |is )?connected|connected systems?|sap|netsuite|oracle|workday|dynamics|quickbooks|xero|slack|teams)\b/],
   ["policies", /\bpolic(y|ies)\b|\bauto(matic(ally)?)?[- ]?approv\w*|\bapprove\w*\b.*\bautomatically\b|\bsplit (purchases?|orders?)\b|\bcontrols\b/],

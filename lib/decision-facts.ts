@@ -9,7 +9,7 @@ import { requestBrief, type BriefFact } from "@/lib/request-brief";
 type Supplier = { id: string; name: string; status: string; riskLevel: string | null };
 type Req = {
   id: string; totalAmount: unknown; currency: string; department: string | null; costCenter: string | null; category: string | null;
-  policyException: boolean; policyExceptionNote: string | null; requireSourcing: boolean; customFieldAnswers?: unknown; lineItems: { supplier: Supplier | null }[];
+  policyException: boolean; policyExceptionNote: string | null; requireSourcing: boolean; requireContract?: boolean; customFieldAnswers?: unknown; lineItems: { supplier: Supplier | null }[];
 };
 
 export const suppliersOn = <S extends { id: string }>(lines: { supplier: S | null }[]): S[] => [...new Map(lines.flatMap(l => (l.supplier ? [[l.supplier.id, l.supplier] as const] : []))).values()];
@@ -30,6 +30,7 @@ export async function decisionFacts(req: Req, org: { id: string; licensedModules
     ...budgetFacts(budgets.checks, req.currency),
     ...suppliersOn(req.lineItems).filter(s => s.riskLevel === "HIGH" || s.riskLevel === "CRITICAL" || s.status !== "ACTIVE").map(s => ({ warn: true, text: s.status !== "ACTIVE" ? `${s.name} isn't an approved supplier yet. The order waits until they are.` : `${s.name} is rated ${s.riskLevel!.toLowerCase()} risk.` })),
     ...(req.requireSourcing ? [{ warn: false, text: "Suppliers will be asked to quote before anything is ordered." }] : []),
+    ...(req.requireContract ? [{ warn: false, text: "A contract has to be signed before anything is ordered." }] : []),
     ...brief,
   ];
 }

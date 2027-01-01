@@ -14,6 +14,7 @@ import { activeDelegators } from "@/lib/approval-delegation";
 import { notifyCurrentApprovers } from "@/lib/approval-notify";
 import { dropUnsentOrders } from "@/lib/direct-order-drop";
 import { isDirect } from "@/lib/order-approval";
+import { startContracts } from "@/lib/request-contract";
 import { orderDetails } from "@/lib/supplier-sites";
 import { settle, sitesOf } from "@/lib/supplier-sites-server";
 import { briefFor } from "@/lib/supplier-view";
@@ -165,7 +166,7 @@ export async function createPurchaseOrder(requisitionId: string, organizationId:
     else if (primary.supplier?.status === "PENDING_APPROVAL") heldFor = { why: "onboarding", supplier: primary.supplier.name };
     else {
       const sent = await sendPurchaseOrder({ poId: po.id, organizationId, actorName: "Ocriwa (auto-sent on approval)" });
-      if ("error" in sent) { heldFor = { why: "sending", supplier: primary.supplier?.name }; console.error("[approve] PO auto-send failed, left as DRAFT:", sent.error); }
+      if ("error" in sent) { heldFor = { why: sent.waits ?? "sending", supplier: primary.supplier?.name }; if (!sent.waits) console.error("[approve] PO auto-send failed, left as DRAFT:", sent.error); }
       else po.status = "SENT"; // keep what we return in step with what sendPurchaseOrder just wrote
     }
     pos.push(Object.assign(po, { heldFor }));
@@ -183,7 +184,7 @@ async function sendDirectOrder(req: { id: string; organizationId: string; requis
     if (o.lineItems.some(l => Number(l.lineTotal) <= 0)) { held.push({ why: "price", supplier }); continue; }
     if (o.routingMethod === "MANUAL") { held.push({ why: "yours", supplier }); continue; }
     const sent = await sendPurchaseOrder({ poId: o.id, organizationId: req.organizationId, actorName: "Ocriwa (auto-sent on approval)" });
-    if ("error" in sent) { held.push({ why: "sending", supplier }); console.error("[approve] direct order not sent, left as DRAFT:", sent.error); }
+    if ("error" in sent) { held.push({ why: sent.waits ?? "sending", supplier }); if (!sent.waits) console.error("[approve] direct order not sent, left as DRAFT:", sent.error); }
   }
   await tellRequester(req, "approved", { poNumber: orders.map(o => o.poNumber).join(", ") || undefined, held });
   return req.purchaseOrders;
@@ -207,6 +208,8 @@ export async function routeApproved(opts: { requisitionId: string; organizationI
   }
   const pos = await createPurchaseOrder(req.id, opts.organizationId, opts.actor);
   if (pos.length > 0) await prisma.requisition.update({ where: { id: req.id }, data: { status: "PO_CREATED" } }).catch(() => {});
+  // Orders that wait for something else first never got as far as asking for it.
+  if (req.requireContract) await startContracts({ requisitionId: req.id, organizationId: opts.organizationId }).catch(e => console.error("[approve] contract not started:", e));
   await tellRequester(req, "approved", { poNumber: pos.map(p => p.poNumber).join(", ") || undefined, held: pos.flatMap(p => (p.heldFor ? [p.heldFor] : [])) });
   return { purchaseOrders: pos, sourcingEventId: null };
 }

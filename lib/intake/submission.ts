@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { type Organization, type Prisma, RequisitionPriority, RequisitionStatus, type User } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { codeProblem, codesOf, fromText, workOut, type Codes } from "@/lib/account-codes";
-import { chartsFor, codeColumns, usualCoding } from "@/lib/account-codes-server";
+import { centreOf, codeProblem, codesOf, fromText, workOut, type Codes } from "@/lib/account-codes";
+import { chartsFor, codeColumns } from "@/lib/account-codes-server";
 import { wake } from "@/lib/agents/events";
 import { notifyCurrentApprovers } from "@/lib/approval-notify";
 import { approvalRows, currentManager, statusAt } from "@/lib/approval-matrix";
@@ -21,6 +21,7 @@ import { siteProblem } from "@/lib/supplier-sites";
 import { settle, sitesOf } from "@/lib/supplier-sites-server";
 import { registerNewVendor } from "@/lib/vendors";
 import { outsideWorkspace } from "@/lib/workspace-refs";
+import { tellWatchers } from "@/lib/watchers";
 
 // How a finished request is checked and submitted, whoever filled it in. The form and the assistant both come through
 // here, and the preview they show first runs the very same checks, so it can't promise something that then doesn't happen.
@@ -37,6 +38,7 @@ const lineSchema = z.object({
   quantity: z.coerce.number().positive("Quantities must be more than zero").max(9_999_999).default(1),
   unitPrice: z.coerce.number().nonnegative("Prices can't be below zero").max(9_999_999_999).default(0),
   taxRate: z.coerce.number().min(0).max(1).default(0),
+  /** Said outright: nobody is chosen for this one, and Procurement is to find someone. */ findSupplier: z.boolean().default(false),
   supplierId: id, siteId: id, newSupplier: z.object({ name: z.string().trim().min(2, "Give the new supplier's name").max(200), email: z.union([z.literal(""), z.email("The new supplier's email address isn't valid")]).nullish().transform(v => v?.toLowerCase() || null) }).nullish(),
   partNumber: text(100), category: text(200), commodity: text(200), glAccount: text(200), costCenter: text(200), contractReference: text(200), notes: text(2000),
   // For services: when the work runs, and what it includes.
@@ -56,6 +58,8 @@ export const requestSchema = z.object({
   chartOfAccountId: id, glCoding: coding,
   customFieldAnswers: z.record(z.string().max(100), z.union([z.string().max(4000), z.number(), z.boolean()])).nullish().transform(v => v ?? undefined),
   lineItems: z.array(lineSchema).min(1, "Add at least one item").max(200),
+  /** The same for every item that has no supplier. */
+  findSupplier: z.boolean().default(false),
   /** The draft this replaces, when someone finishes one in the form. */
   draftId: id,
 });
@@ -76,11 +80,11 @@ export type Refused = { error: string; status: number; code?: string };
 
 const cents = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
-/** Fills in the account code of the request and of every item, from what was chosen and what can be worked out. */
-async function withCodes(organizationId: string, profile: Profile, data: RequestInput): Promise<{ data: RequestInput } | { error: string }> {
+/** Settles the account code of the request and of every item from what was chosen, and takes the cost centre from it. */
+async function withCodes(organizationId: string, data: RequestInput): Promise<{ data: RequestInput } | { error: string }> {
   const charts = await chartsFor(organizationId);
   if (charts.length === 0) return { data: { ...data, chartOfAccountId: undefined, glCoding: undefined, lineItems: data.lineItems.map(l => ({ ...l, glCoaId: undefined, glCoding: undefined })) } };
-  const known = { costCentre: data.costCenter ?? profile.costCenter, category: data.category, currency: data.currency, usual: await usualCoding(organizationId, charts, data.category) };
+  const known = { ask: true, costCentre: data.costCenter, category: data.category, currency: data.currency };
   const all = workOut(charts, { ...known, chartId: data.chartOfAccountId, codes: data.glCoding });
   const lineItems: RequestInput["lineItems"] = [];
   let shared = false;
@@ -91,12 +95,12 @@ async function withCodes(organizationId: string, profile: Profile, data: Request
     const wrong = own && codeProblem(charts, own);
     if (wrong) return { error: data.lineItems.length > 1 ? `${wrong}, for "${l.description}"` : wrong };
     const { glCoaId: _chart, glCoding: _codes, ...rest } = l, w = own ?? all;
-    lineItems.push({ ...rest, ...(codeColumns(w.chart?.id, w.codes) as { glCoaId?: string; glCoding?: Codes; glAccount?: string }) });
+    lineItems.push({ ...rest, ...(own && centreOf(own) && { costCenter: centreOf(own)! }), ...(codeColumns(w.chart?.id, w.codes) as { glCoaId?: string; glCoding?: Codes; glAccount?: string }) });
   }
   const wrong = shared && codeProblem(charts, all);
   if (wrong) return { error: wrong };
   const used = shared && Object.keys(all.codes).length > 0;
-  return { data: { ...data, chartOfAccountId: used ? all.chart!.id : undefined, glCoding: used ? all.codes : undefined, lineItems } };
+  return { data: { ...data, costCenter: centreOf(all) ?? data.costCenter, chartOfAccountId: used ? all.chart!.id : undefined, glCoding: used ? all.codes : undefined, lineItems } };
 }
 
 type Period = { startDate?: Date; endDate?: Date };
@@ -116,9 +120,13 @@ export async function prepareRequest(org: Organization, profile: Profile, data: 
   const no = (error: string, status = 422, code?: string) => ({ ok: false as const, error, status, ...(code && { code }) });
   const outside = await outsideWorkspace(org.id, { suppliers: data.lineItems.map(l => l.supplierId), charts: [data.chartOfAccountId, ...data.lineItems.map(l => l.glCoaId)] });
   if (outside) return no(outside);
-  const coded = await withCodes(org.id, profile, data);
+  const coded = await withCodes(org.id, data);
   if ("error" in coded) return no(coded.error);
   data = coded.data;
+
+  // Nobody leaves this out by accident: either someone is chosen, or Procurement is asked to find them.
+  const missing = data.lineItems.find(l => !l.supplierId && !l.newSupplier && !l.findSupplier && !data.findSupplier);
+  if (missing) return no(`Choose a supplier${data.lineItems.length > 1 ? ` for "${missing.description}"` : ""}, or ask Procurement to find one`, 422, "SUPPLIER");
 
   const requiredDate = parseRequiredDate(data.requiredDate);
   if (data.requiredDate && !requiredDate) return no(`"${data.requiredDate}" isn't a date we recognise. Try something like 15 March`);
@@ -175,14 +183,16 @@ export async function prepareRequest(org: Organization, profile: Profile, data: 
   const [duplicate, plan] = await Promise.all([
     prisma.requisition.findFirst({ where: { organizationId: org.id, requestorId: profile.id, title: { equals: data.title, mode: "insensitive" }, createdAt: { gte: new Date(Date.now() - 7 * 86_400_000) }, status: { notIn: ["DRAFT", "REJECTED", "CANCELLED"] } }, orderBy: { createdAt: "desc" }, select: { id: true, requisitionNumber: true } }),
     planRequisition({
+      findSupplier: lines.some(l => !l.supplierId && !l.newSupplier), costCenters: lines.map(l => l.costCenter), kinds: [...new Set(lines.map(l => l.itemType))], priority: data.priority,
+      booked: [{ chartId: data.chartOfAccountId, codes: data.glCoding }, ...lines.map(l => ({ chartId: l.glCoaId, codes: l.glCoding }))],
       organizationId: org.id, requestorId: profile.id, amount: total, currency: data.currency, category: data.category, unpriced,
       unsourced: lines.some(l => !l.supplierId && !l.newSupplier), exception: data.policyException, excludeOrderId: opts.excludeOrderId,
-      department: data.department ?? profile.department ?? null, costCenter: data.costCenter ?? profile.costCenter ?? null,
+      department: data.department ?? profile.department ?? null, costCenter: data.costCenter ?? null,
       // Someone not on file yet counts as a supplier nobody has approved, so no rule can wave them through.
       supplierIds: [...supplierIds, ...[...added.keys()].map(k => `new:${k}`)],
     }),
   ]);
-  if (plan.decision.blocked) return no(plan.decision.blocked, 422, "BUDGET_BLOCKED");
+  if (plan.decision.blocked) return no(plan.decision.blocked, 422, plan.ruled ? "RULE_BLOCKED" : "BUDGET_BLOCKED");
   return { ok: true, request: { data, lines, total, tax, unpriced, requiredDate, answers, newSuppliers: [...added.values()], pending: suppliers.filter(s => s.status === "PENDING_APPROVAL"), duplicate, similar, sites: [...sites.values()], plan } };
 }
 
@@ -202,12 +212,13 @@ export async function submitRequest(org: Organization, profile: Profile, r: Prep
     data: {
       organizationId: org.id, requisitionNumber, title: d.title, description: d.description, category: d.category, commodity: d.commodity, priority: d.priority,
       status: statusAt(steps), intakeSource: d.intakeSource, requestorId: profile.id,
-      businessUnit: d.businessUnit ?? profile.businessUnit, department: d.department ?? profile.department, project: d.project, budget: d.budget, costCenter: d.costCenter ?? profile.costCenter,
+      businessUnit: d.businessUnit ?? profile.businessUnit, department: d.department ?? profile.department, project: d.project, budget: d.budget, costCenter: d.costCenter,
       deliveryLocation: d.deliveryLocation, requiredDate: r.requiredDate, currency: d.currency, totalAmount: r.total, taxAmount: r.tax, businessJustification: d.businessJustification,
       policyException: d.policyException || plan.policyException, policyExceptionNote: [d.policyExceptionNote, plan.policyExceptionNote].filter(Boolean).join(" ") || undefined,
-      requireSourcing: plan.decision.requireSourcing, chartOfAccountId: d.chartOfAccountId, glCoding: d.glCoding, customFieldAnswers: (order ? { ...r.answers, ...order.keep } : r.answers) as Prisma.InputJsonValue | undefined, submittedAt: new Date(),
-      lineItems: { create: inOrder(r.lines).map(({ newSupplier, ...l }) => ({ ...l, category: l.category ?? d.category, costCenter: l.costCenter ?? d.costCenter, supplierId: l.supplierId ?? (newSupplier ? ids.get(nameKey(newSupplier.name)) : undefined) })) },
+      requireSourcing: plan.decision.requireSourcing, requireContract: plan.decision.requireContract, chartOfAccountId: d.chartOfAccountId, glCoding: d.glCoding, customFieldAnswers: (order ? { ...r.answers, ...order.keep } : r.answers) as Prisma.InputJsonValue | undefined, submittedAt: new Date(),
+      lineItems: { create: inOrder(r.lines).map(({ newSupplier, findSupplier: _find, ...l }) => ({ ...l, category: l.category ?? d.category, costCenter: l.costCenter ?? d.costCenter, supplierId: l.supplierId ?? (newSupplier ? ids.get(nameKey(newSupplier.name)) : undefined) })) },
       approvalSteps: { create: approvalRows(steps, managerId, profile.id) },
+      ...(plan.watchers.length && { watchers: { create: plan.watchers } }),
     },
     include: { lineItems: { orderBy: LINE_ORDER }, approvalSteps: true },
   });
@@ -229,6 +240,7 @@ export async function submitRequest(org: Organization, profile: Profile, r: Prep
 export async function afterSubmit(o: { requisitionId: string; number: string; organizationId: string; actor: { id: string; name: string; role: string }; plan: RequestPlan; origin?: string }) {
   const { requisitionId, organizationId, plan } = o;
   await startSupplierOnboarding({ requisitionId, organizationId, origin: o.origin }).catch(e => console.error("[submit] supplier onboarding not started:", e));
+  if (plan.watchers.length) await tellWatchers(requisitionId, "submitted").catch(e => console.error("[submit] watchers not told:", e));
   if (plan.decision.steps.length > 0) {
     wake(organizationId, "request-reviewer", { requisitionId });
     await notifyCurrentApprovers({ requisitionId, origin: o.origin }).catch(e => console.error("[submit] approver notification failed:", e));

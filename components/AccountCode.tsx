@@ -3,31 +3,36 @@
 import { useEffect, useMemo, useState } from "react";
 import { Err, Field, field, primary, secondary, textButton } from "@/components/FormParts";
 import { useAction } from "@/components/useAction";
-import { codesOf, codeString, plainLabel, workOut, type CodeChart, type Codes, type Coding, type WorkedOut } from "@/lib/account-codes";
+import { centreOf, codesOf, codeString, plainLabel, suggested, workOut, type CodeChart, type Codes, type Coding, type WorkedOut } from "@/lib/account-codes";
 import { request } from "@/lib/request";
 
-/** What a person chose themselves. Everything else follows the cost centre and category. */
+/** What a person chose themselves. */
 export type Chosen = { chartId: string | null; codes: Codes };
 export const nothingChosen: Chosen = { chartId: null, codes: {} };
 
-/** A dropdown for each part of the code, already filled in where it can be. */
-export function CodeFields({ charts, value, chosen, onChange }: { charts: CodeChart[]; value: WorkedOut; chosen: Chosen; onChange: (c: Chosen) => void }) {
-  const { chart, codes } = value;
+/** First the chart of accounts, then a code for each part of it. Nothing is chosen for anyone: the usual account is only listed first. */
+export function CodeFields({ charts, value, chosen, onChange, about }: { charts: CodeChart[]; value: WorkedOut; chosen: Chosen; onChange: (c: Chosen) => void; /** To list the account this category usually goes to first. */ about?: { category: string; usual: Coding | null } }) {
+  const { chart, codes } = value, must = charts.some(c => c.parts.some(p => p.needed));
   return (
     <div className="grid gap-4 sm:grid-cols-2">
-      {(charts.length > 1 || !chart) && <Field label="Chart of accounts" wide><select value={chart?.id ?? ""} onChange={e => onChange({ chartId: e.target.value, codes: {} })} className={field}><option value="" disabled>Choose one</option>{charts.map(c => <option key={c.id} value={c.id}>{c.name} ({c.code})</option>)}</select></Field>}
-      {chart?.parts.filter(p => p.options.length > 0).map(p => (
-        <Field key={p.position} label={`${p.name}${p.needed ? "" : " (optional)"}`}>
-          <select value={codes[String(p.position)] ?? ""} onChange={e => onChange({ chartId: chart.id, codes: { ...(chosen.chartId === null || chosen.chartId === chart.id ? chosen.codes : {}), [String(p.position)]: e.target.value } })} className={field}>
-            <option value="">{p.needed ? "Choose one" : "Not set"}</option>{p.options.map(o => <option key={o.code} value={o.code}>{o.code}, {plainLabel(o)}</option>)}
-          </select>
-        </Field>
-      ))}
+      <Field label={`Chart of accounts${must ? "" : " (optional)"}`} wide><select value={chart?.id ?? ""} onChange={e => onChange({ chartId: e.target.value, codes: {} })} className={field}><option value="" disabled={must}>{must ? "Choose one" : "Not set"}</option>{charts.map(c => <option key={c.id} value={c.id}>{c.name} ({c.code})</option>)}</select></Field>
+      {chart?.parts.filter(p => p.options.length > 0).map(p => {
+        const usual = about && p.options.find(o => o.code === suggested(chart, p, about)), rest = p.options.filter(o => o !== usual), row = (o: (typeof p.options)[number]) => <option key={o.code} value={o.code}>{o.code}, {plainLabel(o)}</option>;
+        return (
+          <Field key={p.position} label={`${p.name}${p.needed ? "" : " (optional)"}`}>
+            <select value={codes[String(p.position)] ?? ""} onChange={e => onChange({ chartId: chart.id, codes: { ...(chosen.chartId === null || chosen.chartId === chart.id ? chosen.codes : {}), [String(p.position)]: e.target.value } })} className={field}>
+              <option value="">{p.needed ? "Choose one" : "Not set"}</option>
+              {usual ? <><optgroup label={`Usual for ${about.category}`}>{row(usual)}</optgroup>{rest.length > 0 && <optgroup label="All the others">{rest.map(row)}</optgroup>}</> : rest.map(row)}
+            </select>
+          </Field>
+        );
+      })}
+      {!chart && must && <p className="text-sm text-gray-600 sm:col-span-2">Choose the chart of accounts first. Its codes appear here.</p>}
     </div>
   );
 }
 
-/** Loads what can be chosen, and keeps the code in step with the cost centre and category until someone picks their own. */
+/** Loads what can be chosen and keeps what was. */
 export function useAccountCode(about: { category: string; costCentre: string; currency: string }) {
   const [loaded, setLoaded] = useState<{ charts: CodeChart[]; usual: Coding | null } | null>(null), [broken, setBroken] = useState(false);
   const [chosen, setChosen] = useState<Chosen>(nothingChosen);
@@ -38,16 +43,17 @@ export function useAccountCode(about: { category: string; costCentre: string; cu
     return () => { current = false; clearTimeout(wait); };
   }, [category]);
   const charts = useMemo(() => loaded?.charts ?? [], [loaded]), usual = loaded?.usual ?? null;
-  const work = useMemo(() => (c: Chosen) => workOut(charts, { ...c, costCentre, category, currency, usual }), [charts, usual, costCentre, category, currency]);
-  /** A new cost centre on the request moves the code with it, even if that part had been picked by hand. */
-  const followCentre = () => setChosen(c => ({ ...c, codes: Object.fromEntries(Object.entries(c.codes).filter(([k]) => work(c).chart?.parts.find(p => String(p.position) === k)?.kind !== "centre")) }));
-  /** And the other way round: a cost centre picked in the code is the request's too, so budgets count it. */
+  const work = useMemo(() => (c: Chosen) => workOut(charts, { ...c, ask: true, costCentre, category, currency }), [charts, costCentre, category, currency]);
+  /** The cost centre in the code is the request's too, so budgets count it. */
   const pick = (c: Chosen, setCentre: (label: string) => void) => {
     setChosen(c);
-    const p = work(c).chart?.parts.find(x => x.kind === "centre"), label = p?.options.find(o => o.code === c.codes[String(p.position)])?.label;
-    if (label && label !== costCentre) setCentre(label);
+    const centre = centreOf(work(c));
+    if (centre !== undefined && (centre ?? "") !== costCentre) setCentre(centre ?? "");
   };
-  return { charts, broken, chosen, setChosen, pick, value: work(chosen), work, followCentre };
+  const value = work(chosen);
+  /** Whether who pays has to be asked on its own, because no chart of accounts asks it. */
+  const asksCentre = broken || (!!loaded && (charts.length === 0 || (!!value.chart && centreOf(value) === undefined)));
+  return { charts, broken, chosen, setChosen, pick, value, work, asksCentre, about: { category, usual } };
 }
 /** The code of a request made earlier: one for all of it, and the items that had their own. */
 export function codesFrom(r: { chartOfAccountId?: string | null; glCoding?: unknown }, lines: { glCoaId?: string | null; glCoding?: unknown }[]): { whole: Chosen; own: (Chosen | null)[] } {
@@ -59,13 +65,13 @@ export function codesFrom(r: { chartOfAccountId?: string | null; glCoding?: unkn
 export const sentCode = (w: WorkedOut): { chartOfAccountId: string; glCoding: Codes } | null => (w.chart ? { chartOfAccountId: w.chart.id, glCoding: Object.fromEntries(w.chart.parts.map(p => [String(p.position), w.codes[String(p.position)] ?? ""])) } : null);
 
 /** One item's own code, for the few that aren't booked with the rest. */
-export function ItemCode({ charts, whole, work, chosen, onChange }: { charts: CodeChart[]; whole: WorkedOut; work: (c: Chosen) => WorkedOut; chosen: Chosen | null; onChange: (c: Chosen | null) => void }) {
+export function ItemCode({ charts, whole, work, chosen, onChange, about }: { about?: { category: string; usual: Coding | null }; charts: CodeChart[]; whole: WorkedOut; work: (c: Chosen) => WorkedOut; chosen: Chosen | null; onChange: (c: Chosen | null) => void }) {
   if (charts.length === 0) return null;
   if (!chosen) return <button type="button" onClick={() => onChange({ chartId: whole.chart?.id ?? null, codes: whole.codes })} className={textButton}>Use a different account code for this item</button>;
   return (
     <div className="rounded-lg border border-gray-200 p-4">
       <div className="mb-3 flex flex-wrap justify-between gap-3"><p className="text-sm font-medium text-gray-900">Account code for this item</p><button type="button" onClick={() => onChange(null)} className={textButton}>Use the same as the rest</button></div>
-      <CodeFields charts={charts} value={work(chosen)} chosen={chosen} onChange={onChange} />
+      <CodeFields charts={charts} value={work(chosen)} chosen={chosen} onChange={onChange} about={about} />
     </div>
   );
 }

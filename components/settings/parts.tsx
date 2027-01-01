@@ -17,10 +17,10 @@ export function Head({ title, note, children }: { title: string; note?: ReactNod
 }
 
 /** Something that can't be undone: asks once more, in place, and shows why if it's refused. */
-export function Confirm({ label, question, yes, call, onDone }: { label: string; question: string; yes: string; call: Call; onDone?: () => void }) {
+export function Confirm({ label, about, question, yes, call, onDone }: { label: string; /** What it's about, where a list has many of these. */ about?: string; question: string; yes: string; call: Call; onDone?: () => void }) {
   const { run, error, setError, busy } = useAction();
   const [open, setOpen] = useState(false);
-  if (!open) return <button type="button" onClick={() => setOpen(true)} className={`${textButton} !text-red-700`}>{label}</button>;
+  if (!open) return <button type="button" aria-label={about ? `${label} ${about}` : undefined} onClick={() => setOpen(true)} className={`${textButton} !text-red-700`}>{label}</button>;
   return (
     <div className="w-full rounded-lg border border-red-200 bg-white p-4">
       <p className="text-sm text-gray-900">{question}</p>
@@ -38,12 +38,12 @@ export const Tick = ({ checked, onChange, children }: { checked: boolean; onChan
 );
 
 /** Several from a list: chosen ones as chips, the rest in a menu. */
-export function Several({ label, all, chosen, onChange, add }: { label: string; all: { id: string; name: string }[]; chosen: string[]; onChange: (v: string[]) => void; add: string }) {
+export function Several({ label, all, chosen, onChange, add, gone }: { label: string; all: { id: string; name: string }[]; chosen: string[]; onChange: (v: string[]) => void; add: string; /** What to call one that is no longer in the list. */ gone?: (id: string) => string }) {
   const left = all.filter(o => !chosen.includes(o.id));
   return (
     <div className="text-sm text-gray-600">
       <span>{label}</span>
-      {chosen.length > 0 && <ul className="mt-1.5 flex flex-wrap gap-1.5">{chosen.map(id => { const name = all.find(o => o.id === id)?.name ?? "Someone who has left"; return <li key={id} className="inline-flex items-center gap-1.5 rounded-md bg-brand-soft py-1 pl-2.5 pr-1 text-sm font-medium text-brand">{name}<button type="button" aria-label={`Remove ${name}`} onClick={() => onChange(chosen.filter(x => x !== id))} className="rounded px-1.5 text-brand hover:bg-white">×</button></li>; })}</ul>}
+      {chosen.length > 0 && <ul className="mt-1.5 flex flex-wrap gap-1.5">{chosen.map(id => { const name = all.find(o => o.id === id)?.name ?? gone?.(id) ?? "Someone who has left"; return <li key={id} className="inline-flex items-center gap-1.5 rounded-md bg-brand-soft py-1 pl-2.5 pr-1 text-sm font-medium text-brand">{name}<button type="button" aria-label={`Remove ${name}`} onClick={() => onChange(chosen.filter(x => x !== id))} className="rounded px-1.5 text-brand hover:bg-white">×</button></li>; })}</ul>}
       <select aria-label={add} value="" onChange={e => { if (e.target.value) onChange([...chosen, e.target.value]); }} className="mt-1.5 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-brand focus:ring-1 focus:ring-brand"><option value="">{add}</option>{left.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</select>
     </div>
   );

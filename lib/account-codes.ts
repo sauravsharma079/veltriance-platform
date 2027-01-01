@@ -37,13 +37,14 @@ export function likelyCodes(options: Code[], about: string, take: number): Code[
 export type Known = {
   chartId?: string | null; /** What a person chose. An empty one was left blank on purpose. */ codes?: Codes | null;
   costCentre?: string | null; category?: string | null; currency?: string | null; /** What this category was last booked to. */ usual?: Coding | null;
+  /** Someone is there to choose, so nothing is chosen for them. Only a cost centre they've already named is carried over. */ ask?: boolean;
 };
 export type WorkedOut = { chart: CodeChart | null; codes: Codes; /** Parts that still have to be filled in. */ open: CodePart[]; /** A code someone chose that isn't offered. */ wrong: { part: CodePart; code: string } | null };
 
 /** Fills in as much of an account code as can be known, and says what's left. */
 export function workOut(charts: CodeChart[], k: Known): WorkedOut {
   const on = charts.filter(c => c.active), inCurrency = on.filter(c => c.currency === k.currency);
-  const chart = k.chartId === "" ? null : charts.find(c => c.id === k.chartId) ?? (on.length === 1 ? on[0] : inCurrency.length === 1 ? inCurrency[0] : inCurrency.find(c => c.id === k.usual?.chartId)) ?? null;
+  const chart = k.chartId === "" ? null : charts.find(c => c.id === k.chartId) ?? (k.ask ? null : on.length === 1 ? on[0] : inCurrency.length === 1 ? inCurrency[0] : inCurrency.find(c => c.id === k.usual?.chartId)) ?? null;
   if (!chart) return { chart: null, codes: {}, open: [], wrong: null };
   const codes: Codes = {}, open: CodePart[] = [], mine = k.chartId && k.chartId !== chart.id ? null : k.codes; // Another chart's codes mean nothing here.
   let wrong: WorkedOut["wrong"] = null;
@@ -51,12 +52,25 @@ export function workOut(charts: CodeChart[], k: Known): WorkedOut {
     const chosen = mine?.[String(p.position)], offered = (c?: string | null) => (c ? p.options.find(o => o.code === c)?.code : undefined);
     let code = offered(chosen);
     if (chosen && !code) wrong ??= { part: p, code: chosen };
-    if (chosen === undefined) code = p.kind === "account" ? (k.usual?.chartId === chart.id ? offered(k.usual.codes[String(p.position)]) : undefined) ?? forCategory(p.options, k.category)
-      : p.kind === "centre" || /cost cent(re|er)/i.test(p.name) ? findCode(p.options, k.costCentre).hit?.code : undefined;
+    if (chosen === undefined) code = p.kind === "account" ? (k.ask ? undefined : suggested(chart, p, k)) : isCentre(p) ? findCode(p.options, k.costCentre).hit?.code : undefined;
     if (code) codes[String(p.position)] = code; else if (p.needed) open.push(p);
   }
   return { chart, codes, open, wrong };
 }
+/** The account this category usually goes to: what it was last booked to, or the only one that shares its name. */
+export function suggested(chart: CodeChart, p: CodePart, k: Pick<Known, "usual" | "category">): string | undefined {
+  if (p.kind !== "account") return undefined;
+  const last = k.usual?.chartId === chart.id ? k.usual.codes[String(p.position)] : undefined;
+  return p.options.find(o => o.code === last)?.code ?? forCategory(p.options, k.category);
+}
+/** The part that says who pays. */
+export const isCentre = (p: CodePart) => p.options.length > 0 && (p.kind === "centre" || /cost cent(re|er)/i.test(p.name));
+/** The cost centre an account code names. Undefined when its chart doesn't have one, so it has to be asked separately. */
+export function centreOf(w: Pick<WorkedOut, "chart" | "codes">): string | null | undefined {
+  const p = w.chart?.parts.find(isCentre), o = p?.options.find(x => x.code === w.codes[String(p.position)]);
+  return p ? (o ? (p.kind === "centre" ? o.label : plainLabel(o)) : null) : undefined;
+}
+
 /** "IT Hardware" is booked to "IT Hardware Expense", when that's the only account it could be. */
 function forCategory(options: Code[], category: string | null | undefined): string | undefined {
   const words = significantWords(category ?? "");

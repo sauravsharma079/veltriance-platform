@@ -7,7 +7,7 @@ export type AuditAction =
 
 export type AuditEntity =
   | "REQUISITION" | "PURCHASE_ORDER" | "SUPPLIER" | "USER" | "ROLE"
-  | "WORKSPACE" | "LOOKUP" | "APPROVAL_RULE" | "CUSTOM_FIELD" | "CATALOG"
+  | "WORKSPACE" | "LOOKUP" | "APPROVAL_RULE" | "APPROVAL_GROUP" | "CUSTOM_FIELD" | "CATALOG"
   | "POLICY" | "BUDGET" | "API_CLIENT" | "INTEGRATION" | "COA" | "LICENSE" | "AGENT" | "CONTRACT" | "CONTRACT_CLAUSE" | "SOURCING" | "INVOICE" | "GOODS_RECEIPT";
 
 export interface AuditEvent {

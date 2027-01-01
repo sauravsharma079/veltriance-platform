@@ -15,13 +15,16 @@ type Props = Shared & { policies: Policy[]; canEdit: boolean; sourcing: boolean;
 /** Reasons a policy that is switched on still wouldn't do anything. */
 function idle(p: Policy, o: Props): string | null {
   if (p.type === "REQUIRE_SOURCING" && !o.sourcing) return "Your plan doesn't include Sourcing, so this isn't applied.";
+  if (p.type === "REQUIRE_CONTRACT" && !o.contracts) return "Your plan doesn't include Contracts, so this isn't applied.";
   if (p.type === "AUTO_APPROVE" && p.params.requirePreferredSupplier !== false && o.preferred === 0) return "None of your approved suppliers is marked as preferred, so nothing can be approved by this yet.";
   const lost = (p.params.categories ?? []).filter(c => !o.categories.some(x => x.toLowerCase() === c.toLowerCase()));
   return lost.length ? `${lost.join(", ")} ${lost.length === 1 ? "isn't" : "aren't"} in your list of categories, so requests are unlikely to match.` : null;
 }
 
 export function Policies(props: Props) {
-  const { policies, canEdit, sourcing } = props;
+  const { policies, canEdit } = props;
+  // What a kind of policy can't do without, when the plan doesn't have it.
+  const missing = (type: PolicyType) => type === "REQUIRE_SOURCING" && !props.sourcing ? "Sourcing" : type === "REQUIRE_CONTRACT" && !props.contracts ? "Contracts" : null;
   const [open, setOpen] = useState<string | null>(null);
   const { run, error, busy } = useAction();
   return (
@@ -32,9 +35,9 @@ export function Policies(props: Props) {
           <section key={type} className={card}>
             <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 p-5">
               <div className="min-w-0 flex-1 basis-72"><h2 className="text-base font-semibold text-gray-900">{POLICIES[type].title}</h2><p className="mt-1 max-w-[62ch] text-sm text-gray-600">{POLICIES[type].about}</p></div>
-              {canEdit && (type !== "REQUIRE_SOURCING" || sourcing) && <button onClick={() => setOpen(type)} aria-label={`Add: ${POLICIES[type].title}`} className={secondary}>Add</button>}
+              {canEdit && !missing(type) && <button onClick={() => setOpen(type)} aria-label={`Add: ${POLICIES[type].title}`} className={secondary}>Add</button>}
             </div>
-            {type === "REQUIRE_SOURCING" && !sourcing && mine.length === 0 && <p className="border-t border-gray-100 px-5 py-4 text-sm text-gray-600">Your plan doesn&apos;t include Sourcing, which this needs.</p>}
+            {missing(type) && mine.length === 0 && <p className="border-t border-gray-100 px-5 py-4 text-sm text-gray-600">Your plan doesn&apos;t include {missing(type)}, which this needs.</p>}
             {open === type && <div className="border-t border-gray-100 px-5 pb-5 pt-1"><PolicyForm type={type} {...props} onClose={() => setOpen(null)} /></div>}
             {mine.length > 0 && (
               <ul className="divide-y divide-gray-100 border-t border-gray-100">
@@ -77,7 +80,7 @@ function PolicyForm({ type, policy, categories, currency, contracts, onClose }: 
     e.preventDefault();
     const n = Number(sum.replace(/[,\s]/g, "")), at = { currency: money };
     if (type !== "CATEGORY_STEP" && !(n > 0)) return setError("Enter an amount above zero");
-    const params = type === "AUTO_APPROVE" ? { ...at, maxAmount: n, categories: cats, requirePreferredSupplier: preferred } : type === "REQUIRE_SOURCING" ? { ...at, minAmount: n, categories: cats, exemptIfContracted: exempt } : type === "SPLIT_ORDER" ? { ...at, thresholdAmount: n, windowDays: Number(days) } : { categories: cats, stepType: step };
+    const params = type === "AUTO_APPROVE" ? { ...at, maxAmount: n, categories: cats, requirePreferredSupplier: preferred } : type === "REQUIRE_SOURCING" ? { ...at, minAmount: n, categories: cats, exemptIfContracted: exempt } : type === "REQUIRE_CONTRACT" ? { ...at, minAmount: n, categories: cats } : type === "SPLIT_ORDER" ? { ...at, thresholdAmount: n, windowDays: Number(days) } : { categories: cats, stepType: step };
     if (await run("save", { url: `/api/policies${policy ? `/${policy.id}` : ""}`, method: policy ? "PATCH" : "POST", body: { ...(!policy && { type }), name, params } })) onClose();
   }
   // A category that has since left the list stays visible, so it can be taken off.
@@ -85,7 +88,7 @@ function PolicyForm({ type, policy, categories, currency, contracts, onClose }: 
   return (
     <form onSubmit={save}>
       <div className="mt-3 grid gap-4 sm:grid-cols-2">
-        {type !== "CATEGORY_STEP" && <div className="grid grid-cols-[minmax(0,1fr)_6rem] gap-3"><Field label={type === "AUTO_APPROVE" ? "Up to" : type === "REQUIRE_SOURCING" ? "From" : "Together reaching"}><input autoFocus inputMode="decimal" value={sum} onChange={e => setSum(e.target.value)} className={field} /></Field><Field label="Currency"><input value={money} maxLength={3} onChange={e => setMoney(e.target.value.toUpperCase())} className={field} /></Field></div>}
+        {type !== "CATEGORY_STEP" && <div className="grid grid-cols-[minmax(0,1fr)_6rem] gap-3"><Field label={type === "AUTO_APPROVE" ? "Up to" : type === "REQUIRE_SOURCING" || type === "REQUIRE_CONTRACT" ? "From" : "Together reaching"}><input autoFocus inputMode="decimal" value={sum} onChange={e => setSum(e.target.value)} className={field} /></Field><Field label="Currency"><input value={money} maxLength={3} onChange={e => setMoney(e.target.value.toUpperCase())} className={field} /></Field></div>}
         {type === "SPLIT_ORDER" && <Field label="Within how many days"><input inputMode="numeric" value={days} onChange={e => setDays(e.target.value)} className={field} /></Field>}
         {type === "CATEGORY_STEP" && <Field label="Who else approves"><select value={step} onChange={e => setStep(e.target.value as typeof step)} className={field}><option value="PROCUREMENT">Procurement</option><option value="FINANCE">An Admin, as Finance</option>{p.stepType === "DIRECTOR" && <option value="DIRECTOR">Procurement, as Director</option>}</select></Field>}
         {type !== "SPLIT_ORDER" && <Several label={type === "CATEGORY_STEP" ? "Categories" : "Only these categories (optional)"} add="Add a category" all={all} chosen={cats} onChange={setCats} />}

@@ -54,6 +54,7 @@ model Organization {
   requisitions    Requisition[]
   purchaseOrders  PurchaseOrder[]
   approvalRules   ApprovalRule[]
+  approvalGroups  ApprovalGroup[]
   customFields    CustomField[]
   lookups         Lookup[]
   chartOfAccounts ChartOfAccount[]
@@ -131,6 +132,8 @@ model User {
 
   requisitionsCreated   Requisition[]    @relation("RequisitionRequestor")
   approvalSteps         ApprovalStep[]
+  approvalGroups        ApprovalGroupMember[]
+  watching              RequisitionWatcher[]
   supplierRequests      Supplier[]       @relation("SupplierRequestedBy")
   assignedSuppliers     Supplier[]       @relation("SupplierAssignedUser")
   orderChangesRequested OrderChange[]    @relation("OrderChangeRequestedBy")
@@ -666,6 +669,8 @@ model Requisition {
   policyExceptionNote String?
   // Set at submission by the policy engine: on approval this goes to competitive quotes, not straight to a PO.
   requireSourcing     Boolean             @default(false)
+  // Set the same way: nothing is ordered until the supplier has a signed contract.
+  requireContract     Boolean             @default(false)
   sourcingEventId     String?
   chartOfAccountId  String?
   chartOfAccount    ChartOfAccount?     @relation(fields: [chartOfAccountId], references: [id])
@@ -680,9 +685,11 @@ model Requisition {
 
   lineItems     RequisitionLineItem[]
   approvalSteps ApprovalStep[]
+  watchers      RequisitionWatcher[]
   attachments   Attachment[]
   // A requisition can carry lines from several suppliers (or none picked yet); each supplier
   // gets its own purchase order, so this is a list, not a single PO. See createPurchaseOrder().
+  contracts      Contract[]
   purchaseOrders PurchaseOrder[]
 
   @@index([status])
@@ -796,6 +803,13 @@ model ApprovalRule {
   maxAmount      Decimal?     @db.Decimal(14, 2)
   category       String?
   department     String?
+  // APPROVAL: who approves, first match wins. BLOCK: can't be submitted. WARN: the requester is warned. WATCH: people are kept informed.
+  kind            String      @default("APPROVAL")
+  // [{ field, not, values }], all of which have to hold. See lib/rule-conditions.ts.
+  conditions      Json?
+  message         String?     // what the requester reads, for BLOCK and WARN
+  watcherUserIds  String[]    @default([])
+  watcherGroupIds String[]    @default([])
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
 
@@ -813,10 +827,51 @@ model ApprovalRuleStep {
   stepLabel       String?
   assignedUserId  String?          // legacy single-approver case (kept for backward compatibility)
   approverUserIds String[]         @default([]) // when non-empty: a parallel step — these specific people, not stepType-based routing
+  approverGroupIds String[]        @default([]) // and everyone in these approval groups at the time of the request
   approverMode    String           @default("ANY") // ANY = first response wins | ALL = every listed approver must approve
   createdAt       DateTime         @default(now())
 
   @@index([ruleId])
+}
+
+/// People who can be named together in approval rules and as reviewers of a code.
+model ApprovalGroup {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  description    String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  members ApprovalGroupMember[]
+
+  @@unique([organizationId, name])
+}
+
+model ApprovalGroupMember {
+  id      String        @id @default(uuid())
+  groupId String
+  group   ApprovalGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  userId  String
+  user    User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, userId])
+  @@index([userId])
+}
+
+/// Someone kept informed about a request without deciding anything. They can open it.
+model RequisitionWatcher {
+  id            String      @id @default(uuid())
+  requisitionId String
+  requisition   Requisition @relation(fields: [requisitionId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  why           String?     // the rule that added them
+  createdAt     DateTime    @default(now())
+
+  @@unique([requisitionId, userId])
+  @@index([userId])
 }
 
 // ───────────────────────────── Purchase Orders ──────────────────────────────
@@ -1082,6 +1137,8 @@ model Lookup {
   active         Boolean      @default(true)
   sortOrder      Int          @default(0)
   coaId          String?
+  // Who reviews spending on this: { finance|legal|procurement: { users: [], groups: [] } }. See lib/code-reviewers.ts.
+  reviewers      Json?
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
 
@@ -1112,6 +1169,8 @@ model ChartOfAccount {
   taxRegNumber        String?
   taxType             String?
   isActive            Boolean        @default(true)
+  // Who reviews spending on this: { finance|legal|procurement: { users: [], groups: [] } }. See lib/code-reviewers.ts.
+  reviewers           Json?
   createdAt           DateTime       @default(now())
   updatedAt           DateTime       @updatedAt
 
@@ -1148,6 +1207,8 @@ model CoaSegmentValue {
   code        String
   description String
   isActive    Boolean    @default(true)
+  // Who reviews spending on this: { finance|legal|procurement: { users: [], groups: [] } }. See lib/code-reviewers.ts.
+  reviewers   Json?
   createdAt   DateTime   @default(now())
 
   @@unique([segmentId, code])
@@ -1445,6 +1506,8 @@ model Contract {
   status            ContractStatus @default(DRAFT)
   supplierId        String?
   supplier          Supplier?      @relation(fields: [supplierId], references: [id])
+  requisitionId     String?        // the request it was made for, when it was
+  requisition       Requisition?   @relation(fields: [requisitionId], references: [id], onDelete: SetNull)
   ownerId           String
   owner             User           @relation("ContractOwner", fields: [ownerId], references: [id])
   description       String?
@@ -1471,6 +1534,7 @@ model Contract {
   @@unique([organizationId, contractNumber])
   @@index([organizationId, status])
   @@index([organizationId, endDate])
+  @@index([requisitionId])
 }
 
 // Every edit is a new immutable version, so negotiation history and exactly

@@ -22,6 +22,7 @@ import { WITH_APPROVAL } from "@/lib/order-approval";
 import { prisma } from "@/lib/prisma";
 import { boughtAs, priceNow } from "@/lib/request-amount";
 import { awardsFor } from "@/lib/request-awards";
+import { contractNews } from "@/lib/request-contract";
 import { fileRights } from "@/lib/request-files";
 import { canDecide, canSeeRequisition, currentStage, stepFor } from "@/lib/requisition-access";
 import { headline, journey, STAGE } from "@/lib/requisition-journey";
@@ -43,9 +44,10 @@ export default async function RequisitionPage({ params, searchParams }: { params
       where: { id, organizationId: organization.id },
       include: {
         requestor: { select: { name: true, department: true } },
-        lineItems: { include: { supplier: { select: { id: true, name: true, status: true, riskLevel: true, portalInvitedAt: true, portalSubmittedAt: true } }, site: { select: { id: true, name: true } } }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
+        lineItems: { include: { supplier: { select: { id: true, name: true, status: true, riskLevel: true, portalInvitedAt: true, portalSubmittedAt: true, approvedAt: true } }, site: { select: { id: true, name: true } } }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
         approvalSteps: { include: { approver: { select: { name: true } } }, orderBy: { sequence: "asc" } },
-        purchaseOrders: { select: { id: true, supplierId: true, approvedTotal: true, poNumber: true, status: true, expectedDelivery: true, totalAmount: true, taxAmount: true, currency: true, changes: WITH_APPROVAL.changes, supplier: { select: { name: true, status: true } }, site: { select: { name: true } }, lineItems: { orderBy: LINE_ORDER, select: { description: true, quantity: true, unit: true, pricingType: true, unitPrice: true, lineTotal: true } }, _count: { select: { lineItems: true } } }, orderBy: { createdAt: "asc" } },
+        purchaseOrders: { select: { id: true, supplierId: true, approvedTotal: true, poNumber: true, status: true, expectedDelivery: true, totalAmount: true, taxAmount: true, currency: true, changes: WITH_APPROVAL.changes, supplier: { select: { id: true, name: true, status: true, portalInvitedAt: true, portalSubmittedAt: true, approvedAt: true } }, site: { select: { name: true } }, lineItems: { orderBy: LINE_ORDER, select: { description: true, quantity: true, unit: true, pricingType: true, unitPrice: true, lineTotal: true } }, _count: { select: { lineItems: true } } }, orderBy: { createdAt: "asc" } },
+        watchers: { select: { userId: true, why: true, user: { select: { name: true } } }, orderBy: { createdAt: "asc" } },
         _count: { select: { lineItems: true, attachments: true } },
       },
     }),
@@ -64,10 +66,11 @@ export default async function RequisitionPage({ params, searchParams }: { params
   const tab = tabs.find(([k]) => k === wanted)?.[0] ?? "overview";
   const mine = deciding && !alone ? stepFor(currentStage(req.approvalSteps), profile, req.requestorId, covering) : null;
 
-  const [charts, facts, awards, event] = await Promise.all([
+  const [charts, facts, awards, contract, event] = await Promise.all([
     chartsFor(organization.id, true),
     deciding ? decisionFacts(req, organization) : [],
     awardsFor(organization.id, [req]),
+    contractNews(organization.id, req),
     req.sourcingEventId && req.purchaseOrders.length === 0 ? prisma.sourcingEvent.findFirst({ where: { id: req.sourcingEventId, organizationId: organization.id }, select: { status: true, deadline: true, invites: { select: { status: true } } } }) : null,
   ]);
   // What was ordered, or the quote that was chosen, once there is one. Until then, what was asked for.
@@ -101,7 +104,7 @@ export default async function RequisitionPage({ params, searchParams }: { params
   const newSupplier = req.status === "DRAFT" ? newSupplierOn(req.customFieldAnswers) : null;
   const why = [req.businessJustification, req.description].filter((x, i, a) => x && a.indexOf(x) === i);
   const total = price.amount, tax = price.tax, subtotal = total - tax;
-  const items = journey({ ...req, suppliers, award, quotes: event && { status: event.status, asked: event.invites.length, received: event.invites.filter(i => i.status === "SUBMITTED").length, due: event.deadline } }, { orders: buyer, sourcing: buyer && hasModule(organization, "SOURCING") });
+  const items = journey({ ...req, suppliers: suppliersOn([...req.lineItems, ...req.purchaseOrders]), award, contract, quotes: event && { status: event.status, asked: event.invites.length, received: event.invites.filter(i => i.status === "SUBMITTED").length, due: event.deadline } }, { orders: buyer, sourcing: buyer && hasModule(organization, "SOURCING") });
 
   // Only while it's being approved: how long these steps take here, from the last half year.
   const past = tab === "overview" && inApproval ? await prisma.requisition.findMany({
@@ -117,7 +120,7 @@ export default async function RequisitionPage({ params, searchParams }: { params
   const names = [...new Set([...live.map(p => p.supplier && withSite(p.supplier.name, p.site)), award?.supplier, ...req.lineItems.map(l => l.supplier && !live.some(p => p.supplierId === l.supplierId) && l.supplier.name !== award?.supplier && withSite(l.supplier.name, l.site)), newSupplier?.name].filter((n): n is string => !!n))];
   const glance = ([
     ["Asked for by", `${req.requestor.name}${req.requestor.department ? `, ${req.requestor.department}` : ""}`], ["Supplier", names.join(", ") || "Not chosen yet"], ["Category", req.category],
-    ["Needed by", req.requiredDate && day(req.requiredDate)], [kindOf(req.lineItems) === "services" ? "Where" : "Deliver to", req.deliveryLocation], ["Cost centre", req.costCenter],
+    ["Needed by", req.requiredDate && day(req.requiredDate)], [kindOf(req.lineItems) === "services" ? "Where" : "Deliver to", req.deliveryLocation], ["Cost centre", req.costCenter], ["Kept informed", req.watchers.map(w => w.user.name).join(", ")],
   ] as [string, string | null][]).filter(([, v]) => v);
   const totalText = total > 0 ? money(total, price.currency) : "No price yet";
 
@@ -127,7 +130,7 @@ export default async function RequisitionPage({ params, searchParams }: { params
         <div className="min-w-0 max-w-3xl">
           <div className="flex flex-wrap items-center gap-2.5"><RequisitionStatusPill status={req.status} /><span className="text-sm text-gray-500">{req.requisitionNumber}</span></div>
           <h1 className="mt-2 break-words text-2xl font-semibold text-gray-900">{req.title}</h1>
-          <p className="mt-1 text-sm text-gray-600">{headline({ ...req, award })}</p>
+          <p className="mt-1 text-sm text-gray-600">{headline({ ...req, award, contract })}</p>
         </div>
         <div className="sm:text-right">
           <p className="text-2xl font-semibold text-gray-900">{totalText}</p>

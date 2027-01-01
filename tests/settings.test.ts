@@ -14,7 +14,7 @@ test("a rule always says who approves", () => {
   assert.equal(says({ ...rule, steps: [] }), "Add at least one approval step");
   assert.equal(says({ name: "x" }), "Add at least one approval step");
   assert.equal(says({ ...rule, steps: [{ stepType: "EXECUTIVE" }] }), "Choose who approves at each step");
-  assert.equal(says({ ...rule, steps: [{ stepType: "CUSTOM" }] }), "Choose the people who approve");
+  assert.equal(says({ ...rule, steps: [{ stepType: "CUSTOM" }] }), "Choose the people or groups who approve");
 });
 test("a rule's amounts make sense, and steps are numbered in order", () => {
   assert.equal(says({ ...rule, minAmount: 10, maxAmount: 5 }), "The lowest amount is above the highest one");

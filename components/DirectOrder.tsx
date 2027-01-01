@@ -13,9 +13,9 @@ import { codeProblem } from "@/lib/account-codes";
 import { money } from "@/lib/format";
 import { unanswered, type Answers, type Question } from "@/lib/intake/answers";
 
-export type AboutOptions = { categories: string[]; departments: string[]; costCentres: string[]; questions: (Question & { categories: string[] })[]; department: string; costCenter: string };
+export type AboutOptions = { categories: string[]; departments: string[]; costCentres: string[]; questions: (Question & { categories: string[] })[]; department: string };
 type About = { category: string; reason: string; department: string; costCenter: string; answers: Answers };
-const start = (o: AboutOptions): About => ({ category: "", reason: "", department: o.department, costCenter: o.costCenter, answers: {} });
+const start = (o: AboutOptions): About => ({ category: "", reason: "", department: o.department, costCenter: "", answers: {} });
 const asked = (o: AboutOptions, category: string) => (category ? o.questions.filter(q => q.categories.length === 0 || q.categories.includes(category)) : []);
 /** Only answers to what's on screen: changing the category leaves the old ones behind. */
 const body = (o: AboutOptions, a: About) => ({ ...a, answers: Object.fromEntries(asked(o, a.category).flatMap(q => (a.answers[q.fieldKey] === undefined || a.answers[q.fieldKey] === "" ? [] : [[q.fieldKey, a.answers[q.fieldKey]]]))) });
@@ -38,7 +38,7 @@ function AboutFields({ options: o, value: a, onChange, account }: { options: Abo
       <Field label="Category" wide>{o.categories.length ? <select value={a.category} onChange={e => onChange({ ...a, category: e.target.value })} className={field}><option value="" disabled>Choose a category</option>{o.categories.map(c => <option key={c}>{c}</option>)}</select> : <input value={a.category} maxLength={200} onChange={e => onChange({ ...a, category: e.target.value })} className={field} />}</Field>
       <Field label="What is it for?" wide><textarea rows={2} value={a.reason} maxLength={4000} onChange={e => onChange({ ...a, reason: e.target.value })} className={field} /></Field>
       {o.departments.length > 0 && <Field label="Department (optional)"><select value={a.department} onChange={e => onChange({ ...a, department: e.target.value })} className={field}><option value="">Not set</option>{pick(o.departments, a.department).map(c => <option key={c}>{c}</option>)}</select></Field>}
-      {o.costCentres.length > 0 && <Field label="Cost centre (optional)"><select value={a.costCenter} onChange={e => { onChange({ ...a, costCenter: e.target.value }); account.followCentre(); }} className={field}><option value="">Not set</option>{pick(o.costCentres, a.costCenter).map(c => <option key={c}>{c}</option>)}</select></Field>}
+      {o.costCentres.length > 0 && account.asksCentre && <Field label="Cost centre (optional)"><select value={a.costCenter} onChange={e => onChange({ ...a, costCenter: e.target.value })} className={field}><option value="">Not set</option>{pick(o.costCentres, a.costCenter).map(c => <option key={c}>{c}</option>)}</select></Field>}
       {asked(o, a.category).map(q => {
         const v = a.answers[q.fieldKey], text = v === undefined ? "" : String(v), set = (e: { target: { value: string } }) => answer(q.fieldKey, e.target.value), label = `${q.name}${q.required ? "" : " (optional)"}`;
         return (
@@ -54,7 +54,7 @@ function AboutFields({ options: o, value: a, onChange, account }: { options: Abo
           </div>
         );
       })}
-      {account.charts.length > 0 && <fieldset className="border-t border-gray-200 pt-4 sm:col-span-2"><legend className="float-left mb-3 w-full text-sm font-medium text-gray-900">Account code</legend><div className="clear-both"><CodeFields charts={account.charts} value={account.value} chosen={account.chosen} onChange={c => account.pick(c, costCenter => onChange({ ...a, costCenter }))} /></div></fieldset>}
+      {account.charts.length > 0 && <fieldset className="border-t border-gray-200 pt-4 sm:col-span-2"><legend className="float-left mb-3 w-full text-sm font-medium text-gray-900">Account code</legend><div className="clear-both"><CodeFields charts={account.charts} value={account.value} chosen={account.chosen} about={account.about} onChange={c => account.pick(c, costCenter => onChange({ ...a, costCenter }))} /></div></fieldset>}
     </div>
   );
 }
@@ -141,7 +141,7 @@ export function NewOrder({ options, suppliers, choices, requests, currency, curr
               <li key={l.key} className="rounded-xl border border-gray-200 bg-white p-4">
                 <LineFields value={l} onChange={x => line(l.key, x)} priced />
                 {!l.service && <div className="mt-4 grid grid-cols-2 gap-4"><div className="col-span-2 sm:col-span-1"><Field label="Supplier's part number (optional)"><input value={l.part} maxLength={100} onChange={e => line(l.key, { part: e.target.value })} className={field} /></Field></div></div>}
-                {!chosen && lines.length > 1 && account.charts.length > 0 && <div className="mt-3"><ItemCode charts={account.charts} whole={account.value} work={account.work} chosen={l.code} onChange={code => line(l.key, { code })} /></div>}
+                {!chosen && lines.length > 1 && account.charts.length > 0 && <div className="mt-3"><ItemCode about={account.about} charts={account.charts} whole={account.value} work={account.work} chosen={l.code} onChange={code => line(l.key, { code })} /></div>}
                 {lines.length > 1 && <div className="mt-3 flex justify-between gap-4 text-sm"><button aria-label={`Remove item ${i + 1}`} onClick={() => setLines(lines.filter(x => x.key !== l.key))} className={textButton}>Remove</button><span className="text-gray-900">{money(lineAmount(l), cur)}</span></div>}
               </li>
             ))}

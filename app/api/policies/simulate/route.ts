@@ -19,12 +19,14 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
   const { supplierId, ...d } = parsed.data, outside = await outsideWorkspace(a.org.id, { suppliers: [supplierId] });
   if (outside) return NextResponse.json({ error: outside }, { status: 422 });
-  const [{ decision }, me] = await Promise.all([
-    planRequisition({ organizationId: a.org.id, requestorId: a.profile.id, amount: d.amount, currency: d.currency, category: d.category ?? null, department: d.department ?? null, costCenter: d.costCenter ?? null, supplierIds: supplierId ? [supplierId] : [], unsourced: !supplierId }),
+  const [{ decision, warnings, watchers }, me] = await Promise.all([
+    planRequisition({ organizationId: a.org.id, requestorId: a.profile.id, amount: d.amount, currency: d.currency, category: d.category ?? null, department: d.department ?? null, costCenter: d.costCenter ?? null, supplierIds: supplierId ? [supplierId] : [], unsourced: !supplierId, findSupplier: !supplierId }),
     prisma.user.findUniqueOrThrow({ where: { id: a.profile.id }, select: { managerId: true } }),
   ]);
   const steps = decision.blocked ? [] : await approvalWords(a.org.id, approvalRows(decision.steps, await currentManager(me.managerId), a.profile.id));
   if (decision.autoApproved) steps.push({ title: "Approved straight away" });
   if (!decision.blocked) steps.push(decision.requireSourcing ? { title: "Suppliers quote", detail: "Procurement picks the best offer" } : supplierId ? { title: "Order goes to the supplier" } : { title: "Procurement picks a supplier", detail: "Then they send the order" });
-  return NextResponse.json({ blocked: decision.blocked, steps, flags: decision.flags.map(f => f.message), notes: decision.notes });
+  if (!decision.blocked && decision.requireContract) steps.splice(steps.length - (supplierId && !decision.requireSourcing ? 1 : 0), 0, { title: "Contract is signed", detail: "The order waits for it" });
+  const told = watchers.length ? await prisma.user.findMany({ where: { organizationId: a.org.id, id: { in: watchers.map(w => w.userId) } }, select: { name: true }, orderBy: { name: "asc" } }) : [];
+  return NextResponse.json({ blocked: decision.blocked, steps, flags: [...warnings, ...decision.flags.map(f => f.message)], notes: [...decision.notes, ...(told.length ? [`Kept informed: ${told.map(u => u.name).join(", ")}`] : [])] });
 }

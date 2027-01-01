@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { failed } from "@/lib/api-error";
-import { ruleSchema, stepRows } from "@/lib/approval-rule-schema";
+import { refsOf, ruleSchema, stepRows } from "@/lib/approval-rule-schema";
 import { logAudit } from "@/lib/audit";
 import { problem } from "@/lib/errors";
 import { orgAccess } from "@/lib/org-access";
@@ -9,7 +9,7 @@ import { prisma } from "@/lib/prisma";
 import { outsideWorkspace } from "@/lib/workspace-refs";
 
 type P = { params: Promise<{ id: string }> };
-const own = async (params: P["params"], organizationId: string) => prisma.approvalRule.findFirst({ where: { id: (await params).id, organizationId }, select: { id: true, name: true, _count: { select: { steps: true } } } });
+const own = async (params: P["params"], organizationId: string) => prisma.approvalRule.findFirst({ where: { id: (await params).id, organizationId }, select: { id: true, name: true, kind: true, _count: { select: { steps: true } } } });
 
 /** Replaces the whole rule, or with only `active` switches it on or off. Requests already waiting keep the approvers they have. */
 export async function PATCH(req: NextRequest, { params }: P) {
@@ -21,7 +21,7 @@ export async function PATCH(req: NextRequest, { params }: P) {
     const body = await req.json().catch(() => null), toggle = z.strictObject({ active: z.boolean() }).safeParse(body);
     const log = (name: string, details: Record<string, unknown>) => logAudit({ organizationId: a.org.id, userId: a.profile.id, userName: a.profile.name, action: "UPDATED", entity: "APPROVAL_RULE", entityId: existing.id, entityLabel: name, details });
     if (toggle.success) {
-      if (toggle.data.active && existing._count.steps === 0) return NextResponse.json({ error: "This rule has no approval steps. Add one first" }, { status: 422 });
+      if (toggle.data.active && existing.kind === "APPROVAL" && existing._count.steps === 0) return NextResponse.json({ error: "This rule has no approval steps. Add one first" }, { status: 422 });
       await prisma.approvalRule.update({ where: { id: existing.id }, data: toggle.data });
       await log(existing.name, { active: { from: !toggle.data.active, to: toggle.data.active } });
       return NextResponse.json({ ok: true });
@@ -29,7 +29,7 @@ export async function PATCH(req: NextRequest, { params }: P) {
     const parsed = ruleSchema.safeParse(body);
     if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
     const { steps, ...data } = parsed.data;
-    const outside = await outsideWorkspace(a.org.id, { users: steps.flatMap(s => s.approverUserIds) });
+    const outside = await outsideWorkspace(a.org.id, refsOf(parsed.data));
     if (outside) return NextResponse.json({ error: outside }, { status: 422 });
     const [, rule] = await prisma.$transaction([
       prisma.approvalRuleStep.deleteMany({ where: { ruleId: existing.id } }),

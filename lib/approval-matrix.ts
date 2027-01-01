@@ -2,6 +2,8 @@ import { ApprovalStepType, RequisitionStatus } from "@prisma/client";
 import { arrange, branchesOf, inTurn } from "@/lib/approval-branches";
 import { RULE_MODULES } from "@/lib/approval-rule-schema";
 import { prisma } from "@/lib/prisma";
+import { peopleIn } from "@/lib/request-rules";
+import { applies, noFacts, type Facts } from "@/lib/rule-conditions";
 import { NOT_DEACTIVATED } from "@/lib/user-status";
 
 const STATUS_FOR_STEP: Record<ApprovalStepType, RequisitionStatus> = {
@@ -44,10 +46,13 @@ export async function resolveApprovalSteps(
   organizationId: string,
   amount: number,
   category?: string | null,
-  department?: string | null
+  department?: string | null,
+  /** Everything else a rule can look at. Without it, only rules about the amount, category and department can fit. */
+  about?: Facts
 ): Promise<ApprovalStepDef[]> {
+  const facts: Facts = about ?? { ...noFacts(), category: category ? [category] : [], department: department ? [department] : [] };
   const rules = await prisma.approvalRule.findMany({
-    where: { organizationId, active: true, module: { in: RULE_MODULES } },
+    where: { organizationId, active: true, kind: "APPROVAL", module: { in: RULE_MODULES } },
     include: { steps: { orderBy: [{ sequence: "asc" }, { stepLabel: "asc" }] } },
     orderBy: [{ priority: "asc" }, { createdAt: "asc" }],
   });
@@ -55,23 +60,18 @@ export async function resolveApprovalSteps(
   for (const rule of rules) {
     // Nobody is ever approved by a rule that forgot to say who approves.
     if (rule.steps.length === 0) continue;
-    const amountOk =
-      (rule.minAmount === null || amount >= Number(rule.minAmount)) &&
-      (rule.maxAmount === null || amount <= Number(rule.maxAmount));
-    const categoryOk = rule.category === null || rule.category === category;
-    const deptOk = rule.department === null || rule.department === department;
-
-    if (amountOk && categoryOk && deptOk) {
+    if (applies(rule, amount, facts)) {
       // Someone named in the rule may have left since. The rest of the step still applies; if nobody named is left, it goes
       // to whoever handles that kind of step.
-      const named = rule.steps.flatMap(s => [...s.approverUserIds, ...(s.assignedUserId ? [s.assignedUserId] : [])]);
-      const here = new Set(named.length ? (await prisma.user.findMany({ where: { organizationId, id: { in: named }, ...NOT_DEACTIVATED }, select: { id: true } })).map(u => u.id) : []);
+      const people = await peopleIn(organizationId, { users: rule.steps.flatMap(s => [...s.approverUserIds, ...(s.assignedUserId ? [s.assignedUserId] : [])]), groups: rule.steps.flatMap(s => s.approverGroupIds) });
+      const here = (id: string) => people.of({ users: [id], groups: [] }).length > 0;
       return arrange(rule.steps.map(s => ({
         stepType: s.stepType,
-        stepLabel: s.stepLabel,
+        // A group's name says more than "Approval", when the step has no name of its own.
+        stepLabel: s.stepLabel ?? (s.stepType === "CUSTOM" && s.approverGroupIds.length === 1 && s.approverUserIds.length === 0 ? people.groupName(s.approverGroupIds[0]) : null),
         sequence: s.sequence,
-        assignedUserId: s.assignedUserId && here.has(s.assignedUserId) ? s.assignedUserId : null,
-        approverUserIds: s.approverUserIds.filter(id => here.has(id)),
+        assignedUserId: s.assignedUserId && here(s.assignedUserId) ? s.assignedUserId : null,
+        approverUserIds: people.of({ users: s.approverUserIds, groups: s.approverGroupIds }),
         approverMode: (s.approverMode === "ALL" ? "ALL" : "ANY") as "ANY" | "ALL",
       })));
     }

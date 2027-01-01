@@ -160,7 +160,7 @@ async function setLineSupplier(org: Organization, d: Draft, i: number, name: str
 function codeRows(d: Draft, f: Facts): CodeRow[] {
   const w = codeOf(d, f), rows: CodeRow[] = [];
   if (!w.chart) return [];
-  if ((f.charts ?? []).length > 1) rows.push({ field: "chart", label: "Accounts", value: w.chart.name });
+  rows.push({ field: "chart", label: "Chart of accounts", value: w.chart.name });
   for (const p of w.chart.parts) {
     const code = w.codes[String(p.position)], hit = p.options.find(o => o.code === code);
     // The cost centre has a row of its own already.
@@ -174,7 +174,7 @@ function codeRows(d: Draft, f: Facts): CodeRow[] {
 
 /** Takes one message or click and answers with the updated request and the next question, or with what will happen once it's submitted. */
 export async function assist(org: Organization, profile: Profile, turn: Turn): Promise<Reply> {
-  let d: Draft = (turn.draft as Draft | null) ?? emptyDraft(await workspaceCurrency(org.id), profile.costCenter);
+  let d: Draft = (turn.draft as Draft | null) ?? emptyDraft(await workspaceCurrency(org.id));
   const notes: string[] = [], say = (r: { draft: Draft; notes: string[] }) => { d = r.draft; notes.push(...r.notes); };
   let facts = await factsFor(org, d);
 

@@ -54,7 +54,7 @@ function show(c: Ctx, a: Ask, text: string): Promise<Found> | Found {
     case "agents": return agents(c, a, text);
     case "policies": return policies(c);
     case "budgets": return budgets(c, a, text);
-    case "rules": return rules(c, a);
+    case "rules": return rules(c, a, text);
     case "people": return people(c, a, text);
     case "questions": return questions(c, a);
     case "lists": return lists(c, a, text);

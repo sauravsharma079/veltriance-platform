@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -5,13 +6,20 @@ import { Catalogs, type CatalogRow } from "@/components/settings/Catalogs";
 import { notNow, SOURCE } from "@/lib/catalog-sites";
 import { siteChoices } from "@/lib/supplier-sites-server";
 import { Codes } from "@/components/settings/Codes";
+import type { Choices } from "@/components/settings/Conditions";
+import { Groups } from "@/components/settings/Groups";
+import type { Team } from "@/components/settings/Who";
 import { WorkspaceForm } from "@/components/settings/General";
 import { Lists } from "@/components/settings/Lists";
 import { People } from "@/components/settings/People";
 import { Questions, type Question } from "@/components/settings/Questions";
 import { Rules } from "@/components/settings/Rules";
 import { Head } from "@/components/settings/parts";
-import { RULE_MODULES } from "@/lib/approval-rule-schema";
+import { chartsFor } from "@/lib/account-codes-server";
+import { plainLabel } from "@/lib/account-codes";
+import { RULE_KINDS, RULE_MODULES, type RuleKind } from "@/lib/approval-rule-schema";
+import { readReviewers } from "@/lib/code-reviewers";
+import { codeValue, FIXED, readConditions } from "@/lib/rule-conditions";
 import { day } from "@/lib/format";
 import { workspaceCurrency } from "@/lib/intake/assist";
 import { MODULE_CATALOG, planLabel, type LicenseModuleKey } from "@/lib/license-catalog";
@@ -23,7 +31,7 @@ import { mergeUnits } from "@/lib/units";
 
 export const metadata: Metadata = { title: "Workspace settings" };
 
-const TABS = { general: "General", people: "People", rules: "Approval rules", questions: "Questions", lists: "Lists", codes: "Account codes", catalogs: "Catalogs" } as const;
+const TABS = { general: "General", people: "People", groups: "Approval groups", rules: "Approval rules", questions: "Questions", lists: "Lists", codes: "Chart of accounts", catalogs: "Catalogs" } as const;
 type Tab = keyof typeof TABS;
 type Workspace = NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>["organization"];
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
@@ -45,7 +53,8 @@ export default async function WorkspacePage({ searchParams }: { searchParams: Pr
         <div className="min-w-0 max-w-3xl">
           {tab === "general" && <GeneralTab org={org} />}
           {tab === "people" && <PeopleTab org={org} me={profile.id} />}
-          {tab === "rules" && <RulesTab org={org} />}
+          {tab === "groups" && <GroupsTab org={org} />}
+          {tab === "rules" && <RulesTab org={org} kind={one(q.kind)} />}
           {tab === "questions" && <QuestionsTab org={org} />}
           {tab === "lists" && <ListsTab org={org} list={one(q.list)} />}
           {tab === "codes" && <CodesTab org={org} />}
@@ -84,15 +93,52 @@ async function PeopleTab({ org, me }: { org: Workspace; me: string }) {
   return <People me={me} seats={{ used: seats.used, limit: seats.limit }} costCentres={costCentres} departments={[...new Set([...departments, ...users.flatMap(u => (u.department ? [u.department] : []))])]} people={users.map(({ authId, inviteStatus, invitedAt, ...u }) => ({ ...u, access: accessOf({ authId, inviteStatus, invitedAt }) }))} />;
 }
 
-async function RulesTab({ org }: { org: Workspace }) {
-  const [rules, users, categories, departments] = await Promise.all([
-    prisma.approvalRule.findMany({ where: { organizationId: org.id }, orderBy: [{ priority: "asc" }, { createdAt: "asc" }], include: { steps: { orderBy: [{ sequence: "asc" }, { stepLabel: "asc" }] } } }),
-    prisma.user.findMany({ where: { organizationId: org.id }, orderBy: { name: "asc" }, select: { id: true, name: true, department: true, inviteStatus: true } }),
-    labels(org.id, "CATEGORY"), labels(org.id, "DEPARTMENT"),
+/** Everyone and every group that can be named to approve, review or be told something. */
+async function teamOf(organizationId: string): Promise<Team> {
+  const [users, groups] = await Promise.all([
+    prisma.user.findMany({ where: { organizationId }, orderBy: { name: "asc" }, select: { id: true, name: true, inviteStatus: true } }),
+    prisma.approvalGroup.findMany({ where: { organizationId }, orderBy: { name: "asc" }, select: { id: true, name: true, description: true, members: { select: { userId: true } } } }),
   ]);
-  return <Rules people={users.map(u => ({ id: u.id, name: u.name, here: u.inviteStatus !== "INACTIVE" }))} categories={categories} departments={[...new Set([...departments, ...users.flatMap(u => (u.department ? [u.department] : []))])]}
-    rules={rules.map(r => ({ id: r.id, name: r.name, active: r.active, applies: RULE_MODULES.includes(r.module), minAmount: r.minAmount === null ? null : Number(r.minAmount), maxAmount: r.maxAmount === null ? null : Number(r.maxAmount), category: r.category, department: r.department,
-      steps: r.steps.map((s, i) => ({ beside: i > 0 && s.sequence === r.steps[i - 1].sequence, stepType: s.stepType as StepKey, stepLabel: s.stepLabel, approverUserIds: s.approverUserIds.length ? s.approverUserIds : s.assignedUserId ? [s.assignedUserId] : [], approverMode: s.approverMode === "ALL" ? "ALL" as const : "ANY" as const })) }))} />;
+  return { people: users.map(u => ({ id: u.id, name: u.name, here: u.inviteStatus !== "INACTIVE" })), groups: groups.map(({ members, ...g }) => ({ ...g, people: members.map(m => m.userId) })) };
+}
+
+async function GroupsTab({ org }: { org: Workspace }) {
+  const [team, rules, lists, charts, values] = await Promise.all([
+    teamOf(org.id),
+    prisma.approvalRule.findMany({ where: { organizationId: org.id }, select: { watcherGroupIds: true, steps: { select: { approverGroupIds: true } } } }),
+    prisma.lookup.findMany({ where: { organizationId: org.id, reviewers: { not: Prisma.DbNull } }, select: { reviewers: true } }),
+    prisma.chartOfAccount.findMany({ where: { organizationId: org.id, reviewers: { not: Prisma.DbNull } }, select: { reviewers: true } }),
+    prisma.coaSegmentValue.findMany({ where: { isActive: true, segment: { chartOfAccount: { organizationId: org.id } }, reviewers: { not: Prisma.DbNull } }, select: { reviewers: true } }),
+  ]);
+  const places = [...rules.map(r => [...r.watcherGroupIds, ...r.steps.flatMap(s => s.approverGroupIds)]), ...[...lists, ...charts, ...values].map(x => Object.values(readReviewers(x.reviewers) ?? {}).flatMap(n => n.groups))];
+  return <Groups people={team.people} groups={team.groups.map(g => ({ ...g, usedBy: places.filter(ids => ids.includes(g.id)).length }))} />;
+}
+
+async function RulesTab({ org, kind }: { org: Workspace; kind?: string }) {
+  const [rules, team, users, lists, suppliers, charts, currency] = await Promise.all([
+    prisma.approvalRule.findMany({ where: { organizationId: org.id }, orderBy: [{ priority: "asc" }, { createdAt: "asc" }], include: { steps: { orderBy: [{ sequence: "asc" }, { stepLabel: "asc" }] } } }),
+    teamOf(org.id), prisma.user.findMany({ where: { organizationId: org.id, department: { not: null } }, select: { department: true }, distinct: ["department"] }),
+    Promise.all([labels(org.id, "CATEGORY"), labels(org.id, "DEPARTMENT"), labels(org.id, "COST_CENTER")]),
+    prisma.supplier.findMany({ where: { organizationId: org.id, status: { not: "INACTIVE" } }, orderBy: { name: "asc" }, select: { id: true, name: true } }), chartsFor(org.id), workspaceCurrency(org.id),
+  ]);
+  const used = new Set(rules.flatMap(r => readConditions(r.conditions)?.filter(c => c.field === "currency").flatMap(c => c.values) ?? []));
+  const plain = (all: string[]) => [...new Set(all.filter(Boolean))].map(v => ({ value: v, label: v }));
+  const choices: Choices = {
+    supplier: suppliers.map(s => ({ value: s.id, label: s.name })), chart: charts.map(c => ({ value: c.id, label: c.name })),
+    code: charts.flatMap(c => c.parts.flatMap(p => p.options.map(o => ({ value: codeValue(c.id, p.position, o.code), label: `${o.code} ${plainLabel(o)} (${p.name}${charts.length > 1 ? `, ${c.name}` : ""})` })))),
+    costCenter: plain(lists[2]), category: plain(lists[0]), department: plain([...lists[1], ...users.map(u => u.department!)]), requester: team.people.filter(p => p.here).map(p => ({ value: p.id, label: p.name })),
+    currency: plain([currency, ...charts.map(c => c.currency), ...used, "USD", "EUR", "GBP", "INR"]), supplierChoice: FIXED.supplierChoice!, supplierRisk: FIXED.supplierRisk!, kind: FIXED.kind!, priority: FIXED.priority!,
+  };
+  const wanted = RULE_KINDS.find(k => k.toLowerCase() === kind) ?? "APPROVAL";
+  return <Rules key={wanted} kind={wanted} base="/dashboard/admin?tab=rules" {...team} choices={choices}
+    rules={rules.map(r => {
+      const conditions = readConditions(r.conditions);
+      return { id: r.id, kind: (RULE_KINDS as readonly string[]).includes(r.kind) ? (r.kind as RuleKind) : "APPROVAL", name: r.name, active: r.active, applies: RULE_MODULES.includes(r.module), broken: conditions === null, minAmount: r.minAmount === null ? null : Number(r.minAmount), maxAmount: r.maxAmount === null ? null : Number(r.maxAmount),
+        // Category and department used to have places of their own. They're shown, and saved again, as conditions.
+        conditions: [...(r.category ? [{ field: "category" as const, not: false, values: [r.category] }] : []), ...(r.department ? [{ field: "department" as const, not: false, values: [r.department] }] : []), ...(conditions ?? [])],
+        message: r.message, watcherUserIds: r.watcherUserIds, watcherGroupIds: r.watcherGroupIds,
+        steps: r.steps.map((s, i) => ({ beside: i > 0 && s.sequence === r.steps[i - 1].sequence, stepType: s.stepType as StepKey, stepLabel: s.stepLabel, approverUserIds: s.approverUserIds.length ? s.approverUserIds : s.assignedUserId ? [s.assignedUserId] : [], approverGroupIds: s.approverGroupIds, approverMode: s.approverMode === "ALL" ? "ALL" as const : "ANY" as const })) };
+    })} />;
 }
 
 async function QuestionsTab({ org }: { org: Workspace }) {
@@ -104,17 +150,22 @@ async function ListsTab({ org, list }: { org: Workspace; list?: string }) {
   const counts = await prisma.lookup.groupBy({ by: ["type"], where: { organizationId: org.id }, _count: true }), found = new Map(counts.map(c => [c.type, c._count]));
   const wanted = list && /^[A-Z0-9_]{2,40}$/.test(list) ? list : "CATEGORY";
   const types = [...new Set([...Object.keys(LISTS), ...[...found.keys()].sort(), wanted])];
-  const entries = await prisma.lookup.findMany({ where: { organizationId: org.id, type: wanted }, orderBy: [{ sortOrder: "asc" }, { label: "asc" }], select: { id: true, code: true, label: true, parentCode: true } });
-  return <Lists types={types.map(type => ({ type, count: found.get(type) ?? 0 }))} list={wanted} entries={entries} />;
+  const entries = await prisma.lookup.findMany({ where: { organizationId: org.id, type: wanted }, orderBy: [{ sortOrder: "asc" }, { label: "asc" }], select: { id: true, code: true, label: true, parentCode: true, reviewers: true } });
+  // Somebody can only be asked to review what a request is booked with.
+  const reviewable = ["CATEGORY", "DEPARTMENT", "COST_CENTER"].includes(wanted) || !!await prisma.coaSegment.findFirst({ where: { linkedLookupType: wanted, chartOfAccount: { organizationId: org.id } }, select: { id: true } });
+  return <Lists key={wanted} types={types.map(type => ({ type, count: found.get(type) ?? 0 }))} list={wanted} reviewable={reviewable} team={await teamOf(org.id)} entries={entries.map(e => ({ ...e, reviewers: readReviewers(e.reviewers) }))} />;
 }
 
+/** How many codes of one part the page lists. More can be found on the lists page, which has a search of its own. */
+const CODES = 500;
 async function CodesTab({ org }: { org: Workspace }) {
   const active = { where: { isActive: true } };
-  const [charts, types, currency] = await Promise.all([
-    prisma.chartOfAccount.findMany({ where: { organizationId: org.id }, orderBy: { name: "asc" }, include: { segments: { orderBy: { position: "asc" }, include: { _count: { select: { values: active } }, values: { ...active, orderBy: { code: "asc" }, take: 500, select: { id: true, code: true, description: true } } } } } }),
-    prisma.lookup.groupBy({ by: ["type"], where: { organizationId: org.id, active: true }, orderBy: { type: "asc" }, _count: true }), workspaceCurrency(org.id),
+  const [charts, types, currency, team] = await Promise.all([
+    prisma.chartOfAccount.findMany({ where: { organizationId: org.id }, orderBy: { name: "asc" }, include: { segments: { orderBy: { position: "asc" }, include: { _count: { select: { values: active } }, values: { ...active, orderBy: { code: "asc" }, take: CODES, select: { id: true, code: true, description: true, reviewers: true } } } } } }),
+    prisma.lookup.groupBy({ by: ["type"], where: { organizationId: org.id, active: true }, orderBy: { type: "asc" }, _count: true }), workspaceCurrency(org.id), teamOf(org.id),
   ]);
-  return <Codes currency={currency} lists={types.map(t => t.type)} charts={charts.map(c => ({ id: c.id, name: c.name, code: c.code, currency: c.currency, companyCode: c.companyCode, isActive: c.isActive, parts: c.segments.map(s => ({ id: s.id, name: s.name, isRequired: s.isRequired, linkedLookupType: s.linkedLookupType, count: s.linkedLookupType ? types.find(t => t.type === s.linkedLookupType)?._count ?? 0 : s._count.values, values: s.values })) }))} />;
+  const linked = [...new Set(charts.flatMap(c => c.segments.flatMap(s => s.linkedLookupType ?? [])))], listed = new Map(await Promise.all(linked.map(async type => [type, await prisma.lookup.findMany({ where: { organizationId: org.id, type, active: true }, orderBy: [{ sortOrder: "asc" }, { code: "asc" }], take: CODES, select: { id: true, code: true, label: true, reviewers: true } })] as const)));
+  return <Codes currency={currency} team={team} lists={types.map(t => t.type)} charts={charts.map(c => ({ id: c.id, name: c.name, code: c.code, currency: c.currency, companyCode: c.companyCode, isActive: c.isActive, reviewers: readReviewers(c.reviewers), parts: c.segments.map(s => ({ id: s.id, name: s.name, isRequired: s.isRequired, linkedLookupType: s.linkedLookupType, count: s.linkedLookupType ? types.find(t => t.type === s.linkedLookupType)?._count ?? 0 : s._count.values, values: s.linkedLookupType ? listed.get(s.linkedLookupType)!.map(e => ({ ...e, reviewers: readReviewers(e.reviewers) })) : s.values.map(v => ({ id: v.id, code: v.code, label: v.description, reviewers: readReviewers(v.reviewers) })) })) }))} />;
 }
 
 async function CatalogsTab({ org, opened }: { org: Workspace; opened?: string }) {

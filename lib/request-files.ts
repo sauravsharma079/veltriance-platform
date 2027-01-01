@@ -17,7 +17,7 @@ export async function requestFiles(id: string) {
   const a = await orgAccess({ roles: ["REQUESTOR", "APPROVER", "PROCUREMENT", "ADMIN"], module: "INTAKE_TO_PO" });
   if ("error" in a) return { error: a.error! };
   const [request, covering] = await Promise.all([
-    prisma.requisition.findFirst({ where: { id, organizationId: a.org.id }, select: { id: true, requisitionNumber: true, requestorId: true, status: true, approvalSteps: { select: { stepType: true, approverId: true, sequence: true, status: true } } } }),
+    prisma.requisition.findFirst({ where: { id, organizationId: a.org.id }, select: { id: true, requisitionNumber: true, requestorId: true, status: true, watchers: { select: { userId: true } }, approvalSteps: { select: { stepType: true, approverId: true, sequence: true, status: true } } } }),
     activeDelegators(a.profile.id),
   ]);
   if (!request || !canSeeRequisition(request, a.profile, covering)) return { error: NextResponse.json({ error: "Not found" }, { status: 404 }) };

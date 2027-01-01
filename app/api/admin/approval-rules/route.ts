@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { failed } from "@/lib/api-error";
-import { ruleSchema, stepRows } from "@/lib/approval-rule-schema";
+import { refsOf, ruleSchema, stepRows } from "@/lib/approval-rule-schema";
 import { logAudit } from "@/lib/audit";
 import { problem } from "@/lib/errors";
 import { orgAccess } from "@/lib/org-access";
@@ -16,11 +16,11 @@ export async function POST(req: NextRequest) {
     const parsed = ruleSchema.safeParse(await req.json().catch(() => null));
     if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
     const { steps, ...data } = parsed.data, organizationId = a.org.id;
-    const outside = await outsideWorkspace(organizationId, { users: steps.flatMap(s => s.approverUserIds) });
+    const outside = await outsideWorkspace(organizationId, refsOf(parsed.data));
     if (outside) return NextResponse.json({ error: outside }, { status: 422 });
     const last = await prisma.approvalRule.aggregate({ where: { organizationId }, _max: { priority: true } });
     const rule = await prisma.approvalRule.create({ data: { ...data, organizationId, module: "REQUISITION", priority: (last._max.priority ?? 0) + 1, steps: { create: stepRows(steps) } }, include: { steps: true } });
-    await logAudit({ organizationId, userId: a.profile.id, userName: a.profile.name, action: "CREATED", entity: "APPROVAL_RULE", entityId: rule.id, entityLabel: rule.name });
+    await logAudit({ organizationId, userId: a.profile.id, userName: a.profile.name, action: "CREATED", entity: "APPROVAL_RULE", entityId: rule.id, entityLabel: rule.name, details: { kind: rule.kind } });
     return NextResponse.json({ rule }, { status: 201 });
   } catch (e) { return failed("admin/approval-rules POST", e); }
 }
