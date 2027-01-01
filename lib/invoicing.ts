@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import type { Invoice } from "@prisma/client";
+import { greeting } from "@/lib/supplier-sites";
 import { prisma } from "@/lib/prisma";
 import { wake } from "@/lib/agents/events";
 import { codesOf, withCodes } from "@/lib/account-codes";
@@ -138,9 +139,12 @@ export async function createInvoice(i: CreateInvoiceInput): Promise<Result> {
 }
 
 /** Suppliers who sent the invoice themselves hear what happened to it. A failed email never undoes the decision. */
-async function tellSupplier(inv: { source: string; supplier: { contactEmail: string | null; contactName: string | null } }, subject: string, text: string) {
-  if (inv.source !== "SUPPLIER" || !inv.supplier.contactEmail) return;
-  const r = await sendEmail({ to: inv.supplier.contactEmail, subject, text: `Dear ${inv.supplier.contactName ?? "Supplier"},\n\n${text}` });
+async function tellSupplier(inv: { source: string; purchaseOrderId: string | null; supplier: { contactEmail: string | null; contactName: string | null } }, subject: string, text: string) {
+  if (inv.source !== "SUPPLIER") return;
+  // The site that had the order sent the invoice, so that's who hears back.
+  const site = inv.purchaseOrderId ? (await prisma.purchaseOrder.findUnique({ where: { id: inv.purchaseOrderId }, select: { site: { select: { contactName: true, contactEmail: true } } } }))?.site : null, to = site?.contactEmail ?? inv.supplier.contactEmail;
+  if (!to) return;
+  const r = await sendEmail({ to, subject, text: `Dear ${greeting(inv.supplier, site)},\n\n${text}` });
   if (r.sent === false) console.error("[invoice] supplier not told:", r.reason);
 }
 

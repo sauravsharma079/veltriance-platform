@@ -168,6 +168,46 @@ enum SupplierStatus {
   INACTIVE
 }
 
+/// One of the places a supplier works from. The supplier is who is approved, assessed and contracted; a site is where orders
+/// go. A supplier with a single location has none of these. Whatever is empty here comes from the supplier.
+model SupplierSite {
+  id             String    @id @default(uuid())
+  organizationId String
+  supplierId     String
+  supplier       Supplier  @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  name           String
+  code           String?
+  // The supplier's own address and contact, made when a second site is added. Its address is edited on the supplier.
+  isMain         Boolean   @default(false)
+  takesOrders    Boolean   @default(true)
+  shipsGoods     Boolean   @default(false)
+  // False once a site is no longer ordered from. Orders already placed with it carry on.
+  active         Boolean   @default(true)
+  stoppedReason  String?
+  addressLine1   String?
+  addressLine2   String?
+  city           String?
+  state          String?
+  postalCode     String?
+  country        String?
+  contactName    String?
+  contactEmail   String?
+  contactPhone   String?
+  poTransmissionMethod PORoutingMethod?
+  cxmlEndpoint   String?
+  paymentTerms   String?
+  currency       String?
+  taxId          String?   // where each site is registered for tax separately, such as a GST number for each state
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  requisitionLines RequisitionLineItem[]
+  purchaseOrders   PurchaseOrder[]
+
+  @@unique([supplierId, name])
+  @@index([organizationId])
+}
+
 enum SupplierOnboardingStage {
   REGISTRATION
   VALIDATION
@@ -282,6 +322,7 @@ model Supplier {
   documents          SupplierDocument[]
   messages           SupplierMessage[]
   onboardingProfile  SupplierOnboardingProfile?
+  sites              SupplierSite[]
 
   @@index([status])
   @@index([category])
@@ -612,6 +653,9 @@ model RequisitionLineItem {
   requisition         Requisition @relation(fields: [requisitionId], references: [id], onDelete: Cascade)
   supplierId          String?
   supplier            Supplier?   @relation(fields: [supplierId], references: [id])
+  // Which of the supplier's sites it's ordered from. Empty when they have only one, or when it hasn't been settled.
+  siteId              String?
+  site                SupplierSite? @relation(fields: [siteId], references: [id])
   description         String
   partNumber          String?
   category            String?
@@ -769,6 +813,8 @@ model PurchaseOrder {
   requisition      Requisition?    @relation(fields: [requisitionId], references: [id])
   supplierId       String?
   supplier         Supplier?       @relation(fields: [supplierId], references: [id])
+  siteId           String?         // the supplier's site this order is placed with
+  site             SupplierSite?   @relation(fields: [siteId], references: [id])
   createdById      String
   createdBy        User            @relation("POCreatedBy", fields: [createdById], references: [id])
   status           POStatus        @default(DRAFT)
@@ -804,6 +850,7 @@ model PurchaseOrder {
   @@index([organizationId])
   @@index([status])
   @@index([requisitionId])
+  @@index([siteId])
   @@unique([organizationId, poNumber])
   receipts         GoodsReceipt[]
   invoices         Invoice[]

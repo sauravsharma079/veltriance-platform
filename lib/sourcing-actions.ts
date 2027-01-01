@@ -13,6 +13,8 @@ import { askAboutHigherOrder } from "@/lib/award-approval";
 import { mayRelease } from "@/lib/intake/release";
 import { approvalOf, WITH_APPROVAL } from "@/lib/order-approval";
 import { sendPurchaseOrder } from "@/lib/po-send";
+import { orderDetails, siteProblem } from "@/lib/supplier-sites";
+import { settle, sitesOf } from "@/lib/supplier-sites-server";
 import { registerNewVendor, vendorReadiness } from "@/lib/vendors";
 import { type Held, tellRequester } from "@/lib/requester-notify";
 
@@ -188,6 +190,10 @@ export async function createPoFromAward(opts: Actor & { id: string }): Promise<R
   if (readiness.ready === false) return { status: 422, json: { error: readiness.reason } };
 
   const bid = winner.bid;
+  // The order goes to whoever quoted. If that was one of their sites, it is that site's order.
+  const places = await sitesOf(org.id, [poSupplier.id]), theirs = places.get(poSupplier.id)?.sites ?? [];
+  const quoted = theirs.find(s => !siteProblem(s) && s.contactEmail?.toLowerCase() === winner.email.toLowerCase()) ?? theirs.find(s => s.isMain);
+  const site = settle(places, poSupplier.id, quoted?.id, event.deliveryLocation), details = orderDetails(poSupplier, site);
   // A sourcing event that began as a requisition raises the PO for that requisition (once), closing the loop.
   const linkReq = event.requisitionId && !(await prisma.purchaseOrder.findFirst({ where: { requisitionId: event.requisitionId }, select: { id: true } })) ? event.requisitionId : undefined;
   const coded = event.requisitionId ? await prisma.requisition.findFirst({ where: { id: event.requisitionId, organizationId: org.id }, select: { ...CODED_REQUEST, requiredDate: true, lineItems: true } }) : null;
@@ -202,8 +208,7 @@ export async function createPoFromAward(opts: Actor & { id: string }): Promise<R
           chartOfAccountId: coded?.chartOfAccountId ?? undefined, glCoding: (coded?.glCoding as Prisma.InputJsonValue) ?? undefined,
           currency: event.currency, subtotal: bid.totalAmount, taxAmount: 0, totalAmount: bid.totalAmount,
           deliveryAddress: event.deliveryLocation, expectedDelivery: dueDate(needed, asked.map(l => l ?? {})) ?? undefined,
-          routingMethod: winner.supplier!.poTransmissionMethod ?? "EMAIL", cxmlEndpoint: winner.supplier!.cxmlEndpoint ?? undefined,
-          supplierEmail: winner.email, paymentTerms: bid.paymentTerms ?? winner.supplier!.paymentTerms ?? undefined,
+          ...details, siteId: site?.id, supplierEmail: winner.email, paymentTerms: bid.paymentTerms ?? details.paymentTerms,
           notes: `Awarded from ${event.eventNumber}: ${event.title}`, // The supplier reads this, so why they were chosen stays on the sourcing event.
           lineItems: {
             create: inOrder(event.items).map((it, i) => {

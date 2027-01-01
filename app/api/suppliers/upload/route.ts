@@ -18,7 +18,7 @@ export async function POST(req: NextRequest) {
   if (!heads.hasName) return NextResponse.json({ error: 'There\'s no "name" column. The first row has to be headings, and one of them has to be "name".' }, { status: 422 });
   try {
     const checked = await checkAgainstFile(a.org.id, rows);
-    if (!submit) return NextResponse.json({ ...heads, rows: checked.map(({ line, name, result, why }) => ({ line, name, result, why })) });
+    if (!submit) return NextResponse.json({ ...heads, rows: checked.map(({ line, name, result, why, row }) => ({ line, name, result, why, ...(result === "site" && { site: row!.site, of: row!.siteOf }) })) });
     const r = await submitUpload({ org: a.org, actor: a.profile, fileName, checked, origin: new URL(req.url).origin });
     return r.ok === false ? NextResponse.json({ error: r.error }, { status: r.status }) : NextResponse.json(r.value, { status: 201 });
   } catch (e) { return failed("suppliers/upload POST", e); }

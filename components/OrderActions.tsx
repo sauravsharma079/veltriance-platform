@@ -5,31 +5,41 @@ import { Err, Field, field, primary, secondary } from "@/components/FormParts";
 import { useAction } from "@/components/useAction";
 import { money } from "@/lib/format";
 import { howMuch } from "@/lib/lines";
+import { SitePick } from "@/components/SitePick";
+import { orderDetails, suggestSite, withSite, type Contactable, type SiteChoice } from "@/lib/supplier-sites";
 
-export type SupplierOption = { id: string; name: string; email: string | null; terms: string | null; endpoint: string | null; ready: boolean };
-type Draft = { id: string; supplierId: string | null; supplierEmail: string | null; paymentTerms: string | null; deliveryAddress: string | null; notes: string | null; expectedDelivery: string | null; cxmlEndpoint: string | null; routingMethod: string };
+export type SupplierOption = Contactable & { id: string; name: string; ready: boolean };
+type Draft = { id: string; supplierId: string | null; siteId: string | null; supplierEmail: string | null; paymentTerms: string | null; deliveryAddress: string | null; notes: string | null; expectedDelivery: string | null; cxmlEndpoint: string | null; routingMethod: string };
 
 /** Everything needed to get a draft out of the door. What's typed is always saved before it's sent. */
-export function SendOrder({ po, suppliers, fixedSupplier }: { po: Draft; suppliers: SupplierOption[]; /** The approvers agreed to this supplier in particular. */ fixedSupplier?: boolean }) {
+export function SendOrder({ po, suppliers, choices, fixedSupplier }: { po: Draft; suppliers: SupplierOption[]; choices: Record<string, SiteChoice>; /** The approvers agreed to this supplier in particular. */ fixedSupplier?: boolean }) {
   const { run, error, busy, sending } = useAction();
   const [supplierId, setSupplierId] = useState(po.supplierId ?? "");
-  const [f, setF] = useState({ email: po.supplierEmail ?? suppliers.find(s => s.id === po.supplierId)?.email ?? "", terms: po.paymentTerms ?? "", address: po.deliveryAddress ?? "", date: po.expectedDelivery ?? "", notes: po.notes ?? "", endpoint: po.cxmlEndpoint ?? "" });
+  const [f, setF] = useState({ email: po.supplierEmail ?? suppliers.find(s => s.id === po.supplierId)?.contactEmail ?? "", terms: po.paymentTerms ?? "", address: po.deliveryAddress ?? "", date: po.expectedDelivery ?? "", notes: po.notes ?? "", endpoint: po.cxmlEndpoint ?? "" });
   const [method, setMethod] = useState(po.routingMethod);
   const [saved, setSaved] = useState(false);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => { setSaved(false); setF({ ...f, [k]: e.target.value }); };
-  const chosen = suppliers.find(s => s.id === supplierId);
+  const chosen = suppliers.find(s => s.id === supplierId), choice = choices[supplierId], [siteId, setSiteId] = useState(po.siteId ?? "");
+  const site = choice?.sites.find(s => s.id === siteId), pick = !!choice && (choice.sites.length > 1 || (!!siteId && !site));
 
   function choose(id: string) {
-    const s = suppliers.find(x => x.id === id); setSaved(false); setSupplierId(id);
-    if (s) setF({ ...f, email: s.email ?? "", terms: s.terms ?? f.terms, endpoint: s.endpoint ?? "" });
+    setSupplierId(id); take(id, choices[id] ? suggestSite(choices[id].sites, { deliverTo: f.address, past: choices[id].past })?.site.id ?? "" : "");
   }
-  const save = { url: `/api/purchase-orders/${po.id}`, method: "PATCH", body: { ...(supplierId && { supplierId }), supplierEmail: f.email.trim() || null, paymentTerms: f.terms.trim() || null, deliveryAddress: f.address.trim() || null, notes: f.notes.trim() || null, expectedDelivery: f.date || null, cxmlEndpoint: f.endpoint.trim() || null } };
-  const missing = !supplierId ? "Choose a supplier to send this order." : method === "EMAIL" && !f.email.trim() ? "Add the supplier's email address to send it." : method === "CXML" && !f.endpoint.trim() ? "Add the supplier's cXML address to send it." : chosen && !chosen.ready ? `${chosen.name} hasn't finished onboarding, so the order can be saved but not sent yet.` : null;
+  /** Where the order goes and on what terms follow from the supplier and, if they have several, the site. */
+  function take(supplier: string, to: string) {
+    const s = suppliers.find(x => x.id === supplier); setSaved(false); setSiteId(to);
+    if (!s) return;
+    const d = orderDetails(s, choices[supplier]?.sites.find(x => x.id === to) as Contactable | undefined);
+    setF({ ...f, email: d.supplierEmail ?? "", terms: d.paymentTerms ?? f.terms, endpoint: d.cxmlEndpoint ?? "" }); setMethod(d.routingMethod);
+  }
+  const save = { url: `/api/purchase-orders/${po.id}`, method: "PATCH", body: { ...(supplierId && { supplierId }), ...(site && { siteId }), supplierEmail: f.email.trim() || null, paymentTerms: f.terms.trim() || null, deliveryAddress: f.address.trim() || null, notes: f.notes.trim() || null, expectedDelivery: f.date || null, cxmlEndpoint: f.endpoint.trim() || null } };
+  const missing = !supplierId ? "Choose a supplier to send this order." : pick && !site ? `Choose which ${chosen?.name ?? "supplier"} site this goes to.` : method === "EMAIL" && !f.email.trim() ? "Add the supplier's email address to send it." : method === "CXML" && !f.endpoint.trim() ? "Add the supplier's cXML address to send it." : chosen && !chosen.ready ? `${chosen.name} hasn't finished onboarding, so the order can be saved but not sent yet.` : null;
 
   return (
     <div className="mt-4">
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Supplier"><select value={supplierId} disabled={fixedSupplier} onChange={e => choose(e.target.value)} className={field}><option value="" disabled>Choose a supplier</option>{suppliers.map(s => <option key={s.id} value={s.id}>{s.name}{s.ready ? "" : " (onboarding)"}</option>)}</select></Field>
+        {pick && <SitePick choice={choice} value={siteId} onChange={id => take(supplierId, id)} deliverTo={f.address} follow={false} />}
         <Field label="How to send it"><select value={method} onChange={e => setMethod(e.target.value)} className={field}><option value="EMAIL">Email</option><option value="CXML">cXML, straight to their system</option><option value="MANUAL">I&apos;ve already sent it myself</option></select></Field>
         {method === "EMAIL" && <Field label="Supplier's email" wide><input type="email" value={f.email} onChange={set("email")} className={field} /></Field>}
         {method === "CXML" && <Field label="Supplier's cXML address" wide><input type="url" value={f.endpoint} onChange={set("endpoint")} placeholder="https://" className={field} /></Field>}
@@ -41,7 +51,7 @@ export function SendOrder({ po, suppliers, fixedSupplier }: { po: Draft; supplie
       <Err>{error}</Err>
       {missing && <p className="mt-4 text-sm text-gray-600">{missing}</p>}
       <div className="mt-4 flex flex-wrap items-center gap-2.5">
-        <button disabled={busy || !!missing} onClick={() => run("send", save, { url: `/api/purchase-orders/${po.id}/send`, body: { method, ...(method === "EMAIL" && { supplierEmail: f.email.trim() }) } })} className={primary}>{sending === "send" ? "Sending…" : method === "MANUAL" ? "Mark as sent" : chosen ? `Send to ${chosen.name}` : "Send order"}</button>
+        <button disabled={busy || !!missing} onClick={() => run("send", save, { url: `/api/purchase-orders/${po.id}/send`, body: { method, ...(method === "EMAIL" && { supplierEmail: f.email.trim() }) } })} className={primary}>{sending === "send" ? "Sending…" : method === "MANUAL" ? "Mark as sent" : chosen ? `Send to ${withSite(chosen.name, pick ? site : null)}` : "Send order"}</button>
         <button disabled={busy} onClick={async () => setSaved(!!(await run("save", save)))} className={secondary}>{sending === "save" ? "Saving…" : "Save for later"}</button>
         {saved && !error && <span role="status" className="text-sm text-good">Saved</span>}
       </div>

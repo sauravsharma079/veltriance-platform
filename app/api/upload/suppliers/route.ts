@@ -16,8 +16,8 @@ export async function POST(req: NextRequest) {
   try {
     const checked = await addFromApi(a.ctx.organizationId, rows.map((cells, i) => ({ line: i + 1, cells })));
     const n = (r: string) => checked.filter(c => c.result === r).length;
-    const results = { created: n("new"), skipped: n("duplicate"), errors: checked.filter(c => c.why).map(c => `Row ${c.line}${c.name ? ` "${c.name}"` : ""} skipped: ${c.why}`) };
-    await logAudit({ organizationId: a.ctx.organizationId, userName: a.ctx.clientName, action: "UPLOADED", entity: "SUPPLIER", details: { created: results.created, skipped: results.skipped, total: rows.length } });
+    const results = { created: n("new"), ...(n("site") && { sites: n("site") }), skipped: n("duplicate"), errors: checked.filter(c => c.why).map(c => `Row ${c.line}${c.name ? ` "${c.name}"` : ""} skipped: ${c.why}`) };
+    await logAudit({ organizationId: a.ctx.organizationId, userName: a.ctx.clientName, action: "UPLOADED", entity: "SUPPLIER", details: { created: results.created, ...(n("site") && { sites: n("site") }), skipped: results.skipped, total: rows.length } });
     return NextResponse.json(results);
   } catch (e) { return failed("upload/suppliers POST", e); }
 }

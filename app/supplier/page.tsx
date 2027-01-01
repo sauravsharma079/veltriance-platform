@@ -8,9 +8,9 @@ import { mayAttach } from "@/lib/invoice-rules";
 import { request } from "@/lib/request";
 import { CouldntLoad } from "@/components/LoadProblem";
 
-type PO = { id: string; poNumber: string; status: string; currency: string; totalAmount: string; expectedDelivery: string | null };
+type PO = { id: string; poNumber: string; status: string; currency: string; totalAmount: string; expectedDelivery: string | null; site: { name: string } | null };
 type Inv = { id: string; invoiceNumber: string; status: string; currency: string; totalAmount: string; dueDate: string | null; paidAt: string | null; paymentReference: string | null; rejectionReason: string | null; mine: boolean; hasFile: boolean; purchaseOrder: { poNumber: string } | null };
-type Data = { supplier: string; buyer: string; email: string; purchaseOrders: PO[]; invoices: Inv[] };
+type Data = { supplier: string; sites: string[] | null; buyer: string; email: string; purchaseOrders: PO[]; invoices: Inv[] };
 
 const INV_LABEL: Record<string, string> = { RECEIVED: "Received", MATCHED: "Being approved", EXCEPTION: "Needs attention", APPROVED: "Approved for payment", PAID: "Paid", REJECTED: "Rejected" };
 const PO_LABEL: Record<string, string> = { SENT: "Needs your confirmation", ACKNOWLEDGED: "Confirmed", PARTIALLY_RECEIVED: "Partly delivered", RECEIVED: "Delivered", CLOSED: "Closed", CANCELLED: "Cancelled" };
@@ -73,7 +73,7 @@ function Portal() {
   return (
     <div className="min-h-screen bg-canvas"><div className="max-w-3xl mx-auto px-5 py-8">
       <div className="flex justify-between items-start mb-6">
-        <div><p className="text-xs text-gray-400">Supplier portal · {d.buyer}</p><h1 className="text-2xl font-semibold text-gray-900">{d.supplier}</h1></div>
+        <div><p className="text-xs text-gray-400">Supplier portal · {d.buyer}</p><h1 className="text-2xl font-semibold text-gray-900">{d.supplier}</h1>{d.sites && <p className="mt-0.5 text-sm text-gray-500">{d.sites.join(" and ")}</p>}</div>
         <button onClick={logout} className="text-xs text-gray-500 underline">Sign out</button>
       </div>
       {todo.length > 0 && <div className="bg-amber-50 border border-amber-200 text-amber-900 text-sm rounded-xl px-4 py-3 mb-6">{todo.length} order{todo.length > 1 ? "s" : ""} waiting for your confirmation.</div>}
@@ -82,7 +82,7 @@ function Portal() {
       {d.purchaseOrders.length === 0 ? <p className="text-sm text-gray-400 mb-6">No orders yet.</p> : (
         <div className="bg-white border border-gray-300 rounded-xl divide-y divide-gray-100 mb-8">{d.purchaseOrders.map(p => (
           <Link key={p.id} href={`/supplier/po/${p.id}`} className="px-4 py-3 flex justify-between items-center hover:bg-gray-50 text-sm">
-            <span><span className="font-medium text-gray-900">{p.poNumber}</span><span className="text-gray-400 ml-3">{money(p.totalAmount, p.currency)}</span></span>
+            <span><span className="font-medium text-gray-900">{p.poNumber}</span><span className="text-gray-400 ml-3">{money(p.totalAmount, p.currency)}</span>{p.site && !(d.sites?.length === 1) && <span className="block text-gray-500">{p.site.name}</span>}</span>
             <span className={p.status === "SENT" ? "text-amber-700 font-medium" : "text-gray-500"}>{PO_LABEL[p.status] ?? p.status}</span>
           </Link>))}</div>)}
 

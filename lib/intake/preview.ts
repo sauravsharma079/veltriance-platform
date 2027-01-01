@@ -5,6 +5,7 @@ import { approvalRows, currentManager, nobodyCanApprove, NOBODY_ELSE, SOLE_ADMIN
 import { onboardingPromise, onboardingStart } from "@/lib/intake/onboarding";
 import type { Prepared } from "@/lib/intake/submission";
 import { OPEN_TO, STAGE } from "@/lib/requisition-journey";
+import { MAIN } from "@/lib/supplier-sites";
 
 export type Preview = {
   total: number; currency: string;
@@ -41,7 +42,8 @@ export async function previewOf(org: Organization, profile: Pick<User, "id" | "m
   if (decision.requireSourcing) steps.push({ title: "Suppliers quote", detail: "Procurement picks the best offer" });
   else if (r.unpriced) steps.push({ title: "Procurement confirms the price", detail: "Then they send the order" });
   else if (!chosen) steps.push({ title: "Procurement picks a supplier", detail: "Then they send the order" });
-  steps.push({ title: "Order goes to the supplier", detail: decision.requireSourcing || r.unpriced || !chosen ? undefined : "Sent by itself, and you're told" });
+  const to = decision.requireSourcing || !chosen ? [] : r.sites.map(s => `${s.supplier}, ${s.site === MAIN ? "main site" : s.site}`);
+  steps.push({ title: to.length > 1 ? "Orders go to the supplier" : "Order goes to the supplier", detail: [to.length > 0 && `To ${to.join(" and ")}.`, !(decision.requireSourcing || r.unpriced || !chosen) && `Sent by ${to.length > 1 ? "themselves" : "itself"}, and you're told${to.length ? "." : ""}`].filter(Boolean).join(" ") || undefined });
   return {
     total: r.total, currency: r.data.currency, steps, warnings: [...(stuck ? [profile.role === "ADMIN" ? SOLE_ADMIN : NOBODY_ELSE] : []), ...r.similar.map(x => `${x.name} looks like ${x.onFile.join(" or ")}, who ${x.onFile.length > 1 ? "are" : "is"} already on file. Choose them instead if that's who you mean.`), ...decision.flags.map(f => f.message)],
     notes: decision.notes.filter(n => /budget/i.test(n)),

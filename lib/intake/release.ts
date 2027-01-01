@@ -2,6 +2,8 @@ import { prisma } from "@/lib/prisma";
 import { isDirect } from "@/lib/order-approval";
 import { sendPurchaseOrder } from "@/lib/po-send";
 import { tellRequester } from "@/lib/requester-notify";
+import { orderDetails } from "@/lib/supplier-sites";
+import { settle, sitesOf } from "@/lib/supplier-sites-server";
 
 type HeldOrder = { totalAmount: unknown; /** What someone has since agreed to, if it's more than the request said. */ approvedTotal?: unknown; requisition: { totalAmount: unknown } | null; lineItems: { lineTotal: unknown }[] };
 
@@ -35,12 +37,14 @@ export async function releaseHeldOrders(opts: { organizationId: string; supplier
     where: { organizationId, supplierId, status: "DRAFT", requisition: { sourcingEventId: null, status: { in: ["APPROVED", "PO_CREATED"] } } },
     include: { lineItems: { select: { lineTotal: true } }, requisition: { select: { id: true, requisitionNumber: true, title: true, totalAmount: true, customFieldAnswers: true, requestor: { select: { name: true, email: true } } } } }, orderBy: { createdAt: "asc" }, take: 50,
   });
+  const places = held.length ? await sitesOf(organizationId, [supplierId]) : new Map();
   for (const o of held) {
     // Whoever wrote this one said they'd send it themselves.
     if (o.routingMethod === "MANUAL" && isDirect(o.requisition?.customFieldAnswers)) { left++; continue; }
     if (!mayRelease(o)) { left++; continue; }
     // Onboarding may have corrected the address or terms copied when the order was drawn up.
-    await prisma.purchaseOrder.update({ where: { id: o.id }, data: { supplierEmail: supplier.contactEmail, paymentTerms: o.paymentTerms ?? supplier.paymentTerms, routingMethod: supplier.poTransmissionMethod ?? o.routingMethod, cxmlEndpoint: supplier.cxmlEndpoint ?? o.cxmlEndpoint } });
+    const site = settle(places, supplierId, o.siteId, o.deliveryAddress), d = orderDetails(supplier, site);
+    await prisma.purchaseOrder.update({ where: { id: o.id }, data: { siteId: site?.id ?? null, supplierEmail: d.supplierEmail, paymentTerms: o.paymentTerms ?? d.paymentTerms, routingMethod: site?.poTransmissionMethod ?? supplier.poTransmissionMethod ?? o.routingMethod, cxmlEndpoint: d.cxmlEndpoint ?? o.cxmlEndpoint } });
     const r = await sendPurchaseOrder({ poId: o.id, organizationId, actorName: "Ocriwa (sent once the supplier was approved)" });
     if ("error" in r) { left++; console.error("[release] order not sent, left as DRAFT:", r.error); continue; }
     sent++;

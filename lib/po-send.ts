@@ -6,6 +6,7 @@ import { sendEmail } from "@/lib/email";
 import { money } from "@/lib/format";
 import { chargeFor, howMuch, LINE_ORDER, termsOf } from "@/lib/lines";
 import { sendBlocker, WITH_APPROVAL } from "@/lib/order-approval";
+import { greeting, MAIN, siteProblem, withSite } from "@/lib/supplier-sites";
 import { vendorReadiness } from "@/lib/vendors";
 
 type SupabaseClient = Awaited<ReturnType<typeof createClient>>;
@@ -38,6 +39,7 @@ export async function sendPurchaseOrder(opts: {
     where: { id: poId },
     include: {
       supplier: true,
+      site: true,
       lineItems: { orderBy: LINE_ORDER },
       organization: { select: { name: true } },
       requisition: WITH_APPROVAL.requisition,
@@ -55,6 +57,9 @@ export async function sendPurchaseOrder(opts: {
     const ready = vendorReadiness(po.supplier);
     if (ready.ready === false) return { error: ready.reason, status: 422 };
   }
+  // A site that has been stopped takes nothing new. Changes to what it already has still reach it.
+  const closed = isChangeOrder ? null : siteProblem(po.site);
+  if (closed) return { error: closed, status: 422 };
 
   const method = opts.method ?? po.routingMethod;
   const actorName = opts.actorName ?? "Procurement";
@@ -64,7 +69,7 @@ export async function sendPurchaseOrder(opts: {
 
   // ── EMAIL routing ───────────────────────────────────────────────────────
   if (method === "EMAIL") {
-    const toEmail = opts.supplierEmailOverride ?? po.supplierEmail ?? po.supplier?.contactEmail;
+    const toEmail = opts.supplierEmailOverride ?? po.supplierEmail ?? po.site?.contactEmail ?? po.supplier?.contactEmail;
     if (!toEmail) return { error: "No supplier email address on file. Add one before sending.", status: 422 };
 
     const linesSummary = po.lineItems
@@ -72,11 +77,11 @@ export async function sendPurchaseOrder(opts: {
       .join("\n");
 
     const emailBody = `
-Dear ${po.supplier?.contactName ?? "Supplier"},
+Dear ${greeting(po.supplier, po.site)},
 
 ${orderLabel} has been issued by ${po.organization.name}.
 
-PO Number: ${po.poNumber}${isChangeOrder ? `\nChange Order: #${po.changeOrderNumber + 1}` : ""}
+PO Number: ${po.poNumber}${isChangeOrder ? `\nChange Order: #${po.changeOrderNumber + 1}` : ""}${po.site && po.site.name !== MAIN && po.supplier ? `\nFor:       ${withSite(po.supplier.name, po.site)}` : ""}
 Currency:  ${po.currency}
 Total:     ${money(Number(po.totalAmount), po.currency)}
 Payment Terms: ${po.paymentTerms ?? "Standard"}
@@ -107,7 +112,7 @@ ${opts.unsigned ? "" : `${actorName}\n`}${po.organization.name}
 
   // ── cXML routing ────────────────────────────────────────────────────────
   else if (method === "CXML") {
-    const endpoint = po.cxmlEndpoint ?? po.supplier?.cxmlEndpoint ?? po.supplier?.website;
+    const endpoint = po.cxmlEndpoint ?? po.site?.cxmlEndpoint ?? po.supplier?.cxmlEndpoint ?? po.supplier?.website;
     if (!endpoint) return { error: "No cXML endpoint configured for this PO or supplier.", status: 422 };
 
     const cxmlPayload = buildCxmlOrderRequest(po, isChangeOrder ?? false);
@@ -157,6 +162,7 @@ function buildCxmlOrderRequest(po: {
   deliveryAddress: string | null;
   notes: string | null;
   supplier: { name: string; contactEmail: string | null } | null;
+  site: { name: string; code: string | null } | null;
   organization: { name: string };
   lineItems: Array<{ description: string; quantity: unknown; unitPrice: unknown; lineTotal: unknown; glAccount: string | null; itemType: string; pricingType: string; unit: string | null; startDate: Date | null; endDate: Date | null; scope: string | null }>;
 }, isChangeOrder: boolean): string {
@@ -191,7 +197,8 @@ function buildCxmlOrderRequest(po: {
         <ShipTo><Address><Name xml:lang="en">${escapeXml(po.deliveryAddress ?? "")}</Name></Address></ShipTo>
         <BillTo><Address><Name xml:lang="en">${escapeXml(po.organization.name)}</Name></Address></BillTo>
         <Payment><PCard number="" expiration=""/></Payment>
-        <Comments>${escapeXml(po.notes ?? "")}</Comments>
+        <Comments>${escapeXml(po.notes ?? "")}</Comments>${po.site ? `
+        <Extrinsic name="SupplierSite">${escapeXml(po.site.code ?? po.site.name)}</Extrinsic>` : ""}
       </OrderRequestHeader>
       ${lines}
     </OrderRequest>

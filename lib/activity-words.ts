@@ -55,6 +55,8 @@ export function describe(row: LogRow): string {
   if (entity === "WORKSPACE" && action === "VIEWED") return `${who} downloaded ${req.entityLabel}`;
   const risk = entity === "SUPPLIER" ? assessed(req.details ?? {}, what) : null;
   if (risk) return `${who} ${risk}`;
+  const site = entity === "SUPPLIER" && req.details?.siteDone ? `"${req.details.site}"` : null;
+  if (site) return `${who} ${({ added: `added the site ${site} to`, changed: `changed the site ${site} of`, stopped: `stopped ordering from the site ${site} of`, restarted: `started ordering again from the site ${site} of`, removed: `removed the site ${site} from` } as Record<string, string>)[req.details!.siteDone as string] ?? `updated the site ${site} of`}${what}`;
   const said = entity === "SOURCING" || entity === "CONTRACT" ? moved(entity, req.details ?? {}) : null;
   if (said) return `${who} ${said}${req.entityLabel ? `: ${req.entityLabel}` : ""}`;
   switch (action) {
@@ -62,6 +64,7 @@ export function describe(row: LogRow): string {
     case "CREATED": return `${who} created${what}`;
     case "UPDATED": {
       if (req.details?.fileAdded) return `${who} added the file "${req.details.fileAdded}" to${what}`;
+      if (req.details?.orderedFrom) return `${who} moved${what} to the supplier's site "${req.details.orderedFrom}"`;
       if (req.details?.fileRemoved) return `${who} removed the file "${req.details.fileRemoved}" from${what}`;
       const code = req.details?.accountCode as { from?: string; to?: string } | undefined;
       if (code?.to) return `${who} changed the account code of${req.details?.item ? ` "${req.details.item}" on` : ""}${what} to ${code.to}${req.details?.changedOn ? `, by changing it on ${req.details.changedOn}` : ""}`;

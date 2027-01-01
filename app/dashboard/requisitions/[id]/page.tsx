@@ -27,6 +27,9 @@ import { canDecide, canSeeRequisition, currentStage, stepFor } from "@/lib/requi
 import { headline, journey, STAGE } from "@/lib/requisition-journey";
 import { IN_APPROVAL } from "@/lib/requisition-status";
 import { spell, timing, usualTimes } from "@/lib/step-times";
+import { RequestSite } from "@/components/SitePick";
+import { withSite, type SiteChoice } from "@/lib/supplier-sites";
+import { siteChoices } from "@/lib/supplier-sites-server";
 import { supplierRows, supplierSight } from "@/lib/supplier-table";
 import { getCurrentUser } from "@/lib/supabase/server";
 
@@ -40,9 +43,9 @@ export default async function RequisitionPage({ params, searchParams }: { params
       where: { id, organizationId: organization.id },
       include: {
         requestor: { select: { name: true, department: true } },
-        lineItems: { include: { supplier: { select: { id: true, name: true, status: true, riskLevel: true, portalInvitedAt: true, portalSubmittedAt: true } } }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
+        lineItems: { include: { supplier: { select: { id: true, name: true, status: true, riskLevel: true, portalInvitedAt: true, portalSubmittedAt: true } }, site: { select: { id: true, name: true } } }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
         approvalSteps: { include: { approver: { select: { name: true } } }, orderBy: { sequence: "asc" } },
-        purchaseOrders: { select: { id: true, supplierId: true, approvedTotal: true, poNumber: true, status: true, expectedDelivery: true, totalAmount: true, taxAmount: true, currency: true, changes: WITH_APPROVAL.changes, supplier: { select: { name: true, status: true } }, lineItems: { orderBy: LINE_ORDER, select: { description: true, quantity: true, unit: true, pricingType: true, unitPrice: true, lineTotal: true } }, _count: { select: { lineItems: true } } }, orderBy: { createdAt: "asc" } },
+        purchaseOrders: { select: { id: true, supplierId: true, approvedTotal: true, poNumber: true, status: true, expectedDelivery: true, totalAmount: true, taxAmount: true, currency: true, changes: WITH_APPROVAL.changes, supplier: { select: { name: true, status: true } }, site: { select: { name: true } }, lineItems: { orderBy: LINE_ORDER, select: { description: true, quantity: true, unit: true, pricingType: true, unitPrice: true, lineTotal: true } }, _count: { select: { lineItems: true } } }, orderBy: { createdAt: "asc" } },
         _count: { select: { lineItems: true, attachments: true } },
       },
     }),
@@ -70,7 +73,7 @@ export default async function RequisitionPage({ params, searchParams }: { params
   // What was ordered, or the quote that was chosen, once there is one. Until then, what was asked for.
   const award = awards.get(req.id) ?? null, price = priceNow(req, award), approved = Number(req.totalAmount);
   const live = req.purchaseOrders.filter(p => p.status !== "CANCELLED");
-  const sold = price.from === "orders" ? live.flatMap(p => p.lineItems.map(l => ({ ...l, supplier: p.supplier?.name ?? null }))) : price.from === "quote" ? award!.lines.map(l => ({ ...l, supplier: award!.supplier })) : [];
+  const sold = price.from === "orders" ? live.flatMap(p => p.lineItems.map(l => ({ ...l, supplier: p.supplier ? withSite(p.supplier.name, p.site) : null }))) : price.from === "quote" ? award!.lines.map(l => ({ ...l, supplier: award!.supplier })) : [];
   const bought = boughtAs(req.lineItems, sold);
   const source = price.from === "request" || (price.amount === approved && price.currency === req.currency) ? null
     : [price.from === "orders" ? `Price from ${live.map(p => p.poNumber).join(" and ")}` : `${award!.supplier}'s quote`, approved > 0 ? `${money(approved, req.currency)} was approved` : null].filter(Boolean).join(". ");
@@ -78,10 +81,15 @@ export default async function RequisitionPage({ params, searchParams }: { params
   const suppliers = suppliersOn(req.lineItems);
 
   const supplierIds = [...new Set([...suppliers.map(s => s.id), ...req.purchaseOrders.map(p => p.supplierId), award?.supplierId].filter((x): x is string => !!x))], sight = supplierSight(organization, profile.role);
-  const [files, involved] = await Promise.all([
+  // Until there's an order, it can still be moved to another of the supplier's sites.
+  const movable = tab === "purchase" && (buyer || own) && (inApproval || req.status === "DRAFT") && !req.requireSourcing && req.purchaseOrders.length === 0;
+  const [files, involved, choices] = await Promise.all([
     tab === "documents" ? prisma.attachment.findMany({ where: { requisitionId: req.id }, orderBy: { uploadedAt: "desc" } }) : [],
     tab === "supplier" && supplierIds.length ? supplierRows(organization.id, sight, { where: { id: { in: supplierIds } }, orderBy: [{ name: "asc" }] }) : [],
+    movable ? siteChoices(organization.id, false, suppliers.map(s => s.id)) : ({} as Record<string, SiteChoice>),
   ]);
+  const places: { supplier: { id: string; name: string }; from: string | null; items: string[] }[] = [];
+  for (const l of req.lineItems) if (l.supplier && choices[l.supplier.id]) { const p = places.find(x => x.supplier.id === l.supplierId && x.from === l.siteId); if (p) p.items.push(l.description); else places.push({ supplier: l.supplier, from: l.siteId, items: [l.description] }); }
   const { mayAdd, mayRemove } = fileRights(req, profile);
 
   const details = ([
@@ -106,7 +114,7 @@ export default async function RequisitionPage({ params, searchParams }: { params
   const small = inApproval && times.likely ? "Going by how long these steps usually take here" : undefined;
   const at = (key: string) => `/dashboard/requisitions/${req.id}${key === "overview" ? "" : `?tab=${key}`}`;
   const count: Record<string, number> = { documents: req._count.attachments + live.filter(p => p.status !== "DRAFT").length };
-  const names = [...new Set([...live.map(p => p.supplier?.name), award?.supplier, ...suppliers.map(s => s.name), newSupplier?.name].filter((n): n is string => !!n))];
+  const names = [...new Set([...live.map(p => p.supplier && withSite(p.supplier.name, p.site)), award?.supplier, ...req.lineItems.map(l => l.supplier && !live.some(p => p.supplierId === l.supplierId) && l.supplier.name !== award?.supplier && withSite(l.supplier.name, l.site)), newSupplier?.name].filter((n): n is string => !!n))];
   const glance = ([
     ["Asked for by", `${req.requestor.name}${req.requestor.department ? `, ${req.requestor.department}` : ""}`], ["Supplier", names.join(", ") || "Not chosen yet"], ["Category", req.category],
     ["Needed by", req.requiredDate && day(req.requiredDate)], [kindOf(req.lineItems) === "services" ? "Where" : "Deliver to", req.deliveryLocation], ["Cost centre", req.costCenter],
@@ -172,7 +180,7 @@ export default async function RequisitionPage({ params, searchParams }: { params
                 <ul className="mt-3 divide-y divide-gray-200 border-y border-gray-200">
                   {req.lineItems.slice(0, BRIEF).map((l, i) => { const b = bought[i] ?? l, cur = bought[i] ? price.currency : req.currency; return (
                     <li key={l.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-6 py-3 text-sm">
-                      <div className="min-w-0"><p className="break-words font-medium text-gray-900">{l.description}</p><p className="mt-0.5 break-words text-gray-500">{bought[i]?.supplier ?? l.supplier?.name ?? newSupplier?.name ?? "No supplier chosen"}</p></div>
+                      <div className="min-w-0"><p className="break-words font-medium text-gray-900">{l.description}</p><p className="mt-0.5 break-words text-gray-500">{bought[i]?.supplier ?? (l.supplier && withSite(l.supplier.name, l.site)) ?? newSupplier?.name ?? "No supplier chosen"}</p></div>
                       <div className="text-right"><p className="font-medium text-gray-900">{Number(b.lineTotal) > 0 ? money(Number(b.lineTotal), cur) : "No price yet"}</p><p className="mt-0.5 text-gray-500">{l.pricingType === "AMOUNT" ? "Fixed price" : Number(b.unitPrice) > 0 ? `${howMuch(b)} × ${money(Number(b.unitPrice), cur)}` : howMuch(b)}</p></div>
                     </li>
                   ); })}
@@ -209,7 +217,7 @@ export default async function RequisitionPage({ params, searchParams }: { params
                   <li key={l.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-6 py-3.5">
                     <div className="min-w-0">
                       <p className="break-words text-sm font-medium text-gray-900">{l.description}</p>
-                      <p className="mt-0.5 text-sm text-gray-500">{bought[i]?.supplier ?? l.supplier?.name ?? newSupplier?.name ?? "No supplier chosen"}{l.contractReference ? `, contract ${l.contractReference}` : ""}</p>
+                      <p className="mt-0.5 text-sm text-gray-500">{bought[i]?.supplier ?? (l.supplier && withSite(l.supplier.name, l.site)) ?? newSupplier?.name ?? "No supplier chosen"}{l.contractReference ? `, contract ${l.contractReference}` : ""}</p>
                       {termsOf(l).map(t => <p key={t} className="mt-0.5 whitespace-pre-line break-words text-sm text-gray-500">{t}</p>)}
                     </div>
                     <div className="text-right">
@@ -225,12 +233,18 @@ export default async function RequisitionPage({ params, searchParams }: { params
             </dl>
           </section>
           <AccountCodeSection on="request" id={req.id} charts={charts} lines={req.lineItems} chartId={req.chartOfAccountId} canChange={buyer && req.status !== "REJECTED" && req.status !== "CANCELLED"} />
+          {places.length > 0 && (
+            <section>
+              <Heading>Which site it&apos;s ordered from</Heading>
+              <div className="mt-3 divide-y divide-gray-200 border-y border-gray-200">{places.map(p => <RequestSite key={`${p.supplier.id}|${p.from}`} requestId={req.id} supplier={p.supplier} from={p.from} choice={choices[p.supplier.id]} deliverTo={req.deliveryLocation} items={p.items.length === req.lineItems.length ? "Everything on this request" : p.items.join(", ")} />)}</div>
+            </section>
+          )}
           <section>
             <Heading>Orders</Heading>
             {req.purchaseOrders.length === 0 ? <p className="mt-1 text-sm text-gray-600">None yet.</p> : (
               <ul className="mt-3 divide-y divide-gray-200 border-y border-gray-200">{req.purchaseOrders.map(p => (
                 <li key={p.id} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 py-3 text-sm">
-                  <span className="min-w-0"><span className="font-medium text-gray-900">{buyer ? <Link href={`/dashboard/purchase-orders/${p.id}`} className="text-brand underline-offset-2 hover:underline">{p.poNumber}</Link> : p.poNumber}</span><span className="ml-2 text-gray-500">{p.supplier?.name ?? "No supplier chosen"}</span></span>
+                  <span className="min-w-0"><span className="font-medium text-gray-900">{buyer ? <Link href={`/dashboard/purchase-orders/${p.id}`} className="text-brand underline-offset-2 hover:underline">{p.poNumber}</Link> : p.poNumber}</span><span className="ml-2 text-gray-500">{p.supplier ? withSite(p.supplier.name, p.site) : "No supplier chosen"}</span></span>
                   <span className="flex items-center gap-4"><OrderStatusPill status={p.status} order={{ ...p, requisition: req }} /><span className="font-medium text-gray-900">{Number(p.totalAmount) > 0 ? money(Number(p.totalAmount), p.currency) : "No price yet"}</span></span>
                 </li>
               ))}</ul>

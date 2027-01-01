@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import type { Prisma } from "@prisma/client";
+import type { Prisma, SupplierSite } from "@prisma/client";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
@@ -16,6 +16,8 @@ import { vendorReadiness } from "@/lib/vendors";
 import { CODED_REQUEST, codeFromRequest, copyCode } from "@/lib/account-codes-server";
 import type { RequestInput } from "@/lib/intake/submission";
 import { failed } from "@/lib/api-error";
+import { orderDetails, type Contactable } from "@/lib/supplier-sites";
+import { pickSite } from "@/lib/supplier-sites-server";
 
 export async function GET(req: NextRequest) {
   try {
@@ -66,6 +68,7 @@ const createSchema = z.object({
   requisitionId: z.string().min(1).optional(),
   about: aboutSchema.optional(), // for the approvers, when there is no request yet
   supplierId: z.string().min(1).optional(),
+  siteId: z.string().max(64).nullish(), // which of the supplier's sites. Left out, the likeliest one is used
   supplierEmail: z.string().trim().max(500).optional(), // the cXML endpoint URL when routingMethod is CXML
   routingMethod: z.enum(["EMAIL", "MANUAL", "CXML"]).default("EMAIL"),
   currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, "Currency is a three-letter code, like INR"),
@@ -107,13 +110,17 @@ export async function POST(req: NextRequest) {
       requisition = found;
     }
 
-    let supplier: { id: string; name: string; status: string; onboardingStage: string | null; contactEmail: string | null; paymentTerms: string | null } | null = null;
+    let supplier: ({ id: string; name: string; status: string; onboardingStage: string | null } & Contactable) | null = null, site: SupplierSite | null = null;
     if (d.supplierId) {
-      supplier = await prisma.supplier.findFirst({ where: { id: d.supplierId, organizationId: org.id }, select: { id: true, name: true, status: true, onboardingStage: true, contactEmail: true, paymentTerms: true } });
+      supplier = await prisma.supplier.findFirst({ where: { id: d.supplierId, organizationId: org.id }, select: { id: true, name: true, status: true, onboardingStage: true, contactName: true, contactEmail: true, paymentTerms: true, poTransmissionMethod: true, cxmlEndpoint: true } });
       if (!supplier) return NextResponse.json({ error: "Supplier not found" }, { status: 422 });
       const ready = vendorReadiness(supplier);
       if (ready.ready === false) return NextResponse.json({ error: ready.reason }, { status: 422 });
+      const picked = await pickSite({ organizationId: org.id, supplierId: supplier.id, siteId: d.siteId, deliverTo: d.deliveryAddress });
+      if (picked.ok === false) return NextResponse.json({ error: picked.error }, { status: 422 });
+      site = picked.site;
     }
+    const usual = supplier && orderDetails(supplier, site);
     if (d.routingMethod === "CXML" && d.supplierEmail && !/^https?:\/\//i.test(d.supplierEmail)) return NextResponse.json({ error: "The cXML endpoint must be a full http(s) URL" }, { status: 422 });
     if (d.routingMethod === "EMAIL" && d.supplierEmail && !z.string().email().safeParse(d.supplierEmail).success) return NextResponse.json({ error: "That doesn't look like a valid email address" }, { status: 422 });
 
@@ -123,13 +130,13 @@ export async function POST(req: NextRequest) {
     const save = (db: Prisma.TransactionClient, poNumber: string, requisitionId?: string, asked?: RequestInput) => db.purchaseOrder.create({
       data: {
         organizationId: org.id, poNumber, createdById: profile.id,
-        requisitionId, supplierId: supplier?.id, status: "DRAFT",
+        requisitionId, supplierId: supplier?.id, siteId: site?.id, status: "DRAFT",
         chartOfAccountId: (asked ?? requisition)?.chartOfAccountId ?? undefined, glCoding: ((asked ?? requisition)?.glCoding as Prisma.InputJsonValue) ?? undefined,
         routingMethod: d.routingMethod, currency: d.currency,
         subtotal: totalAmount, taxAmount: 0, totalAmount,
-        supplierEmail: d.routingMethod === "CXML" ? undefined : (d.supplierEmail || supplier?.contactEmail || undefined),
+        supplierEmail: d.routingMethod === "CXML" ? undefined : (d.supplierEmail || usual?.supplierEmail || undefined),
         cxmlEndpoint: d.routingMethod === "CXML" ? d.supplierEmail : undefined,
-        paymentTerms: d.paymentTerms || supplier?.paymentTerms || undefined,
+        paymentTerms: d.paymentTerms || usual?.paymentTerms || undefined,
         deliveryAddress: d.deliveryAddress || undefined, notes: d.notes || undefined,
         expectedDelivery: dueDate(d.expectedDelivery ? new Date(d.expectedDelivery) : null, lines) ?? undefined,
         lineItems: { create: inOrder(lines).map((l, i) => ({ createdAt: l.createdAt, description: l.description, itemType: l.itemType, pricingType: l.pricingType, unit: l.unit, startDate: l.startDate ? new Date(l.startDate) : undefined, endDate: l.endDate ? new Date(l.endDate) : undefined, scope: l.scope, quantity: l.quantity, unitPrice: l.unitPrice, lineTotal: l.lineTotal, glAccount: l.glAccount, supplierId: supplier?.id, ...(asked ? copyCode(asked.lineItems[i]) : codeFromRequest(requisition, l.description)) })) },
@@ -142,7 +149,7 @@ export async function POST(req: NextRequest) {
       if (!d.about) return NextResponse.json({ error: "Say what this is for and choose a category, so it can be approved" }, { status: 422 });
       const about = d.about;
       // If the number was just taken nothing was saved, so the whole thing is simply tried again.
-      const r = await withNumber("ORDER", org.id, poNumber => writeDirectOrder({ org, profile, about, origin: req.nextUrl.origin, order: { currency: d.currency, supplierId: supplier?.id ?? null, deliveryAddress: d.deliveryAddress, expectedDelivery: d.expectedDelivery, lines: d.lineItems }, create: async (tx, requisitionId, data) => { po = await save(tx, poNumber, requisitionId, data); } }));
+      const r = await withNumber("ORDER", org.id, poNumber => writeDirectOrder({ org, profile, about, origin: req.nextUrl.origin, order: { currency: d.currency, supplierId: supplier?.id ?? null, siteId: site?.id, deliveryAddress: d.deliveryAddress, expectedDelivery: d.expectedDelivery, lines: d.lineItems }, create: async (tx, requisitionId, data) => { po = await save(tx, poNumber, requisitionId, data); } }));
       if (r.status !== 201) return NextResponse.json(r.json, { status: r.status });
       asked = r.json;
     }

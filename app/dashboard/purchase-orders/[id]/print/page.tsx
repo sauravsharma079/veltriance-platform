@@ -3,8 +3,9 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { howMuch, termsOf } from "@/lib/lines";
 import { request } from "@/lib/request";
+import { MAIN, placeText, type Place } from "@/lib/supplier-sites";
 type LI = { description:string; itemType?:string; pricingType?:string; unit?:string|null; quantity:number; unitPrice:number; lineTotal:number; startDate?:string|null; endDate?:string|null; scope?:string|null; };
-type PO = { id:string; poNumber:string; status:string; currency:string; subtotal:number|string; taxAmount:number|string; totalAmount:number|string; deliveryAddress:string|null; expectedDelivery:string|null; issuedAt:string|null; paymentTerms:string|null; lineItems:LI[]; supplier:{ name:string; code:string|null; contactEmail:string|null; contactName:string|null; contactPhone:string|null; paymentTerms:string|null }|null; organization:{ name:string }|null; glCoding:Record<string,string>|null; };
+type PO = { id:string; poNumber:string; status:string; currency:string; subtotal:number|string; taxAmount:number|string; totalAmount:number|string; deliveryAddress:string|null; expectedDelivery:string|null; issuedAt:string|null; paymentTerms:string|null; lineItems:LI[]; supplier:{ name:string; code:string|null; contactEmail:string|null; contactName:string|null; contactPhone:string|null; paymentTerms:string|null }|null; supplierEmail:string|null; site:(Place & { name:string; isMain:boolean; contactEmail:string|null; contactPhone:string|null })|null; organization:{ name:string }|null; glCoding:Record<string,string>|null; };
 export default function PrintPage() {
   const { id } = useParams<{ id: string }>();
   const [po, setPo] = useState<PO|null>(null);
@@ -23,7 +24,7 @@ export default function PrintPage() {
       <div className="hdr"><div><div className="brand">Ocriwa</div><div className="brand-addr">Procurement Platform<br/>{po.organization?.name||"—"}</div></div><div className="por"><div className="pot">PURCHASE ORDER</div><div className="pon">{po.poNumber}</div><div><span className="badge">{po.status}</span></div></div></div>
       <div className="meta">
         <div className="mb"><div className="lbl">Bill To</div><div className="val">{po.organization?.name||"—"}</div></div>
-        <div className="mb"><div className="lbl">Supplier</div><div className="val">{po.supplier?.name||"—"}</div><div className="sub">{po.supplier?.code||""}<br/>{po.supplier?.contactEmail||""}<br/>{po.supplier?.contactPhone||""}</div></div>
+        <div className="mb"><div className="lbl">Supplier</div><div className="val">{po.supplier?.name||"—"}</div><div className="sub">{[po.site&&po.site.name!==MAIN?po.site.name:"",po.site&&!po.site.isMain?placeText(po.site,true):"",po.supplier?.code,po.supplierEmail||po.site?.contactEmail||po.supplier?.contactEmail,po.site?.contactPhone||(po.site?.contactEmail?"":po.supplier?.contactPhone)].filter(Boolean).map(x=><div key={x}>{x}</div>)}</div></div>
         <div className="mb"><div className="lbl">PO Details</div><div className="val">Issued: {dt(po.issuedAt)}</div><div className="sub">Required by: {dt(po.expectedDelivery)}<br/>Payment: {po.paymentTerms||po.supplier?.paymentTerms||"Net 30"}<br/>Currency: {po.currency||"INR"}</div></div>
       </div>
       <div className="dlv"><div className="lbl">Delivery Location</div><div className="val">{po.deliveryAddress||"To be confirmed"}</div></div>

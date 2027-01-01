@@ -14,6 +14,8 @@ import { activeDelegators } from "@/lib/approval-delegation";
 import { notifyCurrentApprovers } from "@/lib/approval-notify";
 import { dropUnsentOrders } from "@/lib/direct-order-drop";
 import { isDirect } from "@/lib/order-approval";
+import { orderDetails } from "@/lib/supplier-sites";
+import { settle, sitesOf } from "@/lib/supplier-sites-server";
 import { briefFor } from "@/lib/supplier-view";
 
 export type Result = { status: number; json: unknown };
@@ -110,7 +112,7 @@ export async function decideStep(opts: {
 /**
  * When fully approved, raise the PO(s) and transmit each to its supplier right away — no "review the
  * draft, then send" step. A requisition can carry lines from several suppliers (or none chosen yet);
- * each distinct supplier gets its own PO, so a buyer's line items are never silently sent to the
+ * each distinct supplier (and each of their sites) gets its own PO, so a buyer's line items are never silently sent to the
  * wrong vendor merged in with someone else's. Lines with no supplier land on one DRAFT PO with no
  * supplier set, for procurement to assign. If a PO can't be sent (no supplier email, supplier not yet
  * onboarded, no price yet) it is left as a DRAFT. One held only for onboarding goes out by itself once they're
@@ -119,30 +121,32 @@ export async function decideStep(opts: {
 export async function createPurchaseOrder(requisitionId: string, organizationId: string, actor: Actor) {
   const fullReq = await prisma.requisition.findUnique({
     where: { id: requisitionId },
-    include: { lineItems: { orderBy: LINE_ORDER, include: { supplier: { select: { name: true, status: true, contactEmail: true, paymentTerms: true, poTransmissionMethod: true, cxmlEndpoint: true } } } } },
+    include: { lineItems: { orderBy: LINE_ORDER, include: { supplier: { select: { name: true, status: true, contactName: true, contactEmail: true, paymentTerms: true, poTransmissionMethod: true, cxmlEndpoint: true } } } } },
   });
   if (!fullReq) return [];
+  const places = await sitesOf(organizationId, fullReq.lineItems.flatMap(l => (l.supplierId ? [l.supplierId] : [])));
+  const siteFor = (l: { supplierId: string | null; siteId: string | null }) => settle(places, l.supplierId, l.siteId, fullReq.deliveryLocation);
 
+  // Two sites of one supplier are two orders: each goes to the people who will fill it.
   const groups = new Map<string, typeof fullReq.lineItems>();
   for (const li of fullReq.lineItems) {
-    const key = li.supplierId ?? "";
+    const key = `${li.supplierId ?? ""}|${siteFor(li)?.id ?? ""}`;
     groups.set(key, [...(groups.get(key) ?? []), li]);
   }
   const multi = groups.size > 1;
   const pos: (Awaited<ReturnType<typeof prisma.purchaseOrder.create>> & { heldFor?: Held })[] = [];
 
-  for (const [supplierId, lines] of groups) {
-    const primary = lines[0];
+  for (const lines of groups.values()) {
+    const primary = lines[0], supplierId = primary.supplierId, site = siteFor(primary);
     const subtotal = lines.reduce((s, li) => s + Number(li.lineTotal), 0);
     const tax = lines.reduce((s, li) => s + Number(li.taxAmount ?? 0), 0);
     const po = await withNumber("ORDER", organizationId, poNumber => prisma.purchaseOrder.create({
       data: {
-        organizationId, poNumber, requisitionId, supplierId: supplierId || undefined, createdById: actor.id,
+        organizationId, poNumber, requisitionId, supplierId: supplierId || undefined, siteId: site?.id, createdById: actor.id,
         currency: fullReq.currency, subtotal, taxAmount: tax, totalAmount: subtotal + tax,
         deliveryAddress: fullReq.deliveryLocation, expectedDelivery: dueDate(fullReq.requiredDate, lines) ?? undefined,
         chartOfAccountId: fullReq.chartOfAccountId ?? undefined, glCoding: (fullReq.glCoding as Prisma.InputJsonValue) ?? undefined,
-        routingMethod: primary.supplier?.poTransmissionMethod ?? "EMAIL", cxmlEndpoint: primary.supplier?.cxmlEndpoint ?? undefined,
-        supplierEmail: primary.supplier?.contactEmail ?? undefined, paymentTerms: primary.supplier?.paymentTerms ?? undefined,
+        ...(primary.supplier && orderDetails(primary.supplier, site)),
         notes: briefFor(fullReq),
         lineItems: {
           create: inOrder(lines).map(li => ({

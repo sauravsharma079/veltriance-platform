@@ -17,6 +17,8 @@ import { endFrom, inOrder, LINE_ORDER } from "@/lib/lines";
 import { withNumber } from "@/lib/numbering";
 import { planRequisition, type RequestPlan } from "@/lib/orchestrator";
 import { routeApproved } from "@/lib/requisition-approval";
+import { siteProblem } from "@/lib/supplier-sites";
+import { settle, sitesOf } from "@/lib/supplier-sites-server";
 import { registerNewVendor } from "@/lib/vendors";
 import { outsideWorkspace } from "@/lib/workspace-refs";
 
@@ -35,7 +37,7 @@ const lineSchema = z.object({
   quantity: z.coerce.number().positive("Quantities must be more than zero").max(9_999_999).default(1),
   unitPrice: z.coerce.number().nonnegative("Prices can't be below zero").max(9_999_999_999).default(0),
   taxRate: z.coerce.number().min(0).max(1).default(0),
-  supplierId: id, newSupplier: z.object({ name: z.string().trim().min(2, "Give the new supplier's name").max(200), email: z.union([z.literal(""), z.email("The new supplier's email address isn't valid")]).nullish().transform(v => v?.toLowerCase() || null) }).nullish(),
+  supplierId: id, siteId: id, newSupplier: z.object({ name: z.string().trim().min(2, "Give the new supplier's name").max(200), email: z.union([z.literal(""), z.email("The new supplier's email address isn't valid")]).nullish().transform(v => v?.toLowerCase() || null) }).nullish(),
   partNumber: text(100), category: text(200), commodity: text(200), glAccount: text(200), costCenter: text(200), contractReference: text(200), notes: text(2000),
   // For services: when the work runs, and what it includes.
   startDate: text(60), endDate: text(60), scope: text(4000),
@@ -64,6 +66,8 @@ export type NewSupplier = { name: string; email: string | null };
 export type Prepared = {
   data: RequestInput; lines: Line[]; total: number; tax: number; unpriced: boolean; requiredDate: Date | null; answers: Answers | undefined;
   newSuppliers: NewSupplier[]; pending: { id: string; name: string; contactEmail: string | null; portalInvitedAt: Date | null }[];
+  /** Where each supplier's order would go, for suppliers with more than one site. */
+  sites: { supplier: string; site: string }[];
   /** New names that look a lot like someone already on file. */
   similar: { name: string; onFile: string[] }[];
   duplicate: { id: string; requisitionNumber: string } | null; plan: RequestPlan;
@@ -150,6 +154,16 @@ export async function prepareRequest(org: Organization, profile: Profile, data: 
   const barred = suppliers.find(s => s.status === "BLOCKED" || s.status === "INACTIVE");
   if (barred) return no(refusal(barred));
 
+  // Which of their sites it goes to: the one chosen, or the likeliest for where it's being delivered.
+  const places = await sitesOf(org.id, supplierIds), sites = new Map<string, Prepared["sites"][number]>();
+  for (const l of lines) {
+    const theirs = l.supplierId ? places.get(l.supplierId)?.sites : undefined, picked = l.siteId ? theirs?.find(s => s.id === l.siteId) : null, shut = l.siteId ? (picked ? siteProblem(picked) : theirs ? "That site doesn't belong to this supplier" : null) : null;
+    if (shut) return no(shut);
+    const site = settle(places, l.supplierId, l.siteId, data.deliveryLocation);
+    l.siteId = site?.id;
+    if (site) sites.set(site.id, { supplier: suppliers.find(s => s.id === l.supplierId)?.name ?? "", site: site.name });
+  }
+
   const questions = await questionsFor(org.id, data.category);
   const answers = data.customFieldAnswers && Object.fromEntries(Object.entries(data.customFieldAnswers).filter(([k]) => !isPrivateKey(k)));
   const open = unanswered(questions, answers);
@@ -169,7 +183,7 @@ export async function prepareRequest(org: Organization, profile: Profile, data: 
     }),
   ]);
   if (plan.decision.blocked) return no(plan.decision.blocked, 422, "BUDGET_BLOCKED");
-  return { ok: true, request: { data, lines, total, tax, unpriced, requiredDate, answers, newSuppliers: [...added.values()], pending: suppliers.filter(s => s.status === "PENDING_APPROVAL"), duplicate, similar, plan } };
+  return { ok: true, request: { data, lines, total, tax, unpriced, requiredDate, answers, newSuppliers: [...added.values()], pending: suppliers.filter(s => s.status === "PENDING_APPROVAL"), duplicate, similar, sites: [...sites.values()], plan } };
 }
 
 /** Submits it: new suppliers go on file, approvers are told, and anything approved by rule carries straight on. */

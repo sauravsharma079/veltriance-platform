@@ -10,6 +10,7 @@ import { newSupplierProblem, refusal } from "@/lib/intake/supplier";
 import { afterSubmit } from "@/lib/intake/submission";
 import { planRequisition } from "@/lib/orchestrator";
 import { registerNewVendor } from "@/lib/vendors";
+import { settle, sitesOf } from "@/lib/supplier-sites-server";
 import { LINE_ORDER } from "@/lib/lines";
 
 export type SubmitResult = { status: number; json: unknown };
@@ -69,10 +70,17 @@ export async function submitDraft(opts: {
     },
     include: { lineItems: { orderBy: LINE_ORDER }, approvalSteps: true },
   });
+  await placeDraft(organizationId, requisition).catch(e => console.error("[submit] supplier's site not filled in:", e));
   await codeDraft(organizationId, requisition, lines).catch(e => console.error("[submit] account code not filled in:", e));
   await logAudit({ organizationId, userId: actor.id, userName: actor.name, action: "SUBMITTED", entity: "REQUISITION", entityId: id, entityLabel: requisition.requisitionNumber, details: { status: updated.status, ...(opts.via && { via: opts.via }), ...(added && { newSuppliers: [added.name] }) } });
   await afterSubmit({ requisitionId: id, number: requisition.requisitionNumber, organizationId, actor, plan, origin: opts.origin });
   return { status: 200, json: { requisition: updated, policy: { autoApproved: plan.decision.autoApproved, requireSourcing: plan.decision.requireSourcing, flags: plan.decision.flags, notes: plan.decision.notes } } };
+}
+
+/** The same for which of a supplier's sites it goes to, when they have several. */
+async function placeDraft(organizationId: string, r: Requisition) {
+  const lines = await prisma.requisitionLineItem.findMany({ where: { requisitionId: r.id, supplierId: { not: null } }, select: { id: true, supplierId: true, siteId: true } }), places = await sitesOf(organizationId, lines.map(l => l.supplierId!));
+  for (const l of lines) { const site = settle(places, l.supplierId, l.siteId, r.deliveryLocation); if (site && site.id !== l.siteId) await prisma.requisitionLineItem.update({ where: { id: l.id }, data: { siteId: site.id } }); }
 }
 
 /** A request sent by email, Slack, an upload or a catalogue gets the account code that can be worked out. Nobody was there to ask for the rest, so Procurement adds it on the request. */

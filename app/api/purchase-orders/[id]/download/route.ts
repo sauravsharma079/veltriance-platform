@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { getMemberOrganization } from "@/lib/tenant";
 import { purchaseOrderScope } from "@/lib/permissions";
 import { errorDetail } from "@/lib/errors";
+import { MAIN, placeText } from "@/lib/supplier-sites";
 
 export async function GET(_: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   try {
@@ -20,7 +21,7 @@ export async function GET(_: NextRequest, ctx: { params: Promise<{ id: string }>
 
     const po = await prisma.purchaseOrder.findFirst({
       where: { id, organizationId: org.id, ...scope },
-      include: { lineItems: { orderBy: LINE_ORDER }, supplier: true, organization: { select: { name: true } } },
+      include: { lineItems: { orderBy: LINE_ORDER }, supplier: true, site: true, organization: { select: { name: true } } },
     });
     if (!po) return new NextResponse("PO not found", { status: 404 });
 
@@ -29,6 +30,7 @@ export async function GET(_: NextRequest, ctx: { params: Promise<{ id: string }>
     const esc = (v: unknown) => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string));
 
     const S   = po.supplier;
+    const T   = po.site;
     const O   = po.organization;
     const LI  = po.lineItems;
     const num = esc(po.poNumber ?? "PO-????");
@@ -77,7 +79,7 @@ body{font-family:Arial,Helvetica,sans-serif;font-size:11px;color:#18233a;backgro
   <div style="background:#f7f9fc;border-radius:6px;padding:12px;border-left:3px solid #1f5fae">
     <div style="font-size:8px;font-weight:700;color:#55627a;text-transform:uppercase;letter-spacing:1px;margin-bottom:5px">Supplier</div>
     <div style="font-size:11px;font-weight:600;color:#111;line-height:1.5">${esc(S?.name||"—")}</div>
-    <div style="font-size:9px;color:#55627a;margin-top:2px;line-height:1.6">${esc(S?.code||"")}<br>${esc(S?.contactEmail||"")}<br>${esc(S?.contactPhone||"")}</div>
+    <div style="font-size:9px;color:#55627a;margin-top:2px;line-height:1.6">${[T && T.name !== MAIN ? T.name : "", T && !T.isMain ? placeText(T, true) : "", S?.code, po.supplierEmail || T?.contactEmail || S?.contactEmail, T?.contactPhone || (T?.contactEmail ? "" : S?.contactPhone)].filter(Boolean).map(esc).join("<br>")}</div>
   </div>
   <div style="background:#f7f9fc;border-radius:6px;padding:12px;border-left:3px solid #1f5fae">
     <div style="font-size:8px;font-weight:700;color:#55627a;text-transform:uppercase;letter-spacing:1px;margin-bottom:5px">PO Details</div>

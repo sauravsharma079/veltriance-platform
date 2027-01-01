@@ -6,6 +6,7 @@ import { Heading, Panel, Progress } from "@/components/RecordPage";
 import { OrderStatusPill, RiskPill, SupplierStatusPill } from "@/components/StatusPill";
 import { EditSupplier, OnboardingDecision, SupplierStanding, SyncSupplier, type SupplierForm } from "@/components/SupplierActions";
 import { documentsShown, SupplierDocuments } from "@/components/SupplierDocuments";
+import { SupplierSites, type SiteView } from "@/components/SupplierSites";
 import { AskException, CloseFinding, DecideException, NewFinding, RiskFlags } from "@/components/SupplierRiskActions";
 import { getAuditLogs } from "@/lib/audit";
 import { ago, day, money } from "@/lib/format";
@@ -21,6 +22,7 @@ import { sortingInUse } from "@/lib/supplier-table";
 import { supplierHeadline, supplierJourney } from "@/lib/supplier-journey";
 import { coverage, DOMAIN_WEIGHTS, type RiskBreakdown } from "@/lib/supplier-risk";
 import { otherApprovers } from "@/lib/supplier-approval";
+import { atHome } from "@/lib/supplier-sites-server";
 import { hasTprm } from "@/lib/tprm/access";
 import { OPEN } from "@/lib/tprm/assess";
 import { standing } from "@/lib/tprm/standing";
@@ -38,7 +40,7 @@ export default async function SupplierPage({ params }: { params: Promise<{ id: s
   const { profile, organization } = result;
   const s = await prisma.supplier.findFirst({
     where: { id, organizationId: organization.id }, omit: { portalTokenHash: true },
-    include: { contacts: { orderBy: [{ isPrimary: "desc" }, { name: "asc" }] }, assignedUser: { select: { name: true } }, requestedBy: { select: { name: true } }, documents: { orderBy: { createdAt: "desc" } }, onboardingProfile: true },
+    include: { contacts: { orderBy: [{ isPrimary: "desc" }, { name: "asc" }] }, assignedUser: { select: { name: true } }, requestedBy: { select: { name: true } }, documents: { orderBy: { createdAt: "desc" } }, onboardingProfile: true, sites: { orderBy: [{ isMain: "desc" }, { active: "desc" }, { name: "asc" }], include: { _count: { select: { purchaseOrders: true, requisitionLines: true } } } } },
   });
   if (!s) notFound();
 
@@ -46,9 +48,9 @@ export default async function SupplierPage({ params }: { params: Promise<{ id: s
   const insight = risk && rights.insight, pending = s.status === "PENDING_APPROVAL", stopped = s.status === "BLOCKED" || s.status === "INACTIVE";
   const mine = { organizationId: organization.id, supplierId: s.id, ...orderScopeFor(profile) };
   const own = pending && manage ? ownChange(s, profile.id) : null;
-  const [questions, orders, openOrders, findings, exceptions, contracts, people, logs, erp, others] = await Promise.all([
+  const [questions, orders, openOrders, findings, exceptions, contracts, people, logs, erp, others, atSites] = await Promise.all([
     risk && pending ? applicableQuestions(organization.id, s) : [],
-    prisma.purchaseOrder.findMany({ where: mine, orderBy: { createdAt: "desc" }, take: 5, select: { id: true, poNumber: true, status: true, createdAt: true, ...WITH_APPROVAL } }),
+    prisma.purchaseOrder.findMany({ where: mine, orderBy: { createdAt: "desc" }, take: 5, select: { id: true, poNumber: true, status: true, createdAt: true, site: { select: { name: true } }, ...WITH_APPROVAL } }),
     prisma.purchaseOrder.count({ where: { ...mine, status: { in: LIVE_ORDER as never } } }),
     insight ? prisma.riskFinding.findMany({ where: { supplierId: s.id }, orderBy: [{ createdAt: "desc" }], take: 30, include: { owner: { select: { name: true } } } }) : [],
     insight ? prisma.riskException.findMany({ where: { supplierId: s.id }, orderBy: { createdAt: "desc" }, take: 20, include: { requestedBy: { select: { name: true } }, approvedBy: { select: { name: true } } } }) : [],
@@ -57,6 +59,7 @@ export default async function SupplierPage({ params }: { params: Promise<{ id: s
     stopped && rights.insight ? getAuditLogs(organization.id, { entity: "SUPPLIER", entityId: s.id, limit: 30 }) : [],
     manage && risk ? prisma.integration.count({ where: { organizationId: organization.id, status: "CONNECTED", key: { in: ERP } } }) : 0,
     own ? otherApprovers(organization.id, profile.id) : [],
+    s.sites.length ? prisma.purchaseOrder.groupBy({ by: ["siteId"], where: { organizationId: organization.id, supplierId: s.id, siteId: { not: null }, status: { in: LIVE_ORDER as never } }, _count: true }) : [],
   ]);
 
   // With third-party risk switched on, the detail is in their risk file and this page points to it.
@@ -83,6 +86,11 @@ export default async function SupplierPage({ params }: { params: Promise<{ id: s
   ] as [string, string | null | undefined][]).filter(([, v]) => v);
   const form = Object.fromEntries(["name", "category", "contactName", "contactEmail", "contactPhone", "website", "addressLine1", "addressLine2", "city", "state", "postalCode", "country", "taxId", "tier", "groupName", "costCenter", "paymentTerms", "currency", "cxmlEndpoint", "assignedUserId"].map(k => [k, (s[k as keyof typeof s] as string | null) ?? ""]).concat([["tags", s.tags.join(", ")]]));
   const suggested = await sortingInUse(organization.id);
+  const sites: SiteView[] = s.sites.map(x => atHome(x, s)).map(x => ({
+    ...(Object.fromEntries((["name", "code", "addressLine1", "addressLine2", "city", "state", "postalCode", "country", "contactName", "contactEmail", "contactPhone", "cxmlEndpoint", "paymentTerms", "currency"] as const).map(k => [k, x[k] ?? ""])) as unknown as SiteView),
+    id: x.id, isMain: x.isMain, takesOrders: x.takesOrders, shipsGoods: x.shipsGoods, active: x.active, stoppedReason: rights.insight ? x.stoppedReason : null, method: x.poTransmissionMethod ?? "", taxId: rights.insight ? x.taxId ?? "" : "",
+    openOrders: atSites.find(o => o.siteId === x.id)?._count ?? 0, used: x._count.purchaseOrders + x._count.requisitionLines > 0,
+  }));
 
   return (
     <div className="max-w-6xl px-4 py-8 md:px-8">
@@ -164,13 +172,15 @@ export default async function SupplierPage({ params }: { params: Promise<{ id: s
             </section>
           )}
 
+          <SupplierSites supplierId={s.id} name={s.name} sites={sites} country={s.country ?? ""} edit={rights.edit} manage={manage} usual={{ email: s.contactEmail ?? "", method: s.poTransmissionMethod ?? "EMAIL", terms: s.paymentTerms ?? "", currency: s.currency ?? "" }} />
+
           {orders.length > 0 && (
             <section>
               <Heading>{profile.role === "REQUESTOR" ? "Your orders with them" : "Latest orders"}</Heading>
               <List>
                 {orders.map(o => (
                   <li key={o.id}><Link href={`/dashboard/purchase-orders/${o.id}`} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 py-3 text-sm hover:bg-brand-soft">
-                    <span className="min-w-0"><span className="block truncate font-medium text-gray-900">{o.requisition?.title ?? o.poNumber}</span><span className="block truncate text-gray-500">{[o.requisition && o.poNumber, ago(o.createdAt)].filter(Boolean).join(" · ")}</span></span>
+                    <span className="min-w-0"><span className="block truncate font-medium text-gray-900">{o.requisition?.title ?? o.poNumber}</span><span className="block truncate text-gray-500">{[o.requisition && o.poNumber, o.site?.name, ago(o.createdAt)].filter(Boolean).join(" · ")}</span></span>
                     <span className="text-right"><span className="block text-gray-900">{money(Number(o.totalAmount), o.currency)}</span><OrderStatusPill status={o.status} order={o} /></span>
                   </Link></li>
                 ))}

@@ -4,13 +4,14 @@ import { prisma } from "@/lib/prisma";
 import { checklistFor, DECLARATIONS, OPTIONAL_DOC_TYPES, saveOnboardingProfile } from "@/lib/onboarding";
 import { DOC_TYPE_LABELS, requirementsFor, SUPPORTED_COUNTRIES } from "@/lib/onboarding-requirements";
 import { recomputeAndSaveSupplierRisk } from "@/lib/supplier-risk";
+import { formSites, saveFormSites } from "@/lib/supplier-sites-server";
 
 // The onboarding form, filled in by the supplier through their link or by Procurement for them. Both see and save exactly the same things.
 
 const PROFILE_KEYS = ["legalName", "businessType", "panNumber", "gstNumber", "msmeNumber", "taxIdType", "taxIdValue", "beneficiaryName", "bankName", "accountNumber", "ifscCode", "routingNumber", "bsb", "iban", "swiftCode", "accountType", "regAddressLine1", "regCity", "regState", "regPostal", "womenOwned", "minorityOwned", "smallBusiness"] as const;
 
 export async function onboardingForm(supplierId: string, organization: string) {
-  const data = await checklistFor(supplierId);
+  const [data, sites] = await Promise.all([checklistFor(supplierId), prisma.supplierSite.findMany({ where: { supplierId }, orderBy: { createdAt: "asc" } })]);
   if (!data) return null;
   const { supplier, profile, documents, questions, checklist } = data;
   const reqs = requirementsFor(supplier.country);
@@ -31,6 +32,11 @@ export async function onboardingForm(supplierId: string, organization: string) {
     documents: documents.map(d => ({ id: d.id, type: d.type, label: DOC_TYPE_LABELS[d.type] ?? d.type, name: d.name, status: d.status as string, rejectedNote: d.rejectedNote, uploadedAt: d.createdAt, expiryDate: d.expiryDate })),
     declarations: { defs: DECLARATIONS.map(d => ({ key: d.key as string, label: d.label as string })), values: Object.fromEntries(DECLARATIONS.map(d => [d.key, typeof decl[d.key] === "boolean" ? decl[d.key] : null])) as Record<string, boolean | null> },
     questions: questions.map(q => ({ fieldKey: q.fieldKey, name: q.name, fieldType: q.fieldType as string, required: q.required, options: q.options, helpText: q.helpText, value: open ? String(answers[q.fieldKey] ?? "") : "" })),
+    // Where people work and how to reach them stays out of a closed link, like everything else they filled in.
+    sites: {
+      mainTakesOrders: sites.find(s => s.isMain)?.takesOrders ?? true,
+      list: (open ? sites.filter(s => !s.isMain) : []).map(s => ({ id: s.id as string | null, name: s.name, takesOrders: s.takesOrders, shipsGoods: s.shipsGoods, addressLine1: s.addressLine1 ?? "", city: s.city ?? "", state: s.state ?? "", postalCode: s.postalCode ?? "", country: s.country ?? "", contactName: s.contactName ?? "", contactEmail: s.contactEmail ?? "", contactPhone: s.contactPhone ?? "", taxId: s.taxId ?? "" })),
+    },
     checklist,
   };
 }
@@ -40,6 +46,7 @@ export const formSaves = [
   z.object({ action: z.literal("save_details"), country: z.string().optional(), fields: z.record(z.string(), z.union([z.string(), z.boolean()])) }),
   z.object({ action: z.literal("save_declarations"), values: z.record(z.string(), z.boolean()) }),
   z.object({ action: z.literal("save_answers"), answers: z.record(z.string(), z.string().max(2000)) }),
+  formSites.extend({ action: z.literal("save_sites") }),
 ] as const;
 export const formSave = z.discriminatedUnion("action", formSaves);
 
@@ -50,6 +57,10 @@ export async function saveFormSection(supplierId: string, d: z.infer<typeof form
     const saved = await saveOnboardingProfile(supplierId, { ...fields, ...(d.country && { country: d.country }) }, by);
     if (saved.ok === false) return { ok: false, status: saved.status, error: saved.validation ? Object.values(saved.validation).filter(v => !v.valid).map(v => v.message).join(" ") || saved.error : saved.error };
     return { ok: true, changed: saved.bankChanged ? "company and bank details" : "company details" };
+  }
+  if (d.action === "save_sites") {
+    const r = await saveFormSites(await prisma.supplier.findUniqueOrThrow({ where: { id: supplierId } }), d);
+    return r.ok === false ? r : { ok: true, changed: r.count === 1 ? "one other site" : `${r.count || "no"} other sites` };
   }
   if (d.action === "save_declarations") {
     const values = Object.fromEntries(DECLARATIONS.map(x => [x.key, d.values[x.key]]).filter(([, v]) => typeof v === "boolean"));

@@ -20,7 +20,7 @@ export const aboutSchema = z.object({
 });
 type About = z.infer<typeof aboutSchema>;
 type Profile = Pick<User, "id" | "name" | "role" | "managerId" | "department" | "businessUnit" | "costCenter">;
-type Wanted = { currency: string; supplierId: string | null; deliveryAddress?: string | null; expectedDelivery?: string | null; lines: { description: string; quantity: number; unitPrice: number; unit?: string | null; itemType?: "GOODS" | "SERVICES"; pricingType?: "QUANTITY" | "AMOUNT"; startDate?: string | null; endDate?: string | null; scope?: string | null; glAccount?: string | null; glCoaId?: string | null; glCoding?: Record<string, string> | null; taxRate?: number }[] };
+type Wanted = { currency: string; supplierId: string | null; siteId?: string | null; deliveryAddress?: string | null; expectedDelivery?: string | null; lines: { description: string; quantity: number; unitPrice: number; unit?: string | null; itemType?: "GOODS" | "SERVICES"; pricingType?: "QUANTITY" | "AMOUNT"; startDate?: string | null; endDate?: string | null; scope?: string | null; glAccount?: string | null; glCoaId?: string | null; glCoding?: Record<string, string> | null; taxRate?: number }[] };
 type Made = { status: number; json: { error?: string; code?: string; requisitionId?: string; approved?: boolean } };
 
 async function ask(o: { org: Organization; profile: Profile; order: Wanted; about: About; origin?: string; excludeOrderId?: string; /** Suppliers have already been asked to quote. */ quoted?: boolean; /** Gets the request as saved, for its account codes. */ link: (tx: Prisma.TransactionClient, requisitionId: string, data: RequestInput) => Promise<void> }): Promise<Made> {
@@ -28,7 +28,7 @@ async function ask(o: { org: Organization; profile: Profile; order: Wanted; abou
   const parsed = requestSchema.safeParse({
     title: `${first}${more > 0 ? ` and ${more} more` : ""}`.slice(0, 200), category: about.category, businessJustification: about.reason, department: about.department, costCenter: about.costCenter,
     currency: order.currency, deliveryLocation: order.deliveryAddress, requiredDate: order.expectedDelivery, customFieldAnswers: about.answers, chartOfAccountId: about.chartOfAccountId, glCoding: about.glCoding,
-    lineItems: order.lines.map(l => ({ ...l, supplierId: order.supplierId })),
+    lineItems: order.lines.map(l => ({ ...l, supplierId: order.supplierId, siteId: order.siteId })),
   });
   if (!parsed.success) return { status: 422, json: { error: problem(parsed.error) } };
   const ready = await prepareRequest(org, profile, parsed.data, { excludeOrderId: o.excludeOrderId });
@@ -62,7 +62,7 @@ export async function askForOrder(o: { org: Organization; profile: Profile; poId
   const quoted = await prisma.sourcingEvent.count({ where: { organizationId: o.org.id, awardedPoId: po.id } });
   return ask({
     ...o, excludeOrderId: po.id, quoted: quoted > 0,
-    order: { currency: po.currency, supplierId: po.supplierId, deliveryAddress: po.deliveryAddress, expectedDelivery: po.expectedDelivery && po.expectedDelivery > new Date() ? po.expectedDelivery.toISOString().slice(0, 10) : null,
+    order: { currency: po.currency, supplierId: po.supplierId, siteId: po.siteId, deliveryAddress: po.deliveryAddress, expectedDelivery: po.expectedDelivery && po.expectedDelivery > new Date() ? po.expectedDelivery.toISOString().slice(0, 10) : null,
       lines: po.lineItems.map(l => ({ description: l.description, quantity: Number(l.quantity), unitPrice: Number(l.unitPrice), unit: l.unit, itemType: l.itemType, pricingType: l.pricingType, scope: l.scope, startDate: isoDay(l.startDate), endDate: l.endDate && !isPast(l.endDate) ? isoDay(l.endDate) : null, glAccount: l.glAccount, ...(codesOf(l) && { glCoaId: l.glCoaId, glCoding: codesOf(l) }), taxRate: taxRate(po) })) },
     link: async (tx, requisitionId, data) => {
       const r = await tx.purchaseOrder.updateMany({ where: { id: po.id, status: "DRAFT", requisitionId: null }, data: { requisitionId, chartOfAccountId: data.chartOfAccountId, glCoding: data.glCoding } });

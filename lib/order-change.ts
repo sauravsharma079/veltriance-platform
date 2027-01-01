@@ -9,6 +9,7 @@ import { IN_APPROVAL } from "@/lib/requisition-status";
 import { sendPurchaseOrder } from "@/lib/po-send";
 import { planRevision, reviseOrder, type Revision } from "@/lib/po-revise";
 import { LINE_ORDER } from "@/lib/lines";
+import { greeting } from "@/lib/supplier-sites";
 
 /** An order may grow this much beyond what was approved before someone else has to agree. */
 export const INCREASE_LIMIT_PCT = 10;
@@ -132,7 +133,7 @@ export function cancelBlocker(o: { status: string; received: boolean; liveInvoic
 /** Cancels an order nothing has arrived on, and tells the supplier. If they should be told and can't be, it isn't cancelled. */
 export async function cancelOrder(opts: { organizationId: string; actor: { id?: string; name: string }; poId: string; reason: string }): Promise<Result> {
   const { organizationId, actor, poId, reason } = opts;
-  const po = await prisma.purchaseOrder.findFirst({ where: { id: poId, organizationId }, include: { supplier: { select: { name: true, contactName: true, contactEmail: true } }, organization: { select: { name: true } }, lineItems: { select: { receivedQty: true } }, requisition: { select: { id: true, requisitionNumber: true, title: true, requestor: { select: { id: true, name: true, email: true } } } }, invoices: { where: { status: { not: "REJECTED" } }, select: { id: true } } } });
+  const po = await prisma.purchaseOrder.findFirst({ where: { id: poId, organizationId }, include: { supplier: { select: { name: true, contactName: true, contactEmail: true } }, site: { select: { contactName: true, contactEmail: true } }, organization: { select: { name: true } }, lineItems: { select: { receivedQty: true } }, requisition: { select: { id: true, requisitionNumber: true, title: true, requestor: { select: { id: true, name: true, email: true } } } }, invoices: { where: { status: { not: "REJECTED" } }, select: { id: true } } } });
   if (!po) return { status: 404, json: { error: "Not found" } };
   const no = cancelBlocker({ status: po.status, received: po.lineItems.some(l => Number(l.receivedQty) > 0), liveInvoices: po.invoices.length });
   if (no) return { status: 422, json: { error: no } };
@@ -141,10 +142,10 @@ export async function cancelOrder(opts: { organizationId: string; actor: { id?: 
   const claimed = await prisma.purchaseOrder.updateMany({ where: { id: po.id, status: po.status, lineItems: { none: { receivedQty: { gt: 0 } } }, invoices: { none: { status: { not: "REJECTED" } } } }, data: { status: "CANCELLED", cancelReason: reason } });
   if (claimed.count === 0) return { status: 409, json: { error: "This order was updated by someone else just now. Reload the page and try again." } };
 
-  const email = po.supplierEmail ?? po.supplier?.contactEmail, wasSent = po.status !== "DRAFT";
+  const email = po.supplierEmail ?? po.site?.contactEmail ?? po.supplier?.contactEmail, wasSent = po.status !== "DRAFT";
   let note: string | null = null;
   if (wasSent) {
-    const sent = email ? await sendEmail({ to: email, subject: `Cancelled: purchase order ${po.poNumber} from ${po.organization.name}`, text: `Dear ${po.supplier?.contactName ?? "Supplier"},\n\n${po.organization.name} has cancelled purchase order ${po.poNumber}. Please don't deliver or invoice against it.\n\nReason: ${reason}\n\nRegards,\n${actor.id ? `${actor.name}\n` : ""}${po.organization.name}` }).catch(e => ({ sent: false as const, reason: String(e) })) : { sent: false as const, reason: "no email address" };
+    const sent = email ? await sendEmail({ to: email, subject: `Cancelled: purchase order ${po.poNumber} from ${po.organization.name}`, text: `Dear ${greeting(po.supplier, po.site)},\n\n${po.organization.name} has cancelled purchase order ${po.poNumber}. Please don't deliver or invoice against it.\n\nReason: ${reason}\n\nRegards,\n${actor.id ? `${actor.name}\n` : ""}${po.organization.name}` }).catch(e => ({ sent: false as const, reason: String(e) })) : { sent: false as const, reason: "no email address" };
     if (sent.sent === false) {
       // An order sent from here must be cancelled from here. One sent outside the platform is theirs to cancel the same way.
       if (po.routingMethod !== "MANUAL") {

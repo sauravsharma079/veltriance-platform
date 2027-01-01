@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { requireSupplier } from "@/lib/supplier-session";
+import { ordersFor, requireSupplier } from "@/lib/supplier-session";
 import { issuesForSupplier } from "@/lib/supplier-view";
 import type { MatchIssue } from "@/lib/invoice-match";
 import { createInvoice } from "@/lib/invoicing";
@@ -25,7 +25,7 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) return NextResponse.json({ error: problem(parsed.error) }, { status: 422 });
   const d = parsed.data;
   const { supplier, organization } = a.s;
-  const po = await prisma.purchaseOrder.findFirst({ where: { id: d.purchaseOrderId, supplierId: supplier.id, organizationId: supplier.organizationId, status: { in: ["SENT", "ACKNOWLEDGED", "PARTIALLY_RECEIVED", "RECEIVED", "CLOSED"] } }, include: { lineItems: true, createdBy: { select: { id: true, name: true, email: true } } } });
+  const po = await prisma.purchaseOrder.findFirst({ where: { id: d.purchaseOrderId, ...ordersFor(a.s), status: { in: ["SENT", "ACKNOWLEDGED", "PARTIALLY_RECEIVED", "RECEIVED", "CLOSED"] } }, include: { lineItems: true, createdBy: { select: { id: true, name: true, email: true } } } });
   if (!po) return NextResponse.json({ error: "Purchase order not found" }, { status: 404 });
   const byId = new Map(po.lineItems.map(l => [l.id, l]));
   if (d.lines.some(l => !byId.has(l.poLineId))) return NextResponse.json({ error: "One of the lines isn't on this purchase order" }, { status: 422 });

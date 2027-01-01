@@ -18,6 +18,8 @@ import { howMuch, isService, kindOf, progressOf, termsOf } from "@/lib/lines";
 import { INVOICE_WORDS, LIVE_ORDER } from "@/lib/order-status";
 import { approvalOf, canPrice, hasNoPrice, isDirect, isOver, WITH_APPROVAL } from "@/lib/order-approval";
 import { orderScopeFor } from "@/lib/permissions";
+import { greeting, placeText, type SiteChoice } from "@/lib/supplier-sites";
+import { siteChoices } from "@/lib/supplier-sites-server";
 import { prisma } from "@/lib/prisma";
 import { mayReceive } from "@/lib/receiving";
 import { getCurrentUser } from "@/lib/supabase/server";
@@ -33,7 +35,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   const po = await prisma.purchaseOrder.findFirst({
     where: { id, organizationId: organization.id, ...orderScopeFor(profile) },
     include: {
-      supplier: { select: { id: true, name: true, status: true, contactName: true, contactEmail: true } }, createdBy: { select: { name: true } },
+      supplier: { select: { id: true, name: true, status: true, contactName: true, contactEmail: true } }, site: true, createdBy: { select: { name: true } },
       requisition: { select: { ...WITH_APPROVAL.requisition.select, department: true, costCenter: true, category: true, requestor: { select: { name: true } } } },
       lineItems: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
       receipts: { orderBy: { receivedAt: "desc" }, include: { receivedBy: { select: { name: true } }, lines: true } },
@@ -46,13 +48,14 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   const draft = po.status === "DRAFT", live = LIVE_ORDER.includes(po.status);
   const change = po.changes[0] ?? null, approval = draft ? approvalOf(po) : "given", over = draft && isOver(po), fixed = isDirect(po.requisition?.customFieldAnswers) || over;
   const sendable = draft && buyer && approval === "given", unasked = draft && buyer && approval === "needed" && !over;
-  const [approvers, canReceive, suppliers, about, facts, charts] = await Promise.all([
+  const [approvers, canReceive, suppliers, about, facts, charts, choices] = await Promise.all([
     change ? changeApprovers(change).then(a => a.people) : [],
     live ? mayReceive(profile, po) : false,
-    sendable || unasked ? prisma.supplier.findMany({ where: { organizationId: organization.id, OR: [{ status: { in: ["ACTIVE", "PENDING_APPROVAL"] } }, { id: po.supplierId ?? "" }] }, orderBy: { name: "asc" }, select: { id: true, name: true, status: true, contactEmail: true, paymentTerms: true, cxmlEndpoint: true } }) : [],
+    sendable || unasked ? prisma.supplier.findMany({ where: { organizationId: organization.id, OR: [{ status: { in: ["ACTIVE", "PENDING_APPROVAL"] } }, { id: po.supplierId ?? "" }] }, orderBy: { name: "asc" }, select: { id: true, name: true, status: true, contactName: true, contactEmail: true, paymentTerms: true, poTransmissionMethod: true, cxmlEndpoint: true } }) : [],
     unasked ? aboutOptions(organization.id, profile) : null,
     over && change ? higherOrderFacts(po, organization.id) : [],
     chartsFor(organization.id, true),
+    sendable || unasked ? siteChoices(organization.id, true, undefined, 1) : ({} as Record<string, SiteChoice>),
   ]);
   const lines = po.lineItems.map(l => ({ ...l, ordered: Number(l.quantity), received: Number(l.receivedQty), remaining: Math.max(0, Math.round((Number(l.quantity) - Number(l.receivedQty)) * 100) / 100) }));
   const started = lines.some(l => l.received > 0), open = lines.filter(l => l.remaining > 0), waiting = kindOf(open), all = kindOf(lines);
@@ -60,7 +63,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   const j = { ...po, receipts: po.receipts.map(r => ({ ...r, rejected: r.lines.reduce((s, l) => s + Number(l.quantityRejected), 0) })) };
   const problems = po.receipts.flatMap(r => r.lines.filter(l => Number(l.quantityRejected) > 0).map(l => ({ id: l.id, text: (x => `${x?.pricingType === "AMOUNT" ? `${Math.round(Number(l.quantityRejected) * 100)}% of` : `${Number(l.quantityRejected)}${x && isService(x) && x.unit ? ` ${x.unit} of` : " ×"}`} ${x?.description ?? "item"} ${x && isService(x) ? "not accepted" : "rejected"}: ${l.rejectionReason ?? "no reason given"}`)(lines.find(x => x.id === l.poLineId)), when: r.receivedAt })));
   const details = ([
-    ["Supplier contact", [po.supplier?.contactName, po.supplierEmail ?? po.supplier?.contactEmail].filter(Boolean).join(", ")], ["Payment terms", po.paymentTerms], ["Due", po.expectedDelivery && day(po.expectedDelivery)],
+    ["Supplier contact", [greeting(po.supplier, po.site, ""), po.supplierEmail ?? po.site?.contactEmail ?? po.supplier?.contactEmail].filter(Boolean).join(", ")], ["Ordered from", po.site && [po.site.name, placeText(po.site)].filter(Boolean).join(", ")], ["Payment terms", po.paymentTerms], ["Due", po.expectedDelivery && day(po.expectedDelivery)],
     [all === "services" ? "Where" : "Deliver to", po.deliveryAddress], ["Sent by", po.issuedAt && { EMAIL: "Email", CXML: "cXML", MANUAL: "Outside the platform" }[po.routingMethod]],
   ] as [string, string | null | undefined][]).filter(([, v]) => v);
   const deciding = approvers.some(a => a.id === profile.id);
@@ -117,11 +120,11 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
               <PriceOrder asks={!!po.requisition} po={{ id: po.id, currency: po.currency, priced: subtotal }} lines={unpriced.map(l => ({ id: l.id, description: l.description, howMuch: l.pricingType === "AMOUNT" ? "Fixed price" : howMuch(l), quantity: Number(l.quantity), fixed: l.pricingType === "AMOUNT" }))} />
             </Panel>
           )}
-          {about && !nothing && <Panel title="Ask for approval"><AskForApproval poId={po.id} currency={po.currency} options={about} suppliers={po.supplierId ? null : suppliers.filter(s => s.status === "ACTIVE").map(s => ({ id: s.id, name: s.name }))} /></Panel>}
+          {about && !nothing && <Panel title="Ask for approval"><AskForApproval poId={po.id} currency={po.currency} options={about} suppliers={po.supplierId ? null : suppliers.filter(s => s.status === "ACTIVE").map(s => ({ id: s.id, name: s.name }))} choices={choices} deliverTo={po.deliveryAddress} /></Panel>}
           {sendable && !nothing && (
             <Panel title="Send this order">
-              <SendOrder fixedSupplier={fixed && !!po.supplierId} suppliers={suppliers.map(s => ({ id: s.id, name: s.name, email: s.contactEmail, terms: s.paymentTerms, endpoint: s.cxmlEndpoint, ready: s.status === "ACTIVE" }))}
-                po={{ id: po.id, supplierId: po.supplierId, supplierEmail: po.supplierEmail, paymentTerms: po.paymentTerms, deliveryAddress: po.deliveryAddress, notes: po.notes, expectedDelivery: isoDay(po.expectedDelivery), cxmlEndpoint: po.cxmlEndpoint, routingMethod: po.routingMethod }} />
+              <SendOrder fixedSupplier={fixed && !!po.supplierId} choices={choices} suppliers={suppliers.map(s => ({ ...s, ready: s.status === "ACTIVE" }))}
+                po={{ id: po.id, supplierId: po.supplierId, siteId: po.siteId, supplierEmail: po.supplierEmail, paymentTerms: po.paymentTerms, deliveryAddress: po.deliveryAddress, notes: po.notes, expectedDelivery: isoDay(po.expectedDelivery), cxmlEndpoint: po.cxmlEndpoint, routingMethod: po.routingMethod }} />
             </Panel>
           )}
           {canReceive && <Panel title={waiting === "services" ? (started ? "Is the rest of the work done?" : "Is the work done?") : waiting === "both" ? "Has it been delivered and done?" : started ? "Has the rest arrived?" : "Has it arrived?"}><ReceiveGoods poId={po.id} started={started} lines={open.map(l => ({ id: l.id, description: l.description, unit: l.unit, remaining: l.remaining, service: isService(l), fixed: l.pricingType === "AMOUNT" }))} /></Panel>}
@@ -181,7 +184,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
             {live && buyer && !change && <ChangeOrder po={{ id: po.id, currency: po.currency, subtotal, taxRate: subtotal > 0 ? tax / subtotal : 0, approvedTotal: Number(po.approvedTotal ?? po.totalAmount), limitPct: INCREASE_LIMIT_PCT, supplier: po.supplier?.name ?? "The supplier", paymentTerms: po.paymentTerms ?? "", deliveryAddress: po.deliveryAddress ?? "", notes: po.notes ?? "", expectedDelivery: isoDay(po.expectedDelivery) }}
               lines={lines.map(l => ({ id: l.id, description: l.description, unit: l.unit, quantity: l.ordered, unitPrice: Number(l.unitPrice), received: l.received, fixed: l.pricingType === "AMOUNT", service: isService(l) }))} />}
             {invoicing && !draft && po.status !== "CANCELLED" && <Link href={`/dashboard/invoices/new?po=${po.id}`} className="inline-flex h-10 items-center rounded-lg border border-gray-300 bg-white px-4 text-sm font-medium text-gray-700 transition-colors hover:border-gray-400">Enter an invoice</Link>}
-            {cancellable && <CancelOrder poId={po.id} tells={draft ? null : po.supplierEmail ?? po.supplier?.contactEmail ? `${po.supplier?.name ?? "The supplier"} is told by email, with your reason.` : "There's no email address for this supplier, so you'll need to tell them yourself."} />}
+            {cancellable && <CancelOrder poId={po.id} tells={draft ? null : po.supplierEmail ?? po.site?.contactEmail ?? po.supplier?.contactEmail ? `${po.supplier?.name ?? "The supplier"} is told by email, with your reason.` : "There's no email address for this supplier, so you'll need to tell them yourself."} />}
           </div>
         </div>
 

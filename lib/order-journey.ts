@@ -2,13 +2,14 @@ import { ago, day } from "@/lib/format";
 import { kindOf } from "@/lib/lines";
 import { approvalOf, hasNoPrice, isOver } from "@/lib/order-approval";
 import type { JourneyItem } from "@/lib/requisition-journey";
+import { withSite } from "@/lib/supplier-sites";
 
 type Order = {
   status: string; createdAt: Date; issuedAt: Date | null; acknowledgedAt: Date | null; expectedDelivery: Date | null; changeOrderNumber: number;
   /** Left out, it's taken as approved. */
   requisition?: ({ id: string } & NonNullable<Parameters<typeof approvalOf>[0]["requisition"]>) | null;
   totalAmount?: unknown; currency?: string; approvedTotal?: unknown; changes?: { id: string }[];
-  createdBy: { name: string }; supplier: { name: string; status?: string } | null;
+  createdBy: { name: string }; supplier: { name: string; status?: string } | null; site?: { name: string } | null;
   receipts: { id: string; receiptNumber: string; receivedAt: Date; receivedBy: { name: string }; rejected: number }[];
   invoices: { status: string }[];
   lineItems?: { itemType: string }[];
@@ -23,7 +24,7 @@ const whole = (o: Order) => ({ totalAmount: o.totalAmount, currency: o.currency 
 const approval = (o: Order) => (o.requisition === undefined ? "given" : approvalOf(whole(o)));
 
 export function orderHeadline(o: Order, now = new Date()): string {
-  const who = o.supplier?.name ?? "the supplier", late = daysLate(o, now);
+  const who = o.supplier ? withSite(o.supplier.name, o.site) : "the supplier", late = daysLate(o, now);
   const overdue = late ? `. ${isWork(o) ? "The work" : "Delivery"} is ${late} day${late === 1 ? "" : "s"} late` : "";
   switch (o.status) {
     case "DRAFT": if (approval(o) === "waiting") return `Waiting for approval${o.supplier ? ` before it goes to ${who}` : ""}`;
