@@ -8,7 +8,8 @@ import { contractScope, describeRecord, requestScope } from "@/lib/assistant/rec
 import { placeWithAi } from "@/lib/assistant/route-ai";
 import { activity, agents, budgets, codes, connections, developer, lists, people, plan, policies, questions, rules, whoApproves } from "@/lib/assistant/settings";
 import type { About, Found, Item, RecordKind } from "@/lib/assistant/types";
-import { AREA_OF, tellingWords, understand, type Ask } from "@/lib/assistant/understand";
+import { allSites, siteSpend, supplierSites } from "@/lib/assistant/sites";
+import { AREA_OF, tellingWords, topicIn, understand, type Ask } from "@/lib/assistant/understand";
 import { nameKey } from "@/lib/intake/supplier-match";
 import { adminNames } from "@/lib/assistant/admins";
 
@@ -113,11 +114,20 @@ async function resolve(c: Ctx, a: Ask, q: Question): Promise<Found | null> {
   if (a.area === "tprm" && access("tprm", c.who) !== "yes" && /\b(risk|assess)/.test(t)) a = { ...a, area: "risk" };
   if (a.act === "buy") return access("intake", c.who) === "yes" ? buy(c, q.text) : { text: refusal("intake", c.who), links: [] };
   if (a.ref) return (await describeRecord(c, a.ref.kind, { number: a.ref.number })) ?? { text: `I can't find ${a.ref.number}, or you don't have access to it.`, links: [], next: fitting(["Where are my requests?", "What can you help with?"], c.who) };
+  // Where suppliers work from and are paid. "Which site does an order go to?" is how it works, unless someone names a supplier.
+  const topic = topicIn(t);
+  if (topic && a.act !== "how" && (a.area === "suppliers" || a.area === "onboarding" || a.area === "spending" || !a.area)) {
+    const g = guideFor(null, q.text, c.who);
+    if (g) return asAnswer(g, c.who);
+    const named = a.record?.kind === "supplier" ? [] : suppliersIn(q.text, await everyone(c)), one = a.record?.kind === "supplier" ? a.record.id : named.length === 1 ? named[0].id : null;
+    if (a.area !== "spending") return named.length > 1 ? which(named) : one ? await supplierSites(c, one, topic, q.text) : allSites(c, a.words, topic, q.text);
+    if (access("spending", c.who) === "yes" && topic === "sites") { if (named.length > 1) return which(named); return one ? await siteSpend(c, one) : { ...(await allSites(c, [], "sites", "")), text: "Name a supplier, and I'll split what was spent with them by site. These have more than one:" }; }
+  }
   // "What have we ordered from them?" keeps the supplier but isn't about them.
   if (a.record && (a.area === null || AREA_OF[a.record.kind] === a.area || (a.record.kind === "supplier" && (a.area === "onboarding" || a.area === "risk" || a.area === "tprm")))) return (await describeRecord(c, a.record.kind, { id: a.record.id }, a.area ?? undefined)) ?? { text: "I can't find that, or you don't have access to it.", links: [], next: fitting(["What can you help with?"], c.who) };
 
   const supplierish = a.area === "suppliers" || a.area === "onboarding" || a.area === "risk" || a.area === "tprm";
-  if (/\b(add|new|onboard|invite|register|set ?up)\b/.test(t) && !/^\s*(how|what|can|where|which)\b/.test(t) && (supplierish || !a.area) && a.words.length > 0 && a.act === "how" && !/\b(documents?|certificates?|link)\b/.test(t)) return addSupplier(c, q.text);
+  if (/\b(add|new|onboard|invite|register|set ?up)\b/.test(t) && !/^\s*(how|what|can|where|which)\b/.test(t) && (supplierish || !a.area) && !topic && a.words.length > 0 && a.act === "how" && !/\b(documents?|certificates?|link)\b/.test(t)) return addSupplier(c, q.text);
   if (a.act !== "how" && (supplierish || !a.area || ["orders", "invoices", "contracts", "requests", "spending"].includes(a.area)) && (a.words.length > 0 || supplierish)) {
     const named = suppliersIn(q.text, await everyone(c)), whole = named.filter(s => ` ${nameKey(q.text)} `.includes(` ${nameKey(s.name)} `));
     if (supplierish || !a.area) { if (named.length > 1) return which(named); if (named.length === 1) return describeRecord(c, "supplier", { id: named[0].id }, a.area ?? undefined); }

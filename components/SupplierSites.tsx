@@ -6,7 +6,7 @@ import { Heading } from "@/components/RecordPage";
 import { SiteBank, type SitePay } from "@/components/SiteBank";
 import { TonePill } from "@/components/StatusPill";
 import { useAction } from "@/components/useAction";
-import { ordering, placeText } from "@/lib/supplier-sites";
+import { ordering, placeText, purpose } from "@/lib/supplier-sites";
 
 const TEXT = ["name", "code", "addressLine1", "addressLine2", "city", "state", "postalCode", "country", "contactName", "contactEmail", "contactPhone", "cxmlEndpoint", "paymentTerms", "currency", "taxId"] as const;
 type Text = Record<(typeof TEXT)[number], string>;
@@ -17,10 +17,6 @@ type Form = Text & { takesOrders: boolean; shipsGoods: boolean; getsPaid: boolea
 
 const HOW: Record<string, string> = { EMAIL: "email", CXML: "cXML", MANUAL: "hand, outside the platform" };
 const empty = (country: string): Form => ({ ...(Object.fromEntries(TEXT.map(k => [k, ""])) as Text), country, takesOrders: true, shipsGoods: true, getsPaid: false, method: "" });
-const purpose = (s: { takesOrders: boolean; shipsGoods: boolean; getsPaid: boolean }) => {
-  const does = [s.takesOrders && "takes orders", s.shipsGoods && "ships goods", s.getsPaid && "gets paid"].filter((x): x is string => !!x), t = does.length > 1 ? `${does.slice(0, -1).join(", ")} and ${does[does.length - 1]}` : does[0] ?? "";
-  return `${t.charAt(0).toUpperCase()}${t.slice(1)}${s.takesOrders ? "" : ", but doesn't take orders"}`;
-};
 
 /** The places one supplier works from. */
 export function SupplierSites({ supplierId, name, sites, usual, country, edit, manage, unplaced }: { supplierId: string; name: string; sites: SiteView[]; usual: Usual; country: string; edit: boolean; manage: boolean; /** What was ordered without a site, before there were any. */ unplaced: string | null }) {

@@ -5,6 +5,8 @@ import { nameKey } from "@/lib/intake/supplier-match";
 import { resolveUploadActor } from "@/lib/api-auth";
 import { logAudit } from "@/lib/audit";
 import { errorMessage } from "@/lib/errors";
+import { siteNamed } from "@/lib/catalog-sites";
+import { siteProblem } from "@/lib/supplier-sites";
 import { failed } from "@/lib/api-error";
 
 export async function POST(req: NextRequest) {
@@ -23,7 +25,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Items can only be uploaded to hosted catalogs" }, { status: 422 });
 
     const results = { created: 0, updated: 0, errors: [] as string[] };
-    const [suppliers, usual] = await Promise.all([prisma.supplier.findMany({ where: { organizationId }, select: { id: true, name: true, code: true } }), workspaceCurrency(organizationId)]);
+    const [suppliers, usual] = await Promise.all([prisma.supplier.findMany({ where: { organizationId }, select: { id: true, name: true, code: true, sites: { select: { id: true, name: true, code: true, active: true, takesOrders: true } } } }), workspaceCurrency(organizationId)]);
     for (const row of rows) {
       try {
         const sku  = (row.sku  || row.SKU  || row.code || "").trim();
@@ -52,6 +54,12 @@ export async function POST(req: NextRequest) {
         const currency = (row.currency || usual).trim().toUpperCase();
         if (!/^[A-Z]{3}$/.test(currency)) { results.errors.push(`"${name}": the currency has to be a three-letter code, like INR`); continue; }
 
+        // Without a column for it, an item keeps the site it has, as long as it's still that supplier's.
+        const siteSaid = row.site ?? row.siteName ?? row.site_name, site = siteSaid?.trim() ? siteNamed(siteSaid, supplier.sites) : null;
+        if (siteSaid?.trim() && !site) { results.errors.push(`"${name}": ${supplier.name} has no site called "${siteSaid.trim()}"`); continue; }
+        const shut = siteProblem(site);
+        if (shut) { results.errors.push(`"${name}": ${shut}`); continue; }
+
         const data = {
           name,
           unitPrice,
@@ -65,10 +73,10 @@ export async function POST(req: NextRequest) {
         };
         const existing = await prisma.catalogItem.findUnique({ where: { catalogId_sku: { catalogId, sku: finalSku } } });
         if (existing) {
-          await prisma.catalogItem.update({ where: { id: existing.id }, data });
+          await prisma.catalogItem.update({ where: { id: existing.id }, data: { ...data, ...(siteSaid !== undefined || existing.supplierId !== supplier.id ? { siteId: site?.id ?? null } : {}) } });
           results.updated++;
         } else {
-          await prisma.catalogItem.create({ data: { catalogId, sku: finalSku, ...data } });
+          await prisma.catalogItem.create({ data: { catalogId, sku: finalSku, ...data, siteId: site?.id ?? null } });
           results.created++;
         }
       } catch (e) {

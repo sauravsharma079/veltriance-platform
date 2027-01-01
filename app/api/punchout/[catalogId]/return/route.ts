@@ -84,6 +84,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ catalogId:
           create: inOrder<(typeof lineItems)[number]>(lineItems).map(li => ({
             createdAt: li.createdAt, description: li.description,
             partNumber: li.supplierPartId || null,
+            siteId: session.catalog.siteId,
             supplierId: session.catalog.supplierId, // part numbers only mean something to the shop they came from
             quantity: li.quantity,
             unitPrice: li.unitPrice,

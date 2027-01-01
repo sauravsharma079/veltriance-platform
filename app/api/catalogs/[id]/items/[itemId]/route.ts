@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { outsideWorkspace } from "@/lib/workspace-refs";
 import { getCurrentOrganization } from "@/lib/tenant";
 import { failed } from "@/lib/api-error";
+import { siteRefusal } from "@/lib/catalog-sites";
 import { problem } from "@/lib/errors";
 
 async function requireAdmin() {
@@ -35,6 +36,7 @@ const updateSchema = z.object({
   currency: z.string().optional(),
   category: z.string().optional(),
   supplierId: z.string().optional(),
+  siteId: z.string().nullable().optional().transform(v => (v === "" ? null : v)),
   unit: z.string().optional(),
   leadDays: z.coerce.number().int().nonnegative().optional(),
   description: z.string().optional(),
@@ -56,7 +58,11 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
 
     const outside = await outsideWorkspace(adminCtx.organization.id, { suppliers: [parsed.data.supplierId] });
     if (outside) return NextResponse.json({ error: outside }, { status: 422 });
-    const item = await prisma.catalogItem.update({ where: { id: itemId }, data: parsed.data });
+    // A site belongs to one supplier, so it goes when the supplier does.
+    const supplierId = parsed.data.supplierId ?? existing.supplierId, moved = supplierId !== existing.supplierId, siteId = parsed.data.siteId ?? (parsed.data.siteId === undefined && !moved ? existing.siteId : null);
+    const no = siteId !== existing.siteId || moved ? await siteRefusal(adminCtx.organization.id, supplierId, siteId) : null;
+    if (no) return NextResponse.json({ error: no }, { status: 422 });
+    const item = await prisma.catalogItem.update({ where: { id: itemId }, data: { ...parsed.data, siteId } });
     await log(adminCtx, "UPDATED", existing.catalog, item.name);
     return NextResponse.json({ item });
   } catch (e) { return failed("catalogs/[id]/items/[itemId] PATCH", e); }

@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Catalogs, type CatalogRow } from "@/components/settings/Catalogs";
+import { notNow, SOURCE } from "@/lib/catalog-sites";
+import { siteChoices } from "@/lib/supplier-sites-server";
 import { Codes } from "@/components/settings/Codes";
 import { WorkspaceForm } from "@/components/settings/General";
 import { Lists } from "@/components/settings/Lists";
@@ -116,14 +118,14 @@ async function CodesTab({ org }: { org: Workspace }) {
 }
 
 async function CatalogsTab({ org, opened }: { org: Workspace; opened?: string }) {
-  const [catalogs, suppliers, categories, units, currency] = await Promise.all([
-    prisma.catalog.findMany({ where: { organizationId: org.id }, orderBy: { name: "asc" }, include: { supplier: { select: { name: true } }, _count: { select: { items: true } } } }),
-    prisma.supplier.findMany({ where: { organizationId: org.id, status: "ACTIVE" }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
+  const [catalogs, suppliers, sites, categories, units, currency] = await Promise.all([
+    prisma.catalog.findMany({ where: { organizationId: org.id }, orderBy: { name: "asc" }, include: { ...SOURCE, _count: { select: { items: true } } } }),
+    prisma.supplier.findMany({ where: { organizationId: org.id, status: "ACTIVE" }, orderBy: { name: "asc" }, select: { id: true, name: true } }), siteChoices(org.id, false),
     labels(org.id, "CATEGORY"), prisma.lookup.findMany({ where: { organizationId: org.id, type: "UNIT_OF_MEASURE", active: true }, select: { code: true, label: true } }), workspaceCurrency(org.id),
   ]);
-  const open = catalogs.find(c => c.id === opened) ?? null, items = open ? await prisma.catalogItem.findMany({ where: { catalogId: open.id }, orderBy: { name: "asc" }, take: 500, include: { supplier: { select: { name: true } } } }) : [];
+  const open = catalogs.find(c => c.id === opened) ?? null, items = open ? await prisma.catalogItem.findMany({ where: { catalogId: open.id }, orderBy: { name: "asc" }, take: 500, include: SOURCE }) : [];
   // The shared secret stays on the server. The page only learns whether there is one.
-  const row = (c: (typeof catalogs)[number]): CatalogRow => ({ id: c.id, name: c.name, type: c.type, active: c.status === "ACTIVE", description: c.description, supplier: c.supplier?.name ?? null, items: c._count.items, hasSecret: !!c.cxmlSharedSecret, connection: { punchoutUrl: c.punchoutUrl, cxmlFromIdentity: c.cxmlFromIdentity, cxmlToIdentity: c.cxmlToIdentity, cxmlFromDomain: c.cxmlFromDomain, cxmlToDomain: c.cxmlToDomain, cxmlSenderDomain: c.cxmlSenderDomain, cxmlSenderIdentity: c.cxmlSenderIdentity } });
-  return <Catalogs catalogs={catalogs.map(row)} opened={open?.id ?? null} suppliers={suppliers} categories={categories} units={mergeUnits(units)} currency={currency}
-    items={items.map(i => ({ id: i.id, sku: i.sku, name: i.name, description: i.description, unitPrice: Number(i.unitPrice), currency: i.currency, category: i.category, itemType: i.itemType === "SERVICES" ? "SERVICES" as const : "GOODS" as const, supplierId: i.supplierId, supplier: i.supplier?.name ?? null, unit: i.unit, leadDays: i.leadDays, active: i.active }))} />;
+  const row = (c: (typeof catalogs)[number]): CatalogRow => ({ id: c.id, name: c.name, type: c.type, active: c.status === "ACTIVE", description: c.description, supplierId: c.supplierId, supplier: c.supplier?.name ?? null, siteId: c.siteId, site: c.site?.name ?? null, stopped: notNow(c), items: c._count.items, hasSecret: !!c.cxmlSharedSecret, connection: { punchoutUrl: c.punchoutUrl, cxmlFromIdentity: c.cxmlFromIdentity, cxmlToIdentity: c.cxmlToIdentity, cxmlFromDomain: c.cxmlFromDomain, cxmlToDomain: c.cxmlToDomain, cxmlSenderDomain: c.cxmlSenderDomain, cxmlSenderIdentity: c.cxmlSenderIdentity } });
+  return <Catalogs catalogs={catalogs.map(row)} opened={open?.id ?? null} suppliers={suppliers} sites={sites} categories={categories} units={mergeUnits(units)} currency={currency}
+    items={items.map(i => ({ id: i.id, sku: i.sku, name: i.name, description: i.description, unitPrice: Number(i.unitPrice), currency: i.currency, category: i.category, itemType: i.itemType === "SERVICES" ? "SERVICES" as const : "GOODS" as const, supplierId: i.supplierId, supplier: i.supplier?.name ?? null, siteId: i.siteId, site: i.site?.name ?? null, stopped: notNow(i), unit: i.unit, leadDays: i.leadDays, active: i.active }))} />;
 }

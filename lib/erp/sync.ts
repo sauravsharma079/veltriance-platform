@@ -1,8 +1,11 @@
 import { prisma } from "@/lib/prisma";
-import type { Integration, Supplier, SupplierOnboardingProfile } from "@prisma/client";
+import { createHash } from "node:crypto";
+import type { Integration, Supplier, SiteBankAccount, SupplierOnboardingProfile, SupplierSite } from "@prisma/client";
 import { sendOutbound } from "@/lib/erp/outbound";
 import { readTestAnswer, type TestResult } from "@/lib/erp/test-result";
+import { INTEGRATION_CATALOG } from "@/lib/integrations-catalog";
 import { bankAccount } from "@/lib/supplier-rules";
+import { atHome } from "@/lib/supplier-sites-server";
 import { errorDetail, errorMessage } from "@/lib/errors";
 
 // Generic outbound supplier sync. This is deliberately NOT a certified per-vendor SAP/
@@ -50,10 +53,27 @@ function targetUrl(config: Record<string, unknown>): string | null {
   return null;
 }
 
-type Full = Supplier & { onboardingProfile?: SupplierOnboardingProfile | null };
+type Full = Omit<Supplier, "portalTokenHash"> & { onboardingProfile?: SupplierOnboardingProfile | null; sites?: (SupplierSite & { bankAccounts: SiteBankAccount[] })[] };
+/** What a supplier has to be loaded with to be sent. */
+export const TO_SEND = { onboardingProfile: true, sites: { include: { bankAccounts: { where: { status: "APPROVED" } } } } } as const;
+
+/** One of the supplier's places. Where its money goes is said outright, so an empty account can't be taken for the supplier's own. */
+function sitePayload(supplier: Full, site: NonNullable<Full["sites"]>[number]) {
+  const s = atHome(site, { ...supplier, onboardingProfile: supplier.onboardingProfile }), own = s.getsPaid && !s.isMain, a = own ? site.bankAccounts.find(b => b.status === "APPROVED") : undefined;
+  return {
+    externalId: s.id, name: s.name, code: s.code, main: s.isMain, active: s.active, takesOrders: s.takesOrders, shipsGoods: s.shipsGoods, taxId: s.taxId,
+    address: { line1: s.addressLine1, line2: s.addressLine2, city: s.city, state: s.state, postalCode: s.postalCode, country: s.country },
+    contact: { name: s.contactName, email: s.contactEmail, phone: s.contactPhone },
+    paymentTerms: s.paymentTerms ?? supplier.paymentTerms, currency: s.currency ?? supplier.currency,
+    payTo: !own ? "SUPPLIER_ACCOUNT" : a ? "OWN_ACCOUNT" : "ON_HOLD",
+    bank: a ? { name: a.bankName, accountNumber: a.number, routingNumber: a.routing, swiftCode: a.swift, accountHolder: a.holder, country: a.country } : null,
+  };
+}
 
 export function buildSupplierPayload(supplier: Full) {
-  const bank = bankAccount(supplier, supplier.onboardingProfile);
+  // Turned down or blocked while in review, whatever account they'd been given by then was never approved by anyone.
+  const approved = supplier.status === "ACTIVE" || !!supplier.approvedAt || supplier.onboardingStage === "ACTIVE";
+  const bank = approved ? bankAccount(supplier, supplier.onboardingProfile) : null;
   // Reasonably common vendor-master field names; the receiving middleware/ERP should
   // remap to its own schema. Not a substitute for a certified per-vendor field map.
   return {
@@ -72,8 +92,16 @@ export function buildSupplierPayload(supplier: Full) {
     bank: { name: bank?.name ?? null, accountNumber: bank?.number ?? null, routingNumber: bank?.routing ?? null, accountHolder: bank?.holder ?? null },
     category: supplier.category,
     status: supplier.status,
+    // Only for a supplier with more than one place. Always in the same order, so the same facts give the same record.
+    sites: [...(supplier.sites ?? [])].sort((a, b) => Number(b.isMain) - Number(a.isMain) || a.id.localeCompare(b.id)).map(s => sitePayload(supplier, s)),
   };
 }
+/** Pure: changes whenever anything the ERP is told would be different. */
+export const fingerprint = (supplier: Full) => createHash("sha256").update(JSON.stringify(buildSupplierPayload(supplier))).digest("hex");
+
+const ERP_KEYS = INTEGRATION_CATALOG.filter(d => d.category === "erp").map(d => d.key);
+/** The ERP supplier records go to. With several connected, the first one that was. */
+export const connectedErp = (organizationId: string, id?: string) => prisma.integration.findFirst({ where: { organizationId, key: { in: ERP_KEYS }, ...(id ? { id } : { status: "CONNECTED" }) }, orderBy: { createdAt: "asc" } });
 
 function noAnswer(e: unknown): string {
   console.error("[erp]", errorDetail(e));
@@ -128,7 +156,7 @@ export async function testConnection(name: string, config: Record<string, unknow
 
 export async function syncSupplierAndLog(supplierId: string, integrationId: string): Promise<ErpSyncResult> {
   const [supplier, integration] = await Promise.all([
-    prisma.supplier.findUnique({ where: { id: supplierId }, include: { onboardingProfile: true } }),
+    prisma.supplier.findUnique({ where: { id: supplierId }, include: TO_SEND }),
     prisma.integration.findUnique({ where: { id: integrationId } }),
   ]);
   if (!supplier) return { ok: false, message: "Supplier not found." };
@@ -147,6 +175,7 @@ export async function syncSupplierAndLog(supplierId: string, integrationId: stri
       data: {
         erpSyncStatus: result.ok ? "SYNCED" : "FAILED",
         erpSyncedAt: result.ok ? new Date() : supplier.erpSyncedAt,
+        ...(result.ok && { erpSent: fingerprint(supplier) }),
         ...(result.erpSupplierId && { erpSupplierId: result.erpSupplierId }),
       },
     }),

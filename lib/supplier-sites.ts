@@ -62,6 +62,12 @@ export const greeting = (supplier: { contactName: string | null } | null | undef
 /** "Nova Industries, Pune plant". The main site goes without saying, unless it was given a name of its own. */
 export const withSite = (supplier: string, site?: { name: string } | null) => (site && site.name !== MAIN ? `${supplier}, ${site.name}` : supplier);
 
+/** "Takes orders and ships goods": what happens at a site. */
+export function purpose(s: { takesOrders: boolean; shipsGoods: boolean; getsPaid: boolean }): string {
+  const does = [s.takesOrders && "takes orders", s.shipsGoods && "ships goods", s.getsPaid && "gets paid"].filter((x): x is string => !!x), t = does.length > 1 ? `${does.slice(0, -1).join(", ")} and ${does[does.length - 1]}` : does[0] ?? "";
+  return `${t.charAt(0).toUpperCase()}${t.slice(1)}${s.takesOrders ? "" : ", but doesn't take orders"}`;
+}
+
 /** Pure: why an order can't go to this site, or null if it can. */
 export const siteProblem = (site: { name: string; active: boolean; takesOrders: boolean } | null | undefined): string | null =>
   !site ? null : !site.active ? `${site.name} isn't ordered from any more. Choose another of their sites` : !site.takesOrders ? `${site.name} doesn't take orders. Choose another of their sites` : null;

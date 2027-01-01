@@ -24,6 +24,9 @@ import { IN_APPROVAL, REQUISITION_STATUS } from "@/lib/requisition-status";
 import { suppliersOn } from "@/lib/decision-facts";
 import { EVENT_TYPE_OPTIONS, SOURCING_STATUS, sourcingHeadline, sourcingJourney } from "@/lib/sourcing-rules";
 import { supplierHeadline, supplierJourney } from "@/lib/supplier-journey";
+import { payBook } from "@/lib/payee";
+import { holdText } from "@/lib/site-bank";
+import { placeText, withSite } from "@/lib/supplier-sites";
 import type { RiskBreakdown } from "@/lib/supplier-risk";
 import { OPEN } from "@/lib/tprm/assess";
 import { EXPOSURE_WORDS } from "@/lib/tprm/exposure";
@@ -77,14 +80,14 @@ async function order(c: Ctx, where: Prisma.PurchaseOrderWhereInput): Promise<Fou
   if (access("orders", c.who) !== "yes") return null;
   const invoicing = c.buyer && has(c, "INVOICING");
   const o = await prisma.purchaseOrder.findFirst({ where: { AND: [where, orderScopeFor(c.me)], organizationId: c.org.id }, include: {
-    supplier: { select: { name: true, status: true } }, createdBy: { select: { name: true } }, requisition: { select: { ...WITH_APPROVAL.requisition.select, requestor: { select: { name: true } } } }, changes: WITH_APPROVAL.changes,
+    supplier: { select: { name: true, status: true } }, site: { select: { name: true, city: true, state: true, postalCode: true, country: true } }, createdBy: { select: { name: true } }, requisition: { select: { ...WITH_APPROVAL.requisition.select, requestor: { select: { name: true } } } }, changes: WITH_APPROVAL.changes,
     lineItems: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] }, receipts: { orderBy: { receivedAt: "desc" }, include: { receivedBy: { select: { name: true } }, lines: { select: { quantityRejected: true } } } }, invoices: { select: { status: true } },
   } });
   if (!o) return null;
   const view = { ...o, receipts: o.receipts.map(r => ({ ...r, rejected: r.lines.reduce((s, l) => s + Number(l.quantityRejected), 0) })) }, live = LIVE_ORDER.includes(o.status), receives = live && await mayReceive(c.me, o), late = daysLate(o, c.now);
   return {
     text: `${o.poNumber}: ${say(lower(orderHeadline(view, c.now)))}${receives && !late && o.receipts.length === 0 ? " When it arrives, record it on the order." : ""}`,
-    facts: facts([["Supplier", o.supplier?.name ?? "Not chosen yet"], ["Total", Number(o.totalAmount) > 0 ? money(Number(o.totalAmount), o.currency) : "No price yet"], ["Due", o.expectedDelivery && day(o.expectedDelivery)], ["For", o.requisition && `${o.requisition.requestor.name}, ${o.requisition.requisitionNumber}`], ["Deliver to", o.deliveryAddress], ["Payment terms", o.paymentTerms], ["Invoices", invoicing && o.invoices.length > 0 && `${some(o.invoices.length, "invoice")}, ${o.invoices.filter(i => i.status === "PAID").length} paid`]]),
+    facts: facts([["Supplier", o.supplier?.name ?? "Not chosen yet"], ["Ordered from", o.site && [o.site.name, placeText(o.site)].filter(Boolean).join(", ")], ["Total", Number(o.totalAmount) > 0 ? money(Number(o.totalAmount), o.currency) : "No price yet"], ["Due", o.expectedDelivery && day(o.expectedDelivery)], ["For", o.requisition && `${o.requisition.requestor.name}, ${o.requisition.requisitionNumber}`], ["Deliver to", o.deliveryAddress], ["Payment terms", o.paymentTerms], ["Invoices", invoicing && o.invoices.length > 0 && `${some(o.invoices.length, "invoice")}, ${o.invoices.filter(i => i.status === "PAID").length} paid`]]),
     items: o.lineItems.slice(0, 4).map(l => { const n = Number(l.quantity), got = Number(l.receivedQty); return { label: l.description, detail: [l.pricingType === "AMOUNT" ? "Fixed price" : quantity(l), live || got > 0 ? (got >= n ? (isService(l) ? "done" : "delivered") : got > 0 ? "partly delivered" : "") : ""].filter(Boolean).join(", "), value: Number(l.lineTotal) > 0 ? money(Number(l.lineTotal), o.currency) : undefined }; }),
     journey: steps(orderJourney(view, invoicing, c.now)), note: o.lineItems.length > 4 ? `And ${some(o.lineItems.length - 4, "more item", "more items")}.` : undefined,
     links: [{ label: `Open ${o.poNumber}`, href: `/dashboard/purchase-orders/${o.id}` }],
@@ -95,14 +98,16 @@ async function order(c: Ctx, where: Prisma.PurchaseOrderWhereInput): Promise<Fou
 
 async function invoice(c: Ctx, where: Prisma.InvoiceWhereInput): Promise<Found | null> {
   if (access("invoices", c.who) !== "yes") return null;
-  const i = await prisma.invoice.findFirst({ where: { AND: [where], organizationId: c.org.id }, include: { supplier: { select: { name: true } }, createdBy: { select: { name: true } }, purchaseOrder: { select: { poNumber: true } } } });
+  const i = await prisma.invoice.findFirst({ where: { AND: [where], organizationId: c.org.id }, include: { supplier: { select: { name: true } }, createdBy: { select: { name: true } }, purchaseOrder: { select: { poNumber: true, siteId: true } } } });
   if (!i) return null;
+  // Where its money goes is for the people who pay, as on its page. Once paid, it's where it went.
+  const book = await payBook(i.supplierId), from = book.from(i.siteId, i.purchaseOrder?.siteId), to = book.to(from?.id), into = !c.buyer || i.status === "REJECTED" ? null : i.status === "PAID" ? i.paidInto : to.kind === "account" ? `${to.account.text}, ${to.site ? `${to.site}'s own account` : "the supplier's own account"}` : to.kind === "hold" ? `Nowhere yet. ${holdText(to)}` : null;
   const by = i.approvedById ? await prisma.user.findFirst({ where: { id: i.approvedById, organizationId: c.org.id }, select: { name: true } }) : null;
   const problems = ((i.matchResult as unknown as MatchResult | null)?.issues ?? []).filter(x => x.blocking), v = { ...i, approvedBy: by?.name ?? null, problems: problems.length }, late = daysOverdue(i, c.now), held = i.status === "EXCEPTION";
   return {
-    text: `Invoice ${i.invoiceNumber} from ${i.supplier.name}: ${say(lower(invoiceHeadline(v)))}${late ? ` It's ${some(late, "day")} overdue.` : ""}`,
+    text: `Invoice ${i.invoiceNumber} from ${withSite(i.supplier.name, from)}: ${say(lower(invoiceHeadline(v)))}${late ? ` It's ${some(late, "day")} overdue.` : ""}`,
     items: held ? problems.slice(0, 5).map(p => ({ label: p.message })) : undefined,
-    facts: facts([["Total", money(Number(i.totalAmount), i.currency)], ["Order", i.purchaseOrder?.poNumber ?? "None"], ["Invoice date", day(i.invoiceDate)], ["Due", i.dueDate && day(i.dueDate)], ["Our number", i.internalNumber]]),
+    facts: facts([["Total", money(Number(i.totalAmount), i.currency)], ["Order", i.purchaseOrder?.poNumber ?? "None"], ["Invoice date", day(i.invoiceDate)], ["Due", i.dueDate && day(i.dueDate)], [i.status === "PAID" ? "Paid into" : "To be paid into", into], ["Our number", i.internalNumber]]),
     journey: steps(invoiceJourney(v, c.now)),
     note: held ? (c.me.role === "ADMIN" ? "It's checked again by itself when a delivery is recorded. You can also approve it as it is, with a reason." : "It's checked again by itself when a delivery is recorded. Only an Admin can approve it as it is.") : undefined,
     links: [{ label: `Open invoice ${i.invoiceNumber}`, href: `/dashboard/invoices/${i.id}` }], next: [held ? "How does invoice matching work?" : "How do I approve or pay an invoice?", "What do we have to pay?"],
@@ -174,17 +179,18 @@ async function supplier(c: Ctx, where: Prisma.SupplierWhereInput, about: "suppli
   }
   const pending = s.status === "PENDING_APPROVAL", missing = onboarding && pending ? (await checklistFor(s.id))?.checklist.missing ?? [] : [];
   const mine = { organizationId: c.org.id, supplierId: s.id, ...orderScopeFor(c.me) }, buys = has(c, "INTAKE_TO_PO");
-  const [toCheck, live, contracts] = await Promise.all([
+  const [toCheck, live, contracts, sites] = await Promise.all([
     insight && pending ? prisma.supplierDocument.count({ where: { supplierId: s.id, status: "PENDING" } }) : 0, buys ? prisma.purchaseOrder.count({ where: { ...mine, status: { in: LIVE_ORDER as never } } }) : 0,
     rights.manage && has(c, "CONTRACTS") ? prisma.contract.count({ where: { organizationId: c.org.id, supplierId: s.id, status: "ACTIVE" } }) : 0,
+    prisma.supplierSite.count({ where: { supplierId: s.id } }),
   ]);
   const state = { onboarding, missing: missing.length, toCheck, manage: rights.manage, own: rights.manage ? ownChange(s, c.me.id) : null };
   return {
     text: `${s.name}: ${say(lower(supplierHeadline(s, state)))}${missing.length && rights.insight ? " This is still to come:" : ""}`,
     items: rights.insight ? missing.slice(0, 8).map(m => ({ label: m.label, detail: [m.group, m.status === "invalid" ? m.detail : ""].filter(Boolean).join(". ") })) : undefined,
-    facts: facts([["Category", s.category], ["Contact", [s.contactName, s.contactEmail].filter(Boolean).join(", ")], ["Risk", b && RISK_WORDS[b.riskLevel]?.label], ["Payment terms", s.paymentTerms], [isBuyer(c.me.role) || c.me.role === "APPROVER" ? "Open orders" : "Your open orders", buys && !pending && String(live)], ["Contracts in force", contracts > 0 && String(contracts)], ["Looked after by", s.assignedUser?.name], ["Asked for by", pending && s.requestedBy?.name]]),
+    facts: facts([["Category", s.category], ["Contact", [s.contactName, s.contactEmail].filter(Boolean).join(", ")], ["Risk", b && RISK_WORDS[b.riskLevel]?.label], ["Payment terms", s.paymentTerms], ["Sites", sites > 1 && String(sites)], [isBuyer(c.me.role) || c.me.role === "APPROVER" ? "Open orders" : "Your open orders", buys && !pending && String(live)], ["Contracts in force", contracts > 0 && String(contracts)], ["Looked after by", s.assignedUser?.name], ["Asked for by", pending && s.requestedBy?.name]]),
     journey: pending ? steps(supplierJourney(s, state, c.now)) : undefined, note: missing.length > 8 && rights.insight ? `And ${missing.length - 8} more.` : undefined, links: [open],
-    next: [insight ? "Why do they have this risk rating?" : "", pending && c.buyer && onboarding ? "How do I send or resend the onboarding link?" : "", buys && !pending ? "What have we ordered from them?" : "", pending && onboarding ? "How does supplier onboarding work?" : ""].filter(Boolean).slice(0, 3), about: memory,
+    next: [sites > 1 ? "Which sites do they have?" : "", insight ? "Why do they have this risk rating?" : "", pending && c.buyer && onboarding ? "How do I send or resend the onboarding link?" : "", buys && !pending ? "What have we ordered from them?" : "", pending && onboarding ? "How does supplier onboarding work?" : ""].filter(Boolean).slice(0, 3), about: memory,
   };
 }
 

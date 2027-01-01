@@ -5,6 +5,8 @@ import { has, list, lower, narrow, quoted, some, sums, upper, type Ctx } from "@
 import type { Found, Item, RecordKind } from "@/lib/assistant/types";
 import type { Ask, Period } from "@/lib/assistant/understand";
 import { approvalQueue } from "@/lib/approval-queue";
+import { notNow, ORDERABLE, SOURCE } from "@/lib/catalog-sites";
+import { withSite } from "@/lib/supplier-sites";
 import { CONTRACT_STATUS, contractHeadline, ending } from "@/lib/contract-rules";
 import { expireContracts } from "@/lib/contracts";
 import { monthToDate, needsLine, periodStart, shares } from "@/lib/dashboard-numbers";
@@ -297,23 +299,23 @@ export async function documents(c: Ctx): Promise<Found> {
 // ─── Catalogs ────────────────────────────────────────────────────────────────
 
 export async function catalogs(c: Ctx, a: Ask, text: string): Promise<Found> {
-  const stock: Prisma.CatalogItemWhereInput = { active: true, catalog: { organizationId: c.org.id, status: "ACTIVE", type: "HOSTED" } };
+  const stock: Prisma.CatalogItemWhereInput = { active: true, catalog: { organizationId: c.org.id, status: "ACTIVE", type: "HOSTED" }, ...ORDERABLE };
   const f = await narrow(a.words, ["name", "description", "sku", "category", "supplier.name", "catalog.name"], n => prisma.catalogItem.count({ where: { AND: [stock, n] } }));
   const [all, items, n, total] = await Promise.all([
-    prisma.catalog.findMany({ where: { organizationId: c.org.id, status: "ACTIVE" }, orderBy: { name: "asc" }, select: { id: true, name: true, type: true, description: true, supplier: { select: { name: true } }, _count: { select: { items: { where: { active: true } } } } } }),
-    f ? prisma.catalogItem.findMany({ where: { AND: [stock, f] }, orderBy: { unitPrice: "asc" }, take: SHOWN, select: { id: true, name: true, sku: true, unitPrice: true, currency: true, unit: true, leadDays: true, supplier: { select: { name: true } }, catalog: { select: { supplier: { select: { name: true } } } } } }) : [],
+    prisma.catalog.findMany({ where: { organizationId: c.org.id, status: "ACTIVE" }, orderBy: { name: "asc" }, select: { id: true, name: true, type: true, description: true, ...SOURCE, _count: { select: { items: { where: { active: true } } } } } }),
+    f ? prisma.catalogItem.findMany({ where: { AND: [stock, f] }, orderBy: { unitPrice: "asc" }, take: SHOWN, select: { id: true, name: true, sku: true, unitPrice: true, currency: true, unit: true, leadDays: true, supplier: { select: { name: true } }, site: { select: { name: true } }, catalog: { select: { supplier: { select: { name: true } } } } } }) : [],
     f ? prisma.catalogItem.count({ where: { AND: [stock, f] } }) : 0, prisma.catalogItem.count({ where: stock }),
   ]);
   const open = { label: "Open catalogs", href: "/dashboard/catalogs" }, want = { label: a.words.length ? `Ask to buy ${quoted(a.words)}` : "New request", href: a.words.length ? `/dashboard/intake?say=${encodeURIComponent(a.words.join(" "))}` : "/dashboard/intake" }, about = { area: "catalogs" as const };
   if (f) return {
     text: n === 1 ? `${items[0].name} costs ${money(Number(items[0].unitPrice), items[0].currency)}${items[0].unit && !/^(each|ea|unit|piece)s?$/i.test(items[0].unit) ? ` per ${items[0].unit}` : ""}.` : `${some(n, "item")} in the catalogs ${n === 1 ? "matches" : "match"} ${quoted(a.words)}, cheapest first.`,
-    items: items.map(i => ({ label: i.name, detail: [i.supplier?.name ?? i.catalog.supplier?.name, i.leadDays != null ? `${some(i.leadDays, "day")} to deliver` : "", i.sku].filter(Boolean).join(", "), value: money(Number(i.unitPrice), i.currency) })), links: [want, open], next: ["How do I order from a catalog?"], about,
+    items: items.map(i => ({ label: i.name, detail: [i.supplier ? withSite(i.supplier.name, i.site) : i.catalog.supplier?.name, i.leadDays != null ? `${some(i.leadDays, "day")} to deliver` : "", i.sku].filter(Boolean).join(", "), value: money(Number(i.unitPrice), i.currency) })), links: [want, open], next: ["How do I order from a catalog?"], about,
   };
-  const shops = all.filter(x => x.type === "PUNCHOUT");
+  const shops = all.filter(x => x.type === "PUNCHOUT" && !notNow(x));
   if (all.length === 0) return { text: `${a.words.length ? `Nothing in the catalogs matches ${quoted(a.words)}. ` : ""}There are no catalogs yet. You can still ask for anything in a new request.`, links: [want, ...(c.me.role === "ADMIN" ? [{ label: "Catalog settings", href: "/dashboard/admin?tab=catalogs" }] : [])], next: c.me.role === "ADMIN" ? ["How do I add a catalog or an item?"] : ["How do I raise a request?"], about };
   return {
     text: a.words.length ? `Nothing in the catalogs matches ${quoted(a.words)}. You can still ask for it, and a supplier will be found.` : `${some(all.length, "catalog")} with ${some(total, "item")} you can order at agreed prices${shops.length ? `. ${shops.length} ${shops.length === 1 ? "opens the supplier's own shop" : "open the supplier's own shop"}` : ""}.`,
-    items: /\bsettings?\b/i.test(text) || !a.words.length ? all.slice(0, 8).map(x => ({ label: x.name, detail: [x.supplier?.name, x.type === "PUNCHOUT" ? "Supplier's own shop" : some(x._count.items, "item"), x.description].filter(Boolean).join(". ") })) : undefined,
+    items: /\bsettings?\b/i.test(text) || !a.words.length ? all.slice(0, 8).map(x => ({ label: x.name, detail: [x.supplier && withSite(x.supplier.name, x.site), x.type === "PUNCHOUT" ? notNow(x) ?? "Supplier's own shop" : some(x._count.items, "item"), x.description].filter(Boolean).join(". ") })) : undefined,
     links: a.words.length ? [want, open] : [open, ...(c.me.role === "ADMIN" ? [{ label: "Catalog settings", href: "/dashboard/admin?tab=catalogs" }] : [])], next: ["How do I order from a catalog?", ...(shops.length ? ["What is a punchout catalog?"] : []), ...(c.me.role === "ADMIN" ? ["How do I add a catalog or an item?"] : [])], about,
   };
 }

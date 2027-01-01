@@ -8,6 +8,7 @@ import { getCurrentOrganization } from "@/lib/tenant";
 import { addressInUse } from "@/lib/contracts";
 import { buildPunchOutSetupRequest, parsePunchOutSetupResponse } from "@/lib/cxml";
 import { failed } from "@/lib/api-error";
+import { notNow, SOURCE } from "@/lib/catalog-sites";
 
 /**
  * POST /api/punchout/[catalogId]/setup
@@ -35,10 +36,12 @@ export async function POST(_req: NextRequest, ctx: { params: Promise<{ catalogId
     const blocked = moduleGuard(organization, "INTAKE_TO_PO");
     if (blocked) return blocked;
 
-    const catalog = await prisma.catalog.findFirst({ where: { id: catalogId, organizationId: organization.id } });
+    const catalog = await prisma.catalog.findFirst({ where: { id: catalogId, organizationId: organization.id }, include: SOURCE });
     if (!catalog) return NextResponse.json({ error: "Catalog not found" }, { status: 404 });
     if (catalog.type !== "PUNCHOUT") return NextResponse.json({ error: "Not a punchout catalog" }, { status: 422 });
     if (catalog.status !== "ACTIVE") return NextResponse.json({ error: "This punchout connection is inactive" }, { status: 422 });
+    const no = notNow(catalog);
+    if (no) return NextResponse.json({ error: `${no}, so this shop can't be used` }, { status: 422 });
     if (!catalog.punchoutUrl) return NextResponse.json({ error: "No punchout URL configured for this catalog" }, { status: 422 });
 
     const buyerCookie = `vlt-po-${randomUUID()}`;

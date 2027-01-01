@@ -3,6 +3,7 @@ import { z } from "zod";
 import { logAudit } from "@/lib/audit";
 import { supplierSideProblem } from "@/lib/contract-invites";
 import { sendEmail } from "@/lib/email";
+import { tellErp } from "@/lib/erp/keep";
 import { workspaceCurrency } from "@/lib/intake/assist";
 import { nameKey } from "@/lib/intake/supplier-match";
 import { releaseHeldOrders } from "@/lib/intake/release";
@@ -63,6 +64,7 @@ export async function editSupplier(opts: { organizationId: string; actor: Actor;
   }).catch(e => { if ((bank || moved) && (e as { code?: string }).code === "P2025") return null; throw e; });
   if (!updated) return fail(409, "This supplier was updated by someone else just now. Reload the page and try again.");
   if (changed.length === 0) return { ok: true, supplier: updated };
+  tellErp(supplier.id);
   // Where orders and sign-in links go is worth seeing exactly. Bank numbers are named but never copied into the log.
   const from = Object.fromEntries((["name", "contactEmail", "cxmlEndpoint", "poTransmissionMethod"] as const).filter(k => changed.includes(k)).map(k => [k, { from: supplier[k], to: d[k] }]));
   await logAudit({ organizationId: opts.organizationId, userId: opts.actor.id, userName: opts.actor.name, action: "UPDATED", entity: "SUPPLIER", entityId: supplier.id, entityLabel: updated.name, details: { fields: [...changed, ...(untrusted ? ["bank details removed, because they came through the previous address"] : [])], ...from } });
@@ -122,6 +124,7 @@ export async function moveSupplier(opts: { organizationId: string; actor: Actor;
   if (claimed.count === 0) return fail(409, "This supplier was updated by someone else just now. Reload the page and try again.");
 
   await logAudit({ organizationId, userId: actor.id, userName: actor.name, action: to === "ACTIVE" ? "APPROVED" : to === "PENDING_APPROVAL" ? "UPDATED" : s.status === "PENDING_APPROVAL" ? "REJECTED" : "CANCELLED", entity: "SUPPLIER", entityId: s.id, entityLabel: s.name, details: { from: s.status, to, ...(reason && { reason }), ...(to === "ACTIVE" && s.bankChangedById && { bankDetailsEnteredBy: s.bankChangedByName }), ...(accounts.length && { siteAccounts: accounts.map(a => a.site.name) }), ...(to === "ACTIVE" && s.status === "PENDING_APPROVAL" && s.contactChangedAt && { contactEmailChangedBy: s.contactChangedByName }) } });
+  tellErp(s.id);
   // Their unpaid invoices are held or released to match.
   await rematchInvoicesForSupplier(s.id).catch(e => console.error("[supplier] invoices not re-checked:", e));
   // Whatever was only waiting for them to be approved goes ahead now.

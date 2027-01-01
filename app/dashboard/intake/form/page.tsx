@@ -126,7 +126,7 @@ function IntakeForm() {
     if (draft.lines.length) setLines(draft.lines.map(l => newLine({
       description: l.description, partNumber: l.sku ?? "", service: l.service, fixed: l.fixed, unit: l.unit ?? "", quantity: String(l.quantity ?? ""), unitPrice: l.unitPrice == null ? "" : String(l.unitPrice),
       startDate: l.startDate ?? "", endDate: l.endDate ?? "", scope: l.scope ?? "",
-      ...(l.supplierId || l.supplierName ? { supplierId: l.supplierId ?? "", supplierSearch: l.supplierName ?? "", supplierEmail: l.supplierId ? "" : l.supplierEmail ?? "" }
+      ...(l.supplierId || l.supplierName ? { supplierId: l.supplierId ?? "", siteId: l.siteId ?? "", supplierSearch: l.supplierName ?? "", supplierEmail: l.supplierId ? "" : l.supplierEmail ?? "" }
         : { supplierId: s?.kind === "file" ? s.id : "", supplierSearch: s && s.kind !== "find" ? s.name : "", supplierEmail: s?.kind === "new" ? s.email ?? "" : "" }),
     })));
   }, [handedOver, setChosenCode]);

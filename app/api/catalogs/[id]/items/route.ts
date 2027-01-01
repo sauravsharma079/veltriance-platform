@@ -6,6 +6,7 @@ import { getCurrentOrganization } from "@/lib/tenant";
 import { resolveReadActor, parsePagination, pagMeta } from "@/lib/api-auth";
 import { logAudit } from "@/lib/audit";
 import { failed } from "@/lib/api-error";
+import { siteRefusal } from "@/lib/catalog-sites";
 import { problem } from "@/lib/errors";
 
 async function requireAdmin() {
@@ -33,7 +34,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     const [items, total] = await Promise.all([
       prisma.catalogItem.findMany({
         where: { catalogId: id }, orderBy: { name: "asc" }, skip: offset, take: limit,
-        include: { supplier: { select: { name: true } } },
+        include: { supplier: { select: { name: true } }, site: { select: { name: true } } },
       }),
       prisma.catalogItem.count({ where: { catalogId: id } }),
     ]);
@@ -49,6 +50,7 @@ const createItemSchema = z.object({
   category: z.string().min(1),
   itemType: z.enum(["GOODS", "SERVICES"]).default("GOODS"),
   supplierId: z.string().min(1),
+  siteId: z.string().nullish().transform(v => v || null),
   unit: z.string().min(1),
   leadDays: z.coerce.number().int().nonnegative(),
   description: z.string().optional(),
@@ -72,6 +74,9 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
 
     const supplier = await prisma.supplier.findFirst({ where: { id: d.supplierId, organizationId: adminCtx.organization.id } });
     if (!supplier) return NextResponse.json({ error: "Supplier not found" }, { status: 422 });
+
+    const no = await siteRefusal(adminCtx.organization.id, d.supplierId, d.siteId);
+    if (no) return NextResponse.json({ error: no }, { status: 422 });
 
     const { sku, ...updateData } = d;
     const wasExisting = await prisma.catalogItem.findUnique({ where: { catalogId_sku: { catalogId: id, sku } }, select: { id: true } });

@@ -207,6 +207,8 @@ model SupplierSite {
   purchaseOrders   PurchaseOrder[]
   invoices         Invoice[]
   bankAccounts     SiteBankAccount[]
+  catalogs         Catalog[]
+  catalogItems     CatalogItem[]
 
   @@unique([supplierId, name])
   @@index([organizationId])
@@ -344,6 +346,7 @@ model Supplier {
   erpSupplierId   String?        // vendor/supplier ID as created in the connected ERP, once synced
   erpSyncStatus   String?        // NOT_SYNCED | SYNCING | SYNCED | FAILED
   erpSyncedAt     DateTime?
+  erpSent         String?        // fingerprint of what was last sent, so a change since then is noticed. See lib/erp/keep.ts
   // How POs for this supplier are transmitted by default — null means fall back
   // to the PO-level default (EMAIL). cxmlEndpoint reuses the supplier's website
   // field today for CXML catalogs; this is the PO transmission endpoint instead.
@@ -1219,6 +1222,9 @@ model Catalog {
   description    String?
   supplierId     String?
   supplier       Supplier?     @relation(fields: [supplierId], references: [id])
+  // The supplier's site whose shop this is, when it's only one of theirs. A hosted catalog says it on each item instead.
+  siteId         String?
+  site           SupplierSite? @relation(fields: [siteId], references: [id], onDelete: SetNull)
 
   // PUNCHOUT-only cXML connection config (null for HOSTED catalogs)
   punchoutUrl        String? // supplier's PunchOutSetupRequest endpoint
@@ -1240,6 +1246,7 @@ model Catalog {
   @@unique([organizationId, name])
   @@index([organizationId])
   @@index([organizationId, type, status])
+  @@index([siteId])
 }
 
 model CatalogItem {
@@ -1254,6 +1261,9 @@ model CatalogItem {
   category    String?
   supplierId  String?
   supplier    Supplier? @relation(fields: [supplierId], references: [id])
+  // Empty: whichever of their sites suits the delivery.
+  siteId      String?
+  site        SupplierSite? @relation(fields: [siteId], references: [id], onDelete: SetNull)
   itemType    RequisitionItemType @default(GOODS)
   unit        String?
   leadDays    Int?
@@ -1264,6 +1274,7 @@ model CatalogItem {
   @@unique([catalogId, sku])
   @@index([catalogId])
   @@index([supplierId])
+  @@index([siteId])
 }
 
 enum PunchoutSessionStatus {

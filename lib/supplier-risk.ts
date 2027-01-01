@@ -1,6 +1,7 @@
 import { areaResults, type Answers, type Checks, type Review } from "@/lib/tprm/score";
 import type { Level, Profile } from "@/lib/tprm/exposure";
 import { CHECKS, notRelevant } from "@/lib/tprm/questions";
+import { tellErp } from "@/lib/erp/keep";
 import { prisma } from "@/lib/prisma";
 import type { Supplier, SupplierOnboardingProfile, SupplierDocument } from "@prisma/client";
 import { DOC_TYPE_LABELS, requirementsFor } from "@/lib/onboarding-requirements";
@@ -305,5 +306,6 @@ export async function recomputeAndSaveSupplierRisk(supplierId: string): Promise<
       ...(breakdown.knockOut && supplier.status !== "BLOCKED" && { status: "BLOCKED" as const }),
     },
   });
+  if (breakdown.knockOut && supplier.status !== "BLOCKED") tellErp(supplierId);
   return breakdown;
 }

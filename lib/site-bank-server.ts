@@ -2,6 +2,7 @@ import type { Prisma, Supplier } from "@prisma/client";
 import { z } from "zod";
 import { logAudit } from "@/lib/audit";
 import { sendEmail } from "@/lib/email";
+import { tellErp } from "@/lib/erp/keep";
 import { rematchInvoicesForSupplier } from "@/lib/invoicing";
 import { prisma } from "@/lib/prisma";
 import { accountText, approveProblem, bankLines, readBank, sameBank, type Details } from "@/lib/site-bank";
@@ -105,6 +106,7 @@ export async function decideSiteAccount(o: { supplier: Supplier; orgName: string
   if (r.ok === false) return r;
   const { s, a } = r.value, done = { approve: "bank approved", refuse: "bank refused", withdraw: "bank withdrawn" }[d.decision];
   await log(s, actor, a.site.name, done, d.decision === "approve" ? "APPROVED" : d.decision === "refuse" ? "REJECTED" : "UPDATED", { account: accountText(a), ...(a.enteredByName && { enteredBy: a.enteredByName }), ...(reason && { reason }) });
+  if (d.decision === "approve") tellErp(s.id);
   // Invoices that were only waiting for an account go ahead now.
   if (d.decision === "approve") await rematchInvoicesForSupplier(s.id).catch(e => console.error("[site bank] invoices not re-checked:", e));
   if (a.enteredById && a.enteredById !== actor.id) {

@@ -93,14 +93,14 @@ export const ENDPOINTS: Endpoint[] = [
   },
   {
     method: "GET", path: "/api/catalogs", scope: "catalogs:read",
-    description: "List catalogs. Add includeItems=true to get the items people can order.",
+    description: "List catalogs. Add includeItems=true to get the items in them. 'site' is set when something comes from one of its supplier's sites, and 'unavailable' says why it can't be ordered now.",
     params: ["type", "status", "includeItems"],
-    response: `{ "catalogs": [{ "id": "...", "name": "Laptops", "type": "HOSTED", "status": "ACTIVE" }] }`,
+    response: `{ "catalogs": [{ "id": "...", "name": "Laptops", "type": "HOSTED", "status": "ACTIVE", "site": null, "unavailable": null }] }`,
   },
   {
     method: "POST", path: "/api/upload/catalog-items", scope: "catalogs:write",
-    description: "Add items to a catalog, or update the ones with the same SKU. The supplier's name or code has to match exactly.",
-    body: `{\n  "catalogId": "...",\n  "rows": [\n    { "sku": "LAP-14", "name": "14-inch laptop", "unitPrice": "82000", "currency": "INR", "category": "IT Hardware", "supplier": "Acme Corp", "unit": "EA", "leadDays": "7" }\n  ]\n}`,
+    description: "Add items to a catalog, or update the ones with the same SKU. The supplier's name or code has to match exactly. 'site' is optional: the name or code of the supplier's site it comes from.",
+    body: `{\n  "catalogId": "...",\n  "rows": [\n    { "sku": "LAP-14", "name": "14-inch laptop", "unitPrice": "82000", "currency": "INR", "category": "IT Hardware", "supplier": "Acme Corp", "site": "Pune plant", "unit": "EA", "leadDays": "7" }\n  ]\n}`,
     response: `{ "created": 1, "updated": 0, "errors": [] }`,
   },
   {

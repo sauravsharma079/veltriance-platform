@@ -1,13 +1,15 @@
 import { z } from "zod";
 import type { Organization } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { notNow, ORDERABLE, SOURCE } from "@/lib/catalog-sites";
+import { withSite } from "@/lib/supplier-sites";
 import { llmConfigured, llmJson } from "@/lib/agents/llm";
 import { plainLabel } from "@/lib/account-codes";
 import { chartsFor, usualCoding } from "@/lib/account-codes-server";
 import { significantWords } from "@/lib/ai/words";
 import { errorDetail, problem } from "@/lib/errors";
 import { money } from "@/lib/format";
-import { applyAnswer, asRequest, codeOf, emailIn, emptyDraft, hearByPattern, mergeHeard, nextAsk, reopen, saysCode, skipAsk, type Ask, type Draft, type Facts, type Heard, type Option } from "@/lib/intake/draft";
+import { applyAnswer, asRequest, codeOf, emailIn, emptyDraft, hearByPattern, mergeHeard, nextAsk, NO_SUPPLIER, reopen, saysCode, skipAsk, type Ask, type Draft, type Facts, type Heard, type Option } from "@/lib/intake/draft";
 import { previewOf, type Preview } from "@/lib/intake/preview";
 import type { Question } from "@/lib/intake/answers";
 import { questionsFor } from "@/lib/intake/questions";
@@ -23,7 +25,7 @@ const isoDay = z.union([z.literal(""), z.string().date("That isn't a date")]).nu
 const short = (n: number) => z.string().max(n).nullable().default(null);
 export const draftSchema = z.object({
   title: short(200), category: short(200), currency: z.string().regex(/^[A-Z]{3}$/), priority: z.enum(["LOW", "MEDIUM", "HIGH", "CRITICAL"]).default("MEDIUM"),
-  lines: z.array(z.object({ description: z.string().max(300), quantity: z.number().positive().max(9_999_999).nullable(), unit: short(50), unitPrice: z.number().nonnegative().max(9_999_999_999).nullable(), service: z.boolean(), fixed: z.boolean(), sku: short(100).optional(), supplierId: short(64).optional(), supplierName: short(200).optional(),
+  lines: z.array(z.object({ description: z.string().max(300), quantity: z.number().positive().max(9_999_999).nullable(), unit: short(50), unitPrice: z.number().nonnegative().max(9_999_999_999).nullable(), service: z.boolean(), fixed: z.boolean(), sku: short(100).optional(), supplierId: short(64).optional(), supplierName: short(200).optional(), siteId: short(64).optional(),
     supplierEmail: short(200).optional(), startDate: isoDay, endDate: isoDay, scope: short(2000).optional() })).max(50),
   supplier: z.discriminatedUnion("kind", [z.object({ kind: z.literal("file"), id: z.string().max(64), name: z.string().max(200), pending: z.boolean() }), z.object({ kind: z.literal("new"), name: z.string().max(200), email: short(200) }), z.object({ kind: z.literal("find") })]).nullable(),
   unclear: z.object({ name: z.string().max(200), options: z.array(z.object({ id: z.string().max(64), name: z.string().max(200) })).max(10), line: z.number().int().min(0).max(49).optional() }).nullable(),
@@ -54,7 +56,7 @@ export async function workspaceCurrency(organizationId: string): Promise<string>
 async function catalogFor(organizationId: string, d: Draft): Promise<Record<number, Option[]>> {
   const open = d.lines.map((l, i) => ({ l, i })).filter(({ l, i }) => l.unitPrice == null && !d.skipped.includes(`catalog:${i}`));
   if (open.length === 0) return {};
-  const items = await prisma.catalogItem.findMany({ where: { active: true, catalog: { organizationId, status: "ACTIVE", type: "HOSTED" }, OR: [{ supplierId: null }, { supplier: { status: "ACTIVE" } }] }, select: { id: true, name: true, description: true, unitPrice: true, currency: true, supplier: { select: { name: true } } }, take: 5000 });
+  const items = await prisma.catalogItem.findMany({ where: { active: true, catalog: { organizationId, status: "ACTIVE", type: "HOSTED" }, OR: [{ supplierId: null }, { supplier: { status: "ACTIVE" } }], AND: [...ORDERABLE.AND] }, select: { id: true, name: true, description: true, unitPrice: true, currency: true, supplier: { select: { name: true } }, site: { select: { name: true } } }, take: 5000 });
   const words = items.map(x => ({ x, name: significantWords(x.name), all: significantWords(`${x.name} ${x.description ?? ""}`) }));
   // Prices in another currency would be added up as if they were the same, so they're only offered when nothing is priced yet.
   const fits = (c: string) => c === d.currency || d.lines.every(l => l.unitPrice == null);
@@ -62,7 +64,7 @@ async function catalogFor(organizationId: string, d: Draft): Promise<Record<numb
     const want = significantWords(l.description);
     const hits = words.filter(w => fits(w.x.currency)).map(w => ({ x: w.x, score: want.filter(k => w.name.includes(k)).length * 2 + want.filter(k => w.all.includes(k)).length })).filter(h => h.score >= 2);
     const best = hits.sort((a, b) => b.score - a.score || Number(a.x.unitPrice) - Number(b.x.unitPrice)).slice(0, 4);
-    return [i, best.map(({ x }) => ({ label: x.name, value: x.id, detail: [money(Number(x.unitPrice), x.currency), x.supplier?.name].filter(Boolean).join(", ") }))] as const;
+    return [i, best.map(({ x }) => ({ label: x.name, value: x.id, detail: [money(Number(x.unitPrice), x.currency), x.supplier && withSite(x.supplier.name, x.site)].filter(Boolean).join(", ") }))] as const;
   }).filter(([, o]) => o.length > 0));
 }
 
@@ -133,7 +135,7 @@ async function hear(message: string, d: Draft, asked: string | null, question: s
 /** Finds out who they mean, and says so if there's something they should know. */
 async function setSupplier(org: Organization, d: Draft, name: string, email: string | null): Promise<{ draft: Draft; notes: string[] }> {
   const wrong = await newSupplierProblem(org.id, email), mail = wrong ? null : email;
-  const found = await findSupplier(org.id, name, mail), base: Draft = { ...d, unclear: null, lines: d.lines.map(l => ({ ...l, supplierId: null, supplierName: null, supplierEmail: null })), skipped: d.skipped.filter(s => s !== "supplierEmail") };
+  const found = await findSupplier(org.id, name, mail), base: Draft = { ...d, unclear: null, lines: d.lines.map(l => ({ ...l, ...NO_SUPPLIER })), skipped: d.skipped.filter(s => s !== "supplierEmail") };
   switch (found.kind) {
     case "match": return { draft: { ...base, supplier: { kind: "file", id: found.supplier.id, name: found.supplier.name, pending: found.supplier.status === "PENDING_APPROVAL" } }, notes: found.supplier.status === "PENDING_APPROVAL" ? [`${found.supplier.name} is still being set up as a supplier. You can ask for this now, and the order goes to them once they're approved.`] : [] };
     case "refused": return { draft: { ...base, supplier: null }, notes: [refusal(found.supplier)] };
@@ -145,7 +147,7 @@ async function setSupplier(org: Organization, d: Draft, name: string, email: str
 /** The same for one item that comes from someone else than the rest. */
 async function setLineSupplier(org: Organization, d: Draft, i: number, name: string, email: string | null): Promise<{ draft: Draft; notes: string[] }> {
   const wrong = await newSupplierProblem(org.id, email), mail = wrong ? null : email, found = await findSupplier(org.id, name, mail), clean = name.trim().slice(0, 200);
-  const put = (x: Partial<Draft["lines"][number]>, unclear: Draft["unclear"] = null): Draft => ({ ...d, unclear, lines: d.lines.map((l, k) => (k === i ? { ...l, supplierId: null, supplierName: null, supplierEmail: null, ...x } : l)), skipped: d.skipped.filter(s => s !== `lineEmail:${i}`) });
+  const put = (x: Partial<Draft["lines"][number]>, unclear: Draft["unclear"] = null): Draft => ({ ...d, unclear, lines: d.lines.map((l, k) => (k === i ? { ...l, ...NO_SUPPLIER, ...x } : l)), skipped: d.skipped.filter(s => s !== `lineEmail:${i}`) });
   switch (found.kind) {
     case "match": return { draft: put({ supplierId: found.supplier.id, supplierName: found.supplier.name }), notes: found.supplier.status === "PENDING_APPROVAL" ? [`${found.supplier.name} is still being set up as a supplier. The order goes to them once they're approved.`] : [] };
     case "refused": return { draft: put({}, { name: "", options: [], line: i }), notes: [refusal(found.supplier)] };
@@ -181,17 +183,17 @@ export async function assist(org: Organization, profile: Profile, turn: Turn): P
     if (kind === "skip") d = skipAsk(d, field);
     else if (kind === "change") d = reopen(d, field);
     else if (field.startsWith("catalog:") && d.lines[i]) {
-      const item = await prisma.catalogItem.findFirst({ where: { id: value, active: true, catalog: { organizationId: org.id, status: "ACTIVE" } }, include: { supplier: { select: { id: true, name: true, status: true } } } });
-      if (!item) notes.push("That's no longer in the catalogue.");
+      const item = await prisma.catalogItem.findFirst({ where: { id: value, active: true, catalog: { organizationId: org.id, status: "ACTIVE" } }, include: { supplier: { select: { id: true, name: true, status: true } }, site: SOURCE.site } });
+      if (!item || notNow(item)) notes.push("That's no longer in the catalogue.");
       else {
         const from = item.supplier?.status === "ACTIVE" ? item.supplier : null, service = item.itemType === "SERVICES";
-        d = { ...d, currency: item.currency, category: d.category ?? item.category, lines: d.lines.map((l, k) => (k === i ? { ...l, description: item.name, unitPrice: Number(item.unitPrice), unit: item.unit ?? l.unit, service, ...(!service && { fixed: false, startDate: null, endDate: null, scope: null }), sku: item.sku, supplierId: from?.id ?? null, supplierName: from?.name ?? null, supplierEmail: null } : l)) };
+        d = { ...d, currency: item.currency, category: d.category ?? item.category, lines: d.lines.map((l, k) => (k === i ? { ...l, description: item.name, unitPrice: Number(item.unitPrice), unit: item.unit ?? l.unit, service, ...(!service && { fixed: false, startDate: null, endDate: null, scope: null }), sku: item.sku, supplierId: from?.id ?? null, supplierName: from?.name ?? null, supplierEmail: null, siteId: from ? item.siteId : null } : l)) };
       }
     } else if (field.startsWith("lineSupplier:") && d.lines[i]) {
-      if (value === "new" && d.unclear?.name) d = { ...d, unclear: null, lines: d.lines.map((l, k) => (k === i ? { ...l, supplierId: null, supplierName: d.unclear!.name, supplierEmail: null } : l)) };
+      if (value === "new" && d.unclear?.name) d = { ...d, unclear: null, lines: d.lines.map((l, k) => (k === i ? { ...l, ...NO_SUPPLIER, supplierName: d.unclear!.name } : l)) };
       else {
         const s = await prisma.supplier.findFirst({ where: { id: value, organizationId: org.id, status: { in: ["ACTIVE", "PENDING_APPROVAL"] } }, select: { id: true, name: true } });
-        if (s) d = { ...d, unclear: null, lines: d.lines.map((l, k) => (k === i ? { ...l, supplierId: s.id, supplierName: s.name, supplierEmail: null } : l)) }; else notes.push("That supplier can't be used. Choose another.");
+        if (s) d = { ...d, unclear: null, lines: d.lines.map((l, k) => (k === i ? { ...l, ...NO_SUPPLIER, supplierId: s.id, supplierName: s.name } : l)) }; else notes.push("That supplier can't be used. Choose another.");
       }
     } else if (field === "supplier") {
       if (value === "new" && d.unclear) d = { ...d, supplier: { kind: "new", name: d.unclear.name, email: null }, unclear: null };

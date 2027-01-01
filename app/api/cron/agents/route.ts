@@ -14,6 +14,7 @@ import { runApprovalReminders } from "@/lib/approval-notify";
 import { promptDeliveryConfirmations } from "@/lib/orchestrator";
 import { runRiskLifecycle } from "@/lib/risk-lifecycle";
 import { runTprm } from "@/lib/tprm/assess";
+import { keepErpCurrent } from "@/lib/erp/keep";
 
 export const maxDuration = 300;
 
@@ -36,6 +37,7 @@ export async function GET(req: NextRequest) {
   const approvals = await runApprovalReminders().catch(e => { console.error("[cron] approval reminders failed:", e); return null; });
   const risk = await runRiskLifecycle().catch(e => { console.error("[cron] risk lifecycle failed:", e); return null; });
   const tprm = await runTprm().catch(e => { console.error("[cron] third-party risk failed:", e); return null; });
+  const erp = await keepErpCurrent().catch(e => { console.error("[cron] ERP not kept current:", e); return null; });
   // Before the agents: a long run could use up the time.
   const digests = await sendAgentDigests().catch(e => { console.error("[cron] agent digests failed:", e); return null; });
   const model = llmConfigured(); // without one, the agents that work by rule still run
@@ -64,5 +66,5 @@ export async function GET(req: NextRequest) {
       }
     }
   }
-  return NextResponse.json({ ran: results.length, ...(!model && { note: "No AI configured, so only the agents that work by rule ran" }), digests, expiredContracts: expired, closedEvents, approvals, deliveries, risk, tprm, results });
+  return NextResponse.json({ ran: results.length, ...(!model && { note: "No AI configured, so only the agents that work by rule ran" }), digests, expiredContracts: expired, closedEvents, approvals, deliveries, risk, tprm, erp, results });
 }

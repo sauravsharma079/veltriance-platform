@@ -3,6 +3,7 @@ import { z } from "zod";
 import { logAudit } from "@/lib/audit";
 import { supplierSideProblem } from "@/lib/contract-invites";
 import { sendEmail } from "@/lib/email";
+import { tellErp } from "@/lib/erp/keep";
 import { problem } from "@/lib/errors";
 import { rematchInvoicesForSupplier } from "@/lib/invoicing";
 import { prisma } from "@/lib/prisma";
@@ -157,6 +158,7 @@ export async function addSite(o: { supplier: Who; actor: Actor; body: unknown; /
   const r = await changing(s.id, async (tx, sites) => { await withMain(tx, s, sites); return tx.supplierSite.create({ data: { ...p.data, name: p.data.name!, organizationId: s.organizationId, supplierId: s.id } }); });
   if (r.ok === false) return r;
   await log(s, actor, { site: r.value.name, siteDone: "added", ...(r.value.contactEmail && { contactEmail: { from: null, to: r.value.contactEmail } }) });
+  tellErp(s.id);
   if (r.value.takesOrders && r.value.contactEmail) await tell(s, r.value.name, r.value.contactEmail, null, actor.id).catch(x => console.error("[sites] supplier not told:", x));
   return { ok: true as const, site: r.value };
 }
@@ -178,6 +180,7 @@ export async function changeSite(o: { supplier: Who; actor: Actor; siteId: strin
   if (r.ok === false) return r;
   const { was, d, now } = r.value, changed = Object.keys(d);
   if (changed.length) {
+    tellErp(s.id);
     await log(s, actor, { site: now.name, siteDone: "changed", fields: changed, ...(d.getsPaid !== undefined && { ownAccount: d.getsPaid }), ...Object.fromEntries((["name", "contactEmail", "cxmlEndpoint", "poTransmissionMethod"] as const).filter(k => changed.includes(k)).map(k => [k, { from: was[k], to: now[k] }])) });
     // Where its money goes changed, so what was cleared or held because of that is looked at again.
     if (d.getsPaid !== undefined) await rematchInvoicesForSupplier(s.id).catch(x => console.error("[sites] invoices not re-checked:", x));
@@ -197,11 +200,12 @@ export async function standSite(o: { supplier: Who; actor: Actor; siteId: string
     return tx.supplierSite.update({ where: { id: was.id }, data: { active: o.active, stoppedReason: o.active ? null : reason } });
   });
   if (r.ok === false) return r;
+  tellErp(o.supplier.id);
   await log(o.supplier, o.actor, { site: r.value.name, siteDone: o.active ? "restarted" : "stopped", ...(reason && { reason }) });
   return { ok: true as const, site: r.value };
 }
 
-const USED = { select: { purchaseOrders: true, requisitionLines: true, invoices: true, bankAccounts: { where: { status: { in: ["APPROVED", "REPLACED"] } } } } } satisfies Prisma.SupplierSiteCountOutputTypeDefaultArgs;
+const USED = { select: { purchaseOrders: true, requisitionLines: true, invoices: true, catalogs: true, catalogItems: true, bankAccounts: { where: { status: { in: ["APPROVED", "REPLACED"] } } } } } satisfies Prisma.SupplierSiteCountOutputTypeDefaultArgs;
 /** Takes away one that was added by mistake. One that has been ordered from stays, so its orders still say where they went. */
 export async function removeSite(o: { supplier: Who; actor: Actor; siteId: string }) {
   const r = await changing(o.supplier.id, async tx => {
@@ -210,6 +214,7 @@ export async function removeSite(o: { supplier: Who; actor: Actor; siteId: strin
     if (was.isMain) throw new Refused(422, "The main site is the supplier itself, so it can't be removed");
     if (was._count.purchaseOrders + was._count.requisitionLines > 0) throw new Refused(422, `${was.name} has been ordered from, so it's kept for the record. Stop using it instead`);
     if (was._count.invoices + was._count.bankAccounts > 0) throw new Refused(422, `${was.name} has been paid, or has an approved account, so it's kept for the record. Stop using it instead`);
+    if (was._count.catalogs + was._count.catalogItems > 0) throw new Refused(422, `${was.name} has something in the catalogs. Change that first, under Catalogs in Workspace settings`);
     await tx.supplierSite.delete({ where: { id: was.id } });
     // With no other site left, the supplier is simply one place again.
     const left = await tx.supplierSite.findMany({ where: { supplierId: o.supplier.id }, include: { _count: USED } });
@@ -220,6 +225,7 @@ export async function removeSite(o: { supplier: Who; actor: Actor; siteId: strin
     return was;
   });
   if (r.ok === false) return r;
+  tellErp(o.supplier.id);
   await log(o.supplier, o.actor, { site: r.value.name, siteDone: "removed" });
   return { ok: true as const, site: r.value };
 }

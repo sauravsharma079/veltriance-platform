@@ -4,11 +4,12 @@ import { useState, useEffect, useCallback, useMemo } from "react";
 import { Search, ShoppingCart, ExternalLink, Package, Zap, X, Check, Layers, AlertCircle } from "lucide-react";
 import { errorMessage } from "@/lib/errors";
 import { money } from "@/lib/format";
+import { withSite } from "@/lib/supplier-sites";
 import { request } from "@/lib/request";
 import { CouldntLoad } from "@/components/LoadProblem";
 
-type CatalogItem = { id:string; sku:string; name:string; unitPrice:string; currency:string; category:string|null; supplierId:string|null; supplier:{name:string}|null; unit:string|null; leadDays:number|null; description:string|null; };
-type Catalog = { id:string; name:string; type:string; status:string; description:string|null; supplier:{name:string}|null; punchoutUrl:string|null; items?:CatalogItem[]; _count:{items:number}; };
+type CatalogItem = { id:string; sku:string; name:string; unitPrice:string; currency:string; category:string|null; supplierId:string|null; supplier:{name:string}|null; siteId:string|null; site:{name:string}|null; /** Why it can't be ordered now. */ unavailable:string|null; unit:string|null; leadDays:number|null; description:string|null; };
+type Catalog = { id:string; name:string; type:string; status:string; description:string|null; supplier:{name:string}|null; site:{name:string}|null; unavailable:string|null; punchoutUrl:string|null; items?:CatalogItem[]; _count:{items:number}; };
 type CartItem = CatalogItem & { catalogId:string; catalogName:string };
 
 export default function CatalogsPage() {
@@ -81,6 +82,7 @@ export default function CatalogsPage() {
           quantity: quantities[ci.id] || 1,
           unitPrice: Number(ci.unitPrice),
           supplierId: ci.supplierId || undefined,
+          siteId: ci.siteId || undefined,
           category: ci.category || undefined,
         })),
       };
@@ -163,12 +165,12 @@ export default function CatalogsPage() {
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="truncate text-sm font-medium text-gray-900">{po.name}</p>
-                    <p className="text-xs text-gray-500">{po.supplier?.name || "—"} · cXML Punchout</p>
+                    <p className="text-xs text-gray-500">{po.unavailable ?? `${po.supplier ? withSite(po.supplier.name, po.site) : "—"} · cXML Punchout`}</p>
                   </div>
-                  <button onClick={() => launchPunchout(po.id)} disabled={launching === po.id}
+                  {!po.unavailable && <button onClick={() => launchPunchout(po.id)} disabled={launching === po.id}
                     className="text-[11px] font-semibold text-brand flex items-center gap-1 hover:underline shrink-0 disabled:opacity-50">
                     {launching === po.id ? "Launching…" : "Launch"} <ExternalLink className="size-2.5"/>
-                  </button>
+                  </button>}
                 </div>
               ))}
             </div>
@@ -223,12 +225,13 @@ export default function CatalogsPage() {
                         </div>
                         <div className="min-w-48 flex-1">
                           <p className="truncate text-sm font-medium text-gray-900">{item.name}</p>
-                          <p className="text-xs text-gray-500">{item.sku}{item.category ? ` · ${item.category}` : ""}{item.supplier ? ` · ${item.supplier.name}` : ""}{item.leadDays != null ? ` · ${item.leadDays}d lead time` : ""}</p>
+                          <p className="text-xs text-gray-500">{item.sku}{item.category ? ` · ${item.category}` : ""}{item.supplier ? ` · ${withSite(item.supplier.name, item.site)}` : ""}{item.leadDays != null ? ` · ${item.leadDays}d lead time` : ""}</p>
                           {item.description && <p className="text-xs text-gray-500 truncate">{item.description}</p>}
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
                           {item.unit && <span className="text-[11px] font-medium text-gray-500">{item.unit}</span>}
                           <p className="text-sm font-semibold text-gray-900 w-28 text-right">{money(Number(item.unitPrice), item.currency)}</p>
+                          {item.unavailable ? <p className="w-38 text-xs text-gray-500">{item.unavailable}</p> : <>
                           <div className="flex items-center border border-gray-200 rounded-lg overflow-hidden">
                             <button onClick={() => setQuantities(q=>({...q,[item.id]:Math.max(1,(q[item.id]||1)-1)}))} className="px-2 py-1 text-xs text-gray-500 hover:bg-gray-50 border-r border-gray-200">−</button>
                             <span className="px-2 py-1 text-xs font-semibold text-gray-900 w-8 text-center">{quantities[item.id]||1}</span>
@@ -236,7 +239,7 @@ export default function CatalogsPage() {
                           </div>
                           <button onClick={() => addToCart(item, cat)} className="flex items-center gap-1 text-xs font-semibold bg-brand text-white px-3 py-1.5 rounded-lg hover:bg-brand-hover">
                             <ShoppingCart className="size-3"/>Add
-                          </button>
+                          </button></>}
                         </div>
                       </div>
                     ))}
@@ -261,7 +264,7 @@ export default function CatalogsPage() {
                   <div className="flex-1 min-w-0">
                     <p className="text-xs font-semibold text-gray-900">{item.name}</p>
                     <p className="text-xs text-gray-500">{item.sku} · {item.catalogName}</p>
-                    {item.supplier && <p className="text-xs text-gray-500">{item.supplier.name}{item.category ? ` · ${item.category}` : ""}</p>}
+                    {item.supplier && <p className="text-xs text-gray-500">{withSite(item.supplier.name, item.site)}{item.category ? ` · ${item.category}` : ""}</p>}
                   </div>
                   <div className="flex items-center gap-2">
                     <div className="flex items-center border border-gray-200 rounded-lg overflow-hidden bg-white">

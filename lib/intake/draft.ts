@@ -10,6 +10,8 @@ import { chargeFor, endFrom } from "@/lib/lines";
 export type DraftLine = { description: string; quantity: number | null; unit: string | null; unitPrice: number | null; service: boolean; fixed: boolean; sku?: string | null;
   /** When this one comes from someone else than the rest. A name without an id is someone new. */
   supplierId?: string | null; supplierName?: string | null; supplierEmail?: string | null;
+  /** The supplier's site, when what was picked from the catalogue comes from one. */
+  siteId?: string | null;
   /** For a service: the days it runs from and to, and what it includes. */
   startDate?: string | null; endDate?: string | null; scope?: string | null };
 export type SupplierChoice = { kind: "file"; id: string; name: string; pending: boolean } | { kind: "new"; name: string; email: string | null } | { kind: "find" };
@@ -37,7 +39,7 @@ const of = (d: Draft, i: number) => (d.lines.length > 1 ? ` of "${d.lines[i].des
 const forLine = (d: Draft, i: number) => (d.lines.length > 1 ? ` for "${d.lines[i].description}"` : "");
 /** Named by someone for this item alone. */
 export const ownSupplier = (l: DraftLine) => !!(l.supplierId || l.supplierName);
-const NO_SUPPLIER = { supplierId: null, supplierName: null, supplierEmail: null };
+export const NO_SUPPLIER = { supplierId: null, supplierName: null, supplierEmail: null, siteId: null };
 const iso = (x: Date) => x.toISOString().slice(0, 10);
 const goodsIn = (d: Draft) => d.lines.some(l => !l.service);
 /** "the training", or "the training and the installation", for a question about more than one. */
@@ -347,7 +349,7 @@ export function mergeHeard(d: Draft, h: Heard, message: string, f: Facts): Chang
       const when = service ? heardPeriod(l, old) : null;
       if (when?.gone) notes.push(`${day(when.gone)} has already passed.`);
       return fit({ description: old && same(old.description, l.description) ? old.description : tidy(nameOnly(l).slice(0, 300)), quantity: fixed ? 1 : quantity && quantity > 0 ? quantity : null, unit: fixed ? null : l.unit ?? old?.unit ?? null, unitPrice, service, fixed, ...(when && { startDate: when.startDate, endDate: when.endDate, scope: l.scope?.trim().slice(0, 2000) || old?.scope || null }),
-        ...(kept && { sku: old.sku }), ...(named && (kept || !old.sku) && { supplierId: old.supplierId, supplierName: old.supplierName, supplierEmail: old.supplierEmail }) });
+        ...(kept && { sku: old.sku }), ...(named && (kept || !old.sku) && { supplierId: old.supplierId, supplierName: old.supplierName, supplierEmail: old.supplierEmail, siteId: old.siteId }) });
     });
     next.skipped = settled(d, lines);
     if (lines.some(l => l.service && !l.startDate && !before.some(b => same(b.description, l.description)))) next.skipped = next.skipped.filter(s => s !== "start" && s !== "end");
@@ -458,7 +460,7 @@ export function asRequest(d: Draft) {
     lineItems: d.lines.map(l => ({
       description: l.description, itemType: l.service ? "SERVICES" : "GOODS", pricingType: l.fixed ? "AMOUNT" : "QUANTITY", unit: l.unit, quantity: l.quantity ?? 1, unitPrice: l.unitPrice ?? 0, partNumber: l.sku,
       ...(l.service && { startDate: l.startDate, endDate: l.endDate, scope: l.scope }),
-      ...(ownSupplier(l) ? { supplierId: l.supplierId ?? null, ...(!l.supplierId && { newSupplier: { name: l.supplierName!, email: l.supplierEmail ?? null } }) } : { supplierId: s?.kind === "file" ? s.id : null, ...(s?.kind === "new" && { newSupplier: { name: s.name, email: s.email } }) }),
+      ...(ownSupplier(l) ? { supplierId: l.supplierId ?? null, ...(l.supplierId && l.siteId && { siteId: l.siteId }), ...(!l.supplierId && { newSupplier: { name: l.supplierName!, email: l.supplierEmail ?? null } }) } : { supplierId: s?.kind === "file" ? s.id : null, ...(s?.kind === "new" && { newSupplier: { name: s.name, email: s.email } }) }),
     })),
   };
 }

@@ -20,6 +20,16 @@ export type Ask = {
 };
 export type Where = { page?: { kind: RecordKind; id: string } | null; last?: About | null };
 
+// The places a supplier works from, and where their money goes. "On-site training" and a website are neither.
+const SITE = /(?<!on[- ]|off[- ]|web ?)\b(sites?|branch(es)?)\b(?! (survey|visit|work|safety|engineer|manager|preparation))/;
+const ACCOUNT = /\bbank (accounts?|details?)\b|\b(paid|pays?|payments?|money)\b.*\binto\b|\b(which|what|whose) accounts?\b(?! codes?).*\b(pay|paid|pays|payments?|money)\b|\bwhere (are|is|do|does|should|can) (?!(i|we)\b)[\w\s.&'-]*\b(get )?(paid|pay)\b/;
+export type Topic = "sites" | "account";
+/** Whether a question is about a supplier's sites, or about the account they're paid into. Pure. */
+export function topicIn(text: string): Topic | null {
+  const t = text.toLowerCase().replace(/[’]/g, "'");
+  return ACCOUNT.test(t) || (SITE.test(t) && /\baccounts?\b(?! codes?)/.test(t)) ? "account" : SITE.test(t) ? "sites" : null;
+}
+
 const REFS: Record<string, RecordKind> = { REQ: "request", PO: "order", INV: "invoice", CON: "contract", RFX: "sourcing", SUP: "supplier" };
 export const AREA_OF: Record<RecordKind, AreaKey> = { request: "requests", order: "orders", invoice: "invoices", supplier: "suppliers", sourcing: "sourcing", contract: "contracts" };
 
@@ -35,6 +45,7 @@ export function refIn(text: string): Ask["ref"] {
 export const NOUNS: [AreaKey, RegExp][] = [
   ["developer", /\b(apis?|developers?|webhooks?|postman|client (id|secret)s?|access tokens?|systems? (have|has|with) access)\b/],
   ["activity", /\b(activity|audit( trail| logs?)?|change log|who (changed|deleted|edited|added|did|removed|updated)|what('s| has| have| was)? (been )?changed|history)\b/],
+  ["suppliers", new RegExp(`${ACCOUNT.source}|\\b(sites?|branch)('s|s')? (bank )?accounts?\\b|\\b(which|what|how many|list)( \\w+){0,2} (sites?|branch(es)?)\\b(?!.*\\b(spen[dt]|ordered|approval rules?)\\b)`)],
   ["rules", /\b(do i need (an? )?approval|remind(ers?|ed)|escalat\w*|approval (rules?|limits?|thresholds?|matrix|chains?|flows?|process|steps?)|who (has to |needs to |must |should |can |will |else |would )*approves?\b|approvers? (doesn'?t|does not|don'?t|never|is slow|ignores?))/],
   ["codes", /\b(account(ing)? codes?|charts? of accounts?|coa|gl( codes?| accounts?)?|general ledger|cost codes?)\b/],
   ["connections", /\b(erps?|connections?|integrat\w+|systems? (are |is )?connected|connected systems?|sap|netsuite|oracle|workday|dynamics|quickbooks|xero|slack|teams)\b/],
@@ -55,7 +66,7 @@ export const NOUNS: [AreaKey, RegExp][] = [
   ["onboarding", /\bonboard\w*|\bdocuments?\b|\bcertificates?\b/],
   ["orders", /\borders?\b|\bordered\b|\bpos?\b|\bdeliver(y|ies|ed|ing)?\b|\barriv\w*|\breceiv\w*|\breceipts?\b|\bshipments?\b|\bshipped\b|\b(has|have|needs?) to be sent\b|\bbought\b|\b(do|did|have|has) (we|i) (usually )?(buy|get|purchase)\b/],
   ["requests", /\brequests?\b|\brequisitions?\b|\breqs?\b|\bmy purchases?\b|\bdrafts?\b/],
-  ["suppliers", /\bsuppliers?\b|\bvendors?\b/],
+  ["suppliers", new RegExp(`\\bsuppliers?\\b|\\bvendors?\\b|${SITE.source}`)],
   ["approvals", /\bapprov\w*|\bdecisions?\b|\bdecide\b|\bcovers?\b.*\bfor\b|\bout of office\b|\baway\b|\bholidays?\b|\bdelegat\w*/],
   ["today", /\b(needs? (me|my attention)|to[- ]?do|today|focus|priorit(y|ies|ise)|summar(y|ise)|overview|briefing|dashboard|going on|catch me up)\b/],
   ["catalogs", /\bhow much (is|are|does|do|would) (?!it\b|this\b|that\b|they\b|we\b|i\b)|\b(prices?|cost) (of|for)\b/],
@@ -93,7 +104,7 @@ const FILLER = new Set(("a an the and or but of for from to in on at by with abo
   + "status track tracking progress update updates news happening happened happen going go goes gone come came coming info information details detail record records number numbers total totals amount amounts value values worth cost costs price prices count name names named called one ones thing things stuff something anything everything anyone someone everyone everybody "
   + "waiting pending stuck awaiting held hold up down out off due late overdue delayed open closed new old draft drafts send sent unsent submitted submit approve approved approval approvals approver approvers approving unapproved reject rejected decline declined cancel cancelled decide decision decisions ready active inactive live current expired expire expires ending end ends ended renew renewal renews sign signed signature signatures signing pay paid unpaid payment payments payable owe match matching matched mismatch exception exceptions problem problems wrong issue issues missing outstanding left remaining used use using available review compare best top biggest highest lowest most least "
   + "purchase purchases purchasing buy buying bought order orders ordered ordering request requests requested requisition requisitions invoice invoices bill bills contract contracts agreement agreements supplier suppliers vendor vendors quote quotes quoted quotation bid bids bidding sourcing catalog catalogs catalogue catalogues item items product products budget budgets policy policies agent agents rule rules deliver delivery deliveries delivered arrive arrived arriving receive received receipt receipts shipment document documents certificate certificates onboard onboarding onboarded risk risks risky rating rated rate score spend spent spending spends money category categories department departments people user users person role roles access account accounts code codes question questions lists plan seat seats licence license settings setting workspace connection connections connected system systems activity history changed change changes made "
-  + "approves reminder reminders reminded ask asks asked asking nearly almost admin admins administrator explain describe form forms covers cover covering away raise raised reorder turn switch switched expiring expires centre centres center centers export download upload uploaded average longest oldest controls control happens happens write set address addresses commodity unit units extra additional custom three way ways pos po reqs req assessment assistant app ocriwa high low medium critical preferred me? make made add added create page say says said mean means kind type types part parts work works working does? date dates time times day days per against within there's that's who's where's it's i'm we're they're i've we've have? handled handle responsible between because via company companies ourselves myself").split(/\s+/));
+  + "approves reminder reminders reminded ask asks asked asking nearly almost admin admins administrator explain describe form forms covers cover covering away raise raised reorder turn switch switched expiring expires centre centres center centers export download upload uploaded average longest oldest controls control happens happens write set address addresses commodity unit units extra additional custom three way ways pos po reqs req assessment assistant app ocriwa high low medium critical preferred me? make made add added create page say says said mean means kind type types part parts work works working does? date dates time times day days per against within there's that's who's where's it's i'm we're they're i've we've have? handled handle responsible site sites branch branches bank into goes between because via company companies ourselves myself").split(/\s+/));
 
 /** The telling words of a question. Pure. */
 export const tellingWords = (text: string) => [...new Set((text.toLowerCase().replace(/[’]/g, "'").match(/[\p{L}\p{N}][\p{L}\p{N}'&.-]*/gu) ?? []).map(w => w.replace(/'s$|[.'-]+$/g, "")).filter(w => w.length > 1 && !FILLER.has(w) && !/^\d{1,3}$/.test(w)))].slice(0, 8);
@@ -123,6 +134,9 @@ export function understand(text: string, where: Where = {}): Ask {
   if (!how && BUY.test(t)) return make("buy", "intake");
   if (!how && !SHOW.test(t) && (NEED.test(t) || /^\s*\d+\s*[a-z]/.test(t)) && (/\d/.test(t) || found.length === 0)) return make("buy", "intake");
 
+  const near0 = /\bthis\b/.test(t) ? where.page ?? where.last?.record : where.last?.record ?? where.page, topic = topicIn(t);
+  // "Which account is this paid into?" on an invoice, and "which site does it go to?" on an order, are about that record.
+  if (!how && near0 && topic && ((near0.kind === "invoice" && (topic === "account" || IT.test(t))) || (near0.kind === "order" && topic === "sites" && IT.test(t))) && tellingWords(text).length === 0) return make("show", AREA_OF[near0.kind], { record: near0, words: [] });
   let area: AreaKey | null = !how && FOR_ME.test(t) ? "approvals" : found[0] ?? null;
   // "How much have we spent by department" asks for the money, and "requests from the IT category" for the requests.
   if (area === "lists" && !/^\s*(our |the |my )?(categor|department|cost cent|delivery address|unit|commodit)/.test(t) && !/\b(add|new|create|change|remove|what|which|list)\b.*\b(categor|department|cost cent|address|unit|commodit)/.test(t)) area = found.find(k => k !== "lists") ?? area;
