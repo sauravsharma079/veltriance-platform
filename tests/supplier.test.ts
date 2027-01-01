@@ -63,7 +63,7 @@ test("whoever entered the bank details or changed the contact email can't approv
 test("changing a contact email is remembered, whichever way it's done", () => {
   const t0 = new Date("2026-01-01"), t1 = new Date("2026-01-02"), t2 = new Date("2026-01-03"), asha = { id: "asha", name: "Asha" }, ravi = { id: "ravi", name: "Ravi" };
   const none = { contactEmail: "real@x.com" as string | null, contactChangedById: null as string | null, contactChangedAt: null as Date | null, contactChangedFrom: null as string | null, bankChangedById: null as string | null, bankChangedAt: null as Date | null };
-  assert.deepEqual(contactChange({ ...none, contactEmail: null }, asha, "real@x.com", t0), { stamp: {}, untrusted: false });
+  assert.deepEqual(contactChange({ ...none, contactEmail: null }, asha, "real@x.com", t0), { stamp: {}, untrusted: false, since: null });
   assert.deepEqual(contactChange(none, asha, "real@x.com", t0).stamp, {});
   const cleared = contactChange(none, asha, null, t0).stamp as object;
   assert.equal((contactChange({ ...none, contactEmail: null, ...cleared }, asha, "bad@x.com", t1).stamp as { contactChangedFrom: string }).contactChangedFrom, "real@x.com"); // removing it first is no way round

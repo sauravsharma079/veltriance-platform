@@ -56,7 +56,7 @@ export async function getToday(user: { id: string; role: string; organizationId:
   // At least two months, for the comparison with last month.
   const from = periodStart(period, now);
 
-  const [approvals, drafts, agentActions, contracts, invoices, vendors, lists, noSupplier, late, evaluations, findings, exceptions, changes, openReqs, openPos, openInvoices, orders, askedFor, decided, budgets, ending, assessed] = await Promise.all([
+  const [approvals, drafts, agentActions, contracts, invoices, vendors, lists, noSupplier, late, evaluations, findings, exceptions, changes, openReqs, openPos, openInvoices, orders, askedFor, decided, budgets, ending, assessed, accounts] = await Promise.all([
     approvalQueue(user),
     prisma.requisition.findMany({ where: { organizationId: org, requestorId: user.id, status: "DRAFT" }, orderBy: { createdAt: "asc" }, take: 20 }),
     when(buyer && has("AGENTS"), () => pendingActions(org, getAgent)),
@@ -79,6 +79,7 @@ export async function getToday(user: { id: string; role: string; organizationId:
     when(buyer, () => budgetsWithUsage(org)),
     when(buyer && has("CONTRACTS"), () => prisma.contract.findMany({ where: { organizationId: org, status: "ACTIVE", endDate: { gte: now, lte: new Date(now.getTime() + 60 * DAY) } }, select: { title: true, endDate: true }, orderBy: { endDate: "asc" } })),
     when(buyer && tprm, () => prisma.riskAssessment.findMany({ where: { organizationId: org, status: "SUBMITTED" }, orderBy: { submittedAt: "asc" }, take: 50, select: { id: true, supplierId: true, exposure: true, answeredById: true, submittedAt: true, createdAt: true, supplier: { select: { name: true } } } })),
+    when(buyer, () => prisma.siteBankAccount.findMany({ where: { organizationId: org, status: "WAITING", enteredById: { not: user.id }, site: { supplier: { status: "ACTIVE" } } }, orderBy: { createdAt: "asc" }, take: 50, select: { id: true, supplierId: true, enteredByName: true, createdAt: true, site: { select: { name: true, supplier: { select: { name: true } } } } } })),
   ]);
 
   // Where an agent has the decision ready, that one entry is enough.
@@ -96,6 +97,7 @@ export async function getToday(user: { id: string; role: string; organizationId:
     ...evaluations.filter(e => !proposed.has(e.id)).map(e => ({ id: `ev-${e.id}`, action: "Award", title: e.title, detail: `Bidding on ${e.eventNumber} has closed`, href: `/dashboard/sourcing/${e.id}`, since: e.updatedAt })),
     ...findings.map(f => ({ id: `fi-${f.id}`, action: "Resolve", title: f.description, detail: `A risk problem past its date at ${f.supplier.name}`, href: riskAt(f.supplierId), since: f.dueDate! })),
     ...assessed.filter(a => !ownAnswers(a, user.id)).map(a => ({ id: `as-${a.id}`, action: "Review", title: a.supplier.name, detail: "Their risk answers are in", href: `/dashboard/risk/${a.supplierId}?tab=assessment`, since: a.submittedAt ?? a.createdAt })),
+    ...accounts.map(a => ({ id: `ba-${a.id}`, action: "Approve", title: `New bank account for ${a.site.supplier.name}, ${a.site.name}`, detail: `Entered by ${a.enteredByName ?? "the supplier"}. Nothing is paid into it until someone checks it`, href: `/dashboard/suppliers/${a.supplierId}#sites`, since: a.createdAt })),
     ...changes.map(c => ({ id: `ch-${c.id}`, action: "Approve", ...changeWords(c), href: `/dashboard/purchase-orders/${c.purchaseOrderId}`, since: c.createdAt, amount: Number(c.totalAfter), currency: c.purchaseOrder.currency })),
     ...exceptions.map(x => ({ id: `ex-${x.id}`, action: "Decide", title: x.justification, detail: `Someone asks to accept this risk at ${x.supplier.name}`, href: riskAt(x.supplierId), since: x.createdAt })),
   ].sort((a, b) => a.since.getTime() - b.since.getTime());

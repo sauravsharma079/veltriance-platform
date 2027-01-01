@@ -4,7 +4,7 @@ import { AccountCodeSection } from "@/components/AccountCodeSection";
 import { ActivityLog } from "@/components/ActivityLog";
 import { codesOf } from "@/lib/account-codes";
 import { chartsFor } from "@/lib/account-codes-server";
-import { ApproveInvoice, AttachFile, CheckAgain, OverrideInvoice, PayInvoice, RejectInvoice } from "@/components/InvoiceActions";
+import { ApproveInvoice, AttachFile, CheckAgain, OverrideInvoice, PayInvoice, PayTo, RejectInvoice } from "@/components/InvoiceActions";
 import { Heading, Panel, Progress } from "@/components/RecordPage";
 import { InvoiceStatusPill } from "@/components/StatusPill";
 import { day, money } from "@/lib/format";
@@ -12,8 +12,11 @@ import type { MatchResult } from "@/lib/invoice-match";
 import { daysOverdue, invoiceHeadline, invoiceJourney, mayAttach, UNDECIDED } from "@/lib/invoice-rules";
 import { invoiceApprovalVerdict } from "@/lib/invoicing";
 import { hasModule } from "@/lib/licensing";
+import { payBook } from "@/lib/payee";
 import { prisma } from "@/lib/prisma";
+import { holdText } from "@/lib/site-bank";
 import { getCurrentUser } from "@/lib/supabase/server";
+import { withSite } from "@/lib/supplier-sites";
 import { openInvoiceFile } from "@/lib/supabase/storage";
 
 export default async function InvoicePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ file?: string }> }) {
@@ -23,15 +26,17 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
   if ((profile.role !== "PROCUREMENT" && profile.role !== "ADMIN") || !hasModule(organization, "INVOICING")) notFound();
   const inv = await prisma.invoice.findFirst({
     where: { id, organizationId: organization.id },
-    include: { lines: { orderBy: { id: "asc" }, include: { poLine: { select: { glCoaId: true, glCoding: true, glAccount: true } } } }, supplier: { select: { id: true, name: true, status: true, contactEmail: true } }, purchaseOrder: { select: { id: true, poNumber: true, chartOfAccountId: true } }, createdBy: { select: { name: true } } },
+    include: { lines: { orderBy: { id: "asc" }, include: { poLine: { select: { glCoaId: true, glCoding: true, glAccount: true } } } }, supplier: { select: { id: true, name: true, status: true, contactEmail: true } }, purchaseOrder: { select: { id: true, poNumber: true, chartOfAccountId: true, siteId: true } }, createdBy: { select: { name: true } } },
   });
   if (!inv) notFound();
-  const [approver, verdict, original, charts] = await Promise.all([
+  const [approver, verdict, original, charts, book] = await Promise.all([
     inv.approvedById ? prisma.user.findFirst({ where: { id: inv.approvedById, organizationId: organization.id }, select: { name: true } }) : null,
     UNDECIDED.includes(inv.status) ? invoiceApprovalVerdict({ organizationId: organization.id, creatorId: inv.source === "SUPPLIER" ? "" : inv.createdById, approver: profile }) : null,
     inv.filePath ? openInvoiceFile(inv, 600) : null,
     chartsFor(organization.id, true),
+    payBook(inv.supplier.id),
   ]);
+  const from = book.from(inv.siteId, inv.purchaseOrder?.siteId), to = book.to(from?.id), supplierHref = `/dashboard/suppliers/${inv.supplier.id}`;
 
   const match = inv.matchResult as unknown as MatchResult | null, admin = profile.role === "ADMIN";
   const problems = match?.issues.filter(i => i.blocking) ?? [], notes = match?.issues.filter(i => !i.blocking) ?? [], codes = new Set(problems.map(p => p.code));
@@ -54,7 +59,7 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
         </div>
         <div className="sm:text-right">
           <p className="text-2xl font-semibold text-gray-900">{money(Number(inv.totalAmount), cur)}</p>
-          <p className="mt-1 text-sm text-gray-500">From <Link href={`/dashboard/suppliers/${inv.supplier.id}`} className="text-brand underline-offset-2 hover:underline">{inv.supplier.name}</Link>{inv.purchaseOrder && <>, for <Link href={`/dashboard/purchase-orders/${inv.purchaseOrder.id}`} className="text-brand underline-offset-2 hover:underline">{inv.purchaseOrder.poNumber}</Link></>}</p>
+          <p className="mt-1 text-sm text-gray-500">From <Link href={`/dashboard/suppliers/${inv.supplier.id}`} className="text-brand underline-offset-2 hover:underline">{withSite(inv.supplier.name, from)}</Link>{inv.purchaseOrder && <>, for <Link href={`/dashboard/purchase-orders/${inv.purchaseOrder.id}`} className="text-brand underline-offset-2 hover:underline">{inv.purchaseOrder.poNumber}</Link></>}</p>
           {inv.dueDate && inv.status !== "PAID" && inv.status !== "REJECTED" && <p className={`mt-0.5 text-sm ${over ? "font-medium text-red-700" : "text-gray-500"}`}>{over ? `${over} day${over === 1 ? "" : "s"} overdue` : `Due ${day(inv.dueDate)}`}</p>}
         </div>
       </header>
@@ -67,6 +72,7 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
               <p className="mt-3 text-sm text-gray-600">
                 {waitsForGoods && inv.purchaseOrder ? <>If it has arrived, or the work is done, <Link href={`/dashboard/purchase-orders/${inv.purchaseOrder.id}`} className="text-brand underline underline-offset-2">record that on the order</Link> and this is checked again by itself. </> : null}
                 {codes.has("SUPPLIER_NOT_ACTIVE") && <>It&apos;s checked again by itself if <Link href={`/dashboard/suppliers/${inv.supplier.id}`} className="text-brand underline underline-offset-2">{inv.supplier.name}</Link> is approved. </>}
+                {codes.has("NO_SITE_ACCOUNT") && <>It&apos;s checked again by itself once <Link href={`${supplierHref}#sites`} className="text-brand underline underline-offset-2">their account is approved</Link>. </>}
                 {!admin && "Only an Admin can approve it as it is."}{admin && refused && `${refused}.`}
               </p>
               <div className="mt-4 flex flex-wrap items-start gap-2.5">
@@ -92,7 +98,13 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
               <p className="mt-1 text-sm text-gray-600">Pay it from your bank or accounts system, then record it here. Ocriwa doesn&apos;t move money.</p>
               {inv.supplier.status !== "ACTIVE" && <p className="mt-2 text-sm font-medium text-red-700">{inv.supplier.name} is no longer an approved supplier. Check before paying.</p>}
               {notes.length > 0 && <ul className="mt-3 space-y-2">{notes.map((n, k) => <li key={k} className="break-words text-sm text-amber-900">{n.message}</li>)}</ul>}
-              <PayInvoice id={inv.id} tells={tells} />
+              {to.kind === "hold" ? <p className="mt-3 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900">Don&apos;t pay it yet. {holdText(to)} <Link href={`${supplierHref}#sites`} className="font-medium underline underline-offset-2">Open their sites</Link></p> : (
+                <>
+                  {to.kind === "account" ? <PayTo id={inv.id} text={to.account.text} whose={to.site ? `${to.site}'s own account` : "the supplier's own account"} open={inv.supplier.status === "ACTIVE"} /> : <p className="mt-3 text-sm text-gray-600">Their bank account isn&apos;t on file here, so use the one in your accounts system.</p>}
+                  {to.kind === "account" && to.waiting && <p className="mt-2 text-sm text-amber-900">Someone has entered a new account for {to.site}. Until it&apos;s approved, this is still the one to pay.</p>}
+                  <PayInvoice id={inv.id} tells={tells} account={to.kind === "account" ? to.account.id : "none"} />
+                </>
+              )}
             </Panel>
           )}
 
@@ -141,7 +153,7 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
           <section>
             <Heading>Details</Heading>
             <dl className="mt-3 grid gap-x-8 gap-y-4 sm:grid-cols-2">
-              {([["Invoice date", day(inv.invoiceDate)], ["Due", inv.dueDate && day(inv.dueDate)], ["Our reference", inv.internalNumber], ["Approval note", inv.approvedById ? inv.approvalNote : null], ["Notes", inv.notes]] as [string, string | null][]).filter(([, x]) => x).map(([k, x]) => <div key={k} className="min-w-0"><dt className="text-sm text-gray-500">{k}</dt><dd className="mt-0.5 whitespace-pre-line break-words text-sm text-gray-900">{x}</dd></div>)}
+              {([["Invoice date", day(inv.invoiceDate)], ["Due", inv.dueDate && day(inv.dueDate)], ["Paid into", inv.status === "PAID" ? inv.paidInto : null], ["Our reference", inv.internalNumber], ["Approval note", inv.approvedById ? inv.approvalNote : null], ["Notes", inv.notes]] as [string, string | null][]).filter(([, x]) => x).map(([k, x]) => <div key={k} className="min-w-0"><dt className="text-sm text-gray-500">{k}</dt><dd className="mt-0.5 whitespace-pre-line break-words text-sm text-gray-900">{x}</dd></div>)}
             </dl>
           </section>
           {inv.status === "APPROVED" && admin && <RejectInvoice id={inv.id} number={inv.invoiceNumber} tells={tells} approved />}

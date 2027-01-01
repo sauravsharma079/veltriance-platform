@@ -1,5 +1,7 @@
 import { Prisma } from "@prisma/client";
 import type { Invoice } from "@prisma/client";
+import { payBook, sameAccount } from "@/lib/payee";
+import { holdText } from "@/lib/site-bank";
 import { greeting } from "@/lib/supplier-sites";
 import { prisma } from "@/lib/prisma";
 import { wake } from "@/lib/agents/events";
@@ -38,13 +40,19 @@ export async function matchInvoice(invoiceId: string, { mayApprove = true } = {}
   const inv = await prisma.invoice.findUnique({ where: { id: invoiceId }, include: { lines: true, supplier: { select: { status: true } }, organization: { select: { matchPriceTolerancePct: true, matchQtyTolerancePct: true, invoiceAutoApprove: true } } } });
   if (!inv) return null;
   const others = { purchaseOrderId: inv.purchaseOrderId ?? "", status: { in: [...LIVE] }, id: { not: inv.id } };
+  const book = await payBook(inv.supplierId);
   const [summary, taxed, similar] = inv.purchaseOrderId ? await Promise.all([
     invoiceableSummary(inv.purchaseOrderId, inv.id),
     prisma.invoice.aggregate({ where: others, _sum: { taxAmount: true } }),
     prisma.invoice.findMany({ where: { ...others, organizationId: inv.organizationId, supplierId: inv.supplierId, totalAmount: inv.totalAmount, invoiceNumber: { not: inv.invoiceNumber } }, select: { invoiceNumber: true } }),
   ]) : [null, null, []];
 
+  // Which site it's from decides where it's paid. A bill that would go to another account than usual for its order is worth a look.
+  const from = book.from(inv.siteId, summary?.po.siteId), usual = book.from(null, summary?.po.siteId), to = book.to(from?.id);
+  const payTo = { hold: to.kind === "hold" ? holdText(to) : null, unusual: from && usual && from.id !== usual.id && !sameAccount(to, book.to(usual.id)) ? `It's from ${from.name}, but bills for this order would normally come from ${usual.name}, which is paid into a different account. Check that it's right before paying.` : null };
+
   const result = threeWayMatch({
+    payTo,
     invoice: { supplierId: inv.supplierId, currency: inv.currency, invoiceDate: inv.invoiceDate, subtotal: num(inv.subtotal), taxAmount: num(inv.taxAmount), totalAmount: num(inv.totalAmount), lines: inv.lines.map(l => ({ poLineId: l.poLineId, description: l.description, quantity: num(l.quantity), unitPrice: num(l.unitPrice), lineTotal: num(l.lineTotal) })) },
     po: summary ? { supplierId: summary.po.supplierId, currency: summary.po.currency, status: summary.po.status, subtotal: num(summary.po.subtotal), taxAmount: num(summary.po.taxAmount), lines: summary.lines.map(l => ({ id: l.id, description: l.description, quantity: l.ordered, unitPrice: l.unitPrice, receivedQty: l.received, service: l.itemType === "SERVICES" })) } : null,
     invoicedElsewhere: Object.fromEntries((summary?.lines ?? []).map(l => [l.id, l.invoiced])),
@@ -56,7 +64,7 @@ export async function matchInvoice(invoiceId: string, { mayApprove = true } = {}
   const auto = mayApprove && result.status === "MATCHED" && inv.organization.invoiceAutoApprove && !result.issues.some(i => i.review);
   const moved = await prisma.invoice.updateMany({
     where: { id: inv.id, status: { in: ["RECEIVED", "MATCHED", "EXCEPTION"] } },
-    data: { status: auto ? "APPROVED" : result.status, matchResult: result as unknown as Prisma.InputJsonValue, ...(auto && { approvedAt: new Date(), approvedById: null, approvalNote: "Approved automatically, because everything matched" }) },
+    data: { status: auto ? "APPROVED" : result.status, matchResult: result as unknown as Prisma.InputJsonValue, ...(auto && { siteId: from?.id ?? null }), ...(auto && { approvedAt: new Date(), approvedById: null, approvalNote: "Approved automatically, because everything matched" }) },
   });
   if (moved.count > 0 && auto) await logAudit({ organizationId: inv.organizationId, userName: "Auto-match", action: "APPROVED", entity: "INVOICE", entityId: inv.id, entityLabel: `${inv.internalNumber} (${inv.invoiceNumber})`, details: { auto: true } });
   if (moved.count > 0 && result.status === "EXCEPTION") wake(inv.organizationId, "invoice-resolver", { invoiceId: inv.id });
@@ -81,7 +89,7 @@ async function rematch(which: Prisma.InvoiceWhereInput): Promise<{ checked: numb
 
 export type CreateInvoiceInput = {
   organizationId: string; actor: { id: string; name: string };
-  supplierId?: string; purchaseOrderId?: string | null;
+  supplierId?: string; purchaseOrderId?: string | null; /** Which of the supplier's sites it's from. Left out, it's worked out from the order. */ siteId?: string | null;
   invoiceNumber: string; invoiceDate: Date; dueDate?: Date | null; currency?: string;
   subtotal: number; taxAmount: number; totalAmount: number; notes?: string | null; source?: "STAFF" | "SUPPLIER";
   lines: { poLineId?: string | null; description: string; quantity: number; unitPrice: number; lineTotal: number }[];
@@ -101,6 +109,7 @@ export async function createInvoice(i: CreateInvoiceInput): Promise<Result> {
     nextNumber("INVOICE", i.organizationId),
   ]);
   if (!supplier) return { status: 422, json: { error: "Supplier not found" } };
+  if (i.siteId && !(await prisma.supplierSite.findFirst({ where: { id: i.siteId, supplierId }, select: { id: true } }))) return { status: 422, json: { error: "That site doesn't belong to this supplier" } };
   // Each line is booked where its order's line was. Something that wasn't on the order goes with the rest of it.
   const charts = await chartsFor(i.organizationId, true), rest = po && { ...po.lineItems.find(l => codesOf(l) || l.glAccount), id: "" };
   const codeOf = (id: string | null | undefined) => copyCode(withCodes(charts, po?.lineItems.find(l => l.id === id) ?? rest, po?.chartOfAccountId));
@@ -111,7 +120,7 @@ export async function createInvoice(i: CreateInvoiceInput): Promise<Result> {
       const invoice = await prisma.invoice.create({
         data: {
           organizationId: i.organizationId, internalNumber: attempt ? await nextNumber("INVOICE", i.organizationId, attempt) : firstNumber, invoiceNumber: i.invoiceNumber.trim(),
-          supplierId, purchaseOrderId: po?.id ?? null, invoiceDate: i.invoiceDate, dueDate: i.dueDate ?? dueFromTerms(i.invoiceDate, po?.paymentTerms), currency: (i.currency ?? po?.currency ?? "INR").toUpperCase(),
+          supplierId, purchaseOrderId: po?.id ?? null, siteId: i.siteId || null, invoiceDate: i.invoiceDate, dueDate: i.dueDate ?? dueFromTerms(i.invoiceDate, po?.paymentTerms), currency: (i.currency ?? po?.currency ?? "INR").toUpperCase(),
           subtotal: i.subtotal, taxAmount: i.taxAmount, totalAmount: i.totalAmount, notes: i.notes ?? null, createdById: i.actor.id, source: i.source ?? "STAFF",
           lines: { create: i.lines.map(l => ({ poLineId: l.poLineId ?? null, description: l.description, quantity: l.quantity, unitPrice: l.unitPrice, lineTotal: l.lineTotal, ...codeOf(l.poLineId) })) },
         },
@@ -162,9 +171,9 @@ export async function invoiceApprovalVerdict(opts: { organizationId: string; cre
 
 export async function decideInvoice(opts: {
   organizationId: string; actor: { id: string; name: string; role: string }; invoiceId: string;
-  action: "approve" | "override" | "reject" | "mark_paid" | "rematch"; reason?: string; reference?: string; paidOn?: string;
+  action: "approve" | "override" | "reject" | "mark_paid" | "rematch"; reason?: string; reference?: string; paidOn?: string; /** The account whoever paid was shown, so a change in between isn't missed. */ account?: string;
 }): Promise<Result> {
-  const inv = await prisma.invoice.findFirst({ where: { id: opts.invoiceId, organizationId: opts.organizationId }, include: { supplier: { select: { contactEmail: true, contactName: true } }, organization: { select: { name: true } } } });
+  const inv = await prisma.invoice.findFirst({ where: { id: opts.invoiceId, organizationId: opts.organizationId }, include: { supplier: { select: { contactEmail: true, contactName: true } }, organization: { select: { name: true } }, purchaseOrder: { select: { siteId: true } } } });
   if (!inv) return { status: 404, json: { error: "Not found" } };
   const label = `${inv.internalNumber} (${inv.invoiceNumber})`;
   const audit = (action: "APPROVED" | "REJECTED" | "UPDATED", details: Record<string, unknown>) => logAudit({ organizationId: opts.organizationId, userId: opts.actor.id, userName: opts.actor.name, action, entity: "INVOICE", entityId: inv.id, entityLabel: label, details });
@@ -191,7 +200,8 @@ export async function decideInvoice(opts: {
       const again = await matchInvoice(inv.id, { mayApprove: false });
       if (again?.result.status !== "MATCHED") return { status: 409, json: { error: "Something changed since this was checked, and it doesn't match any more. See what's wrong before deciding." } };
     }
-    const done = await prisma.invoice.updateMany({ where: { id: inv.id, status: inv.status }, data: { status: "APPROVED", approvedById: opts.actor.id, approvedAt: new Date(), approvalNote: opts.reason?.trim() ?? null, overridden: overriding } });
+    const from = (await payBook(inv.supplierId)).from(inv.siteId, inv.purchaseOrder?.siteId);
+    const done = await prisma.invoice.updateMany({ where: { id: inv.id, status: inv.status }, data: { status: "APPROVED", approvedById: opts.actor.id, approvedAt: new Date(), approvalNote: opts.reason?.trim() ?? null, overridden: overriding, siteId: from?.id ?? null } });
     if (done.count === 0) return { status: 409, json: { error: "This invoice was just changed by someone else. Reload and try again" } };
     await audit("APPROVED", { overridden: overriding, reason: opts.reason, ...(v.selfApproval && { selfApproved: true, note: "No other approver was available" }), ...(overriding && { exceptions: ((inv.matchResult as { issues?: { code: string }[] } | null)?.issues ?? []).filter(x => x).map(x => x.code) }) });
     return { status: 200, json: { invoice: await prisma.invoice.findUnique({ where: { id: inv.id } }), selfApproval: v.selfApproval } };
@@ -213,9 +223,12 @@ export async function decideInvoice(opts: {
   if (!(opts.reference ?? "").trim()) return { status: 422, json: { error: "Enter the payment reference (e.g. the bank transfer or UTR number)" } };
   const paidAt = opts.paidOn ? new Date(opts.paidOn) : new Date();
   if (paidAt.getTime() > Date.now() + 86_400_000) return { status: 422, json: { error: "The payment date can't be in the future" } };
-  const done = await prisma.invoice.updateMany({ where: { id: inv.id, status: "APPROVED" }, data: { status: "PAID", paidAt, paymentReference: opts.reference!.trim().slice(0, 100) } });
+  const book = await payBook(inv.supplierId), from = book.from(inv.siteId, inv.purchaseOrder?.siteId), to = book.to(from?.id), into = to.kind === "account" ? to.account : null;
+  if (to.kind === "hold") return { status: 422, json: { error: `${holdText(to)} It can be marked as paid once an account is approved` } };
+  if (opts.account && opts.account !== (into?.id ?? "none")) return { status: 409, json: { error: `The account to pay changed while this page was open${into ? `. It's now ${into.text}` : ""}. Check where the money went, then try again` } };
+  const done = await prisma.invoice.updateMany({ where: { id: inv.id, status: "APPROVED" }, data: { status: "PAID", paidAt, paymentReference: opts.reference!.trim().slice(0, 100), paidInto: into?.text ?? null, siteId: from?.id ?? null } });
   if (done.count === 0) return { status: 409, json: { error: "This invoice was just changed by someone else. Reload and try again" } };
-  await audit("UPDATED", { paid: true, reference: opts.reference });
+  await audit("UPDATED", { paid: true, reference: opts.reference, ...(into && { into: into.text }) });
   await tellSupplier(inv, `Invoice ${inv.invoiceNumber} has been paid`, `${inv.organization.name} has paid invoice ${inv.invoiceNumber}: ${money(num(inv.totalAmount), inv.currency)}.\n\nPayment reference: ${opts.reference!.trim()}`);
   return { status: 200, json: { invoice: await prisma.invoice.findUnique({ where: { id: inv.id } }) } };
 }

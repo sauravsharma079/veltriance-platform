@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { checklistFor, DECLARATIONS, OPTIONAL_DOC_TYPES, saveOnboardingProfile } from "@/lib/onboarding";
 import { DOC_TYPE_LABELS, requirementsFor, SUPPORTED_COUNTRIES } from "@/lib/onboarding-requirements";
+import { bankForm, type BankForm } from "@/lib/site-bank";
 import { recomputeAndSaveSupplierRisk } from "@/lib/supplier-risk";
 import { formSites, saveFormSites } from "@/lib/supplier-sites-server";
 
@@ -11,7 +12,7 @@ import { formSites, saveFormSites } from "@/lib/supplier-sites-server";
 const PROFILE_KEYS = ["legalName", "businessType", "panNumber", "gstNumber", "msmeNumber", "taxIdType", "taxIdValue", "beneficiaryName", "bankName", "accountNumber", "ifscCode", "routingNumber", "bsb", "iban", "swiftCode", "accountType", "regAddressLine1", "regCity", "regState", "regPostal", "womenOwned", "minorityOwned", "smallBusiness"] as const;
 
 export async function onboardingForm(supplierId: string, organization: string) {
-  const [data, sites] = await Promise.all([checklistFor(supplierId), prisma.supplierSite.findMany({ where: { supplierId }, orderBy: { createdAt: "asc" } })]);
+  const [data, sites] = await Promise.all([checklistFor(supplierId), prisma.supplierSite.findMany({ where: { supplierId }, orderBy: { createdAt: "asc" }, include: { bankAccounts: { where: { status: { in: ["WAITING", "APPROVED"] } }, orderBy: { createdAt: "desc" }, take: 1 } } })]);
   if (!data) return null;
   const { supplier, profile, documents, questions, checklist } = data;
   const reqs = requirementsFor(supplier.country);
@@ -35,7 +36,7 @@ export async function onboardingForm(supplierId: string, organization: string) {
     // Where people work and how to reach them stays out of a closed link, like everything else they filled in.
     sites: {
       mainTakesOrders: sites.find(s => s.isMain)?.takesOrders ?? true,
-      list: (open ? sites.filter(s => !s.isMain) : []).map(s => ({ id: s.id as string | null, name: s.name, takesOrders: s.takesOrders, shipsGoods: s.shipsGoods, addressLine1: s.addressLine1 ?? "", city: s.city ?? "", state: s.state ?? "", postalCode: s.postalCode ?? "", country: s.country ?? "", contactName: s.contactName ?? "", contactEmail: s.contactEmail ?? "", contactPhone: s.contactPhone ?? "", taxId: s.taxId ?? "" })),
+      list: (open ? sites.filter(s => !s.isMain) : []).map(s => ({ id: s.id as string | null, name: s.name, takesOrders: s.takesOrders, shipsGoods: s.shipsGoods, addressLine1: s.addressLine1 ?? "", city: s.city ?? "", state: s.state ?? "", postalCode: s.postalCode ?? "", country: s.country ?? "", contactName: s.contactName ?? "", contactEmail: s.contactEmail ?? "", contactPhone: s.contactPhone ?? "", taxId: s.taxId ?? "", getsPaid: s.getsPaid, bank: s.bankAccounts[0] ? bankForm(s.bankAccounts[0]) : ({} as BankForm) })),
     },
     checklist,
   };
@@ -59,7 +60,7 @@ export async function saveFormSection(supplierId: string, d: z.infer<typeof form
     return { ok: true, changed: saved.bankChanged ? "company and bank details" : "company details" };
   }
   if (d.action === "save_sites") {
-    const r = await saveFormSites(await prisma.supplier.findUniqueOrThrow({ where: { id: supplierId } }), d);
+    const r = await saveFormSites(await prisma.supplier.findUniqueOrThrow({ where: { id: supplierId } }), d, by);
     return r.ok === false ? r : { ok: true, changed: r.count === 1 ? "one other site" : `${r.count || "no"} other sites` };
   }
   if (d.action === "save_declarations") {

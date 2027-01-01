@@ -181,6 +181,8 @@ model SupplierSite {
   isMain         Boolean   @default(false)
   takesOrders    Boolean   @default(true)
   shipsGoods     Boolean   @default(false)
+  // Paid into an account of its own, once a second person has approved one. Otherwise its money goes to the supplier's account.
+  getsPaid       Boolean   @default(false)
   // False once a site is no longer ordered from. Orders already placed with it carry on.
   active         Boolean   @default(true)
   stoppedReason  String?
@@ -203,9 +205,48 @@ model SupplierSite {
 
   requisitionLines RequisitionLineItem[]
   purchaseOrders   PurchaseOrder[]
+  invoices         Invoice[]
+  bankAccounts     SiteBankAccount[]
 
   @@unique([supplierId, name])
   @@index([organizationId])
+}
+
+enum BankAccountStatus {
+  WAITING    // entered, and for a second person to approve. Never paid into
+  APPROVED   // the one that's paid into
+  REFUSED
+  WITHDRAWN
+  REPLACED   // was paid into until a later one was approved
+}
+
+/// An account one site is paid into. Each change is a new row, so what was approved can't be altered afterwards and what came
+/// before it stays on record. A site has at most one waiting and one approved.
+model SiteBankAccount {
+  id             String            @id @default(uuid())
+  organizationId String
+  supplierId     String
+  siteId         String
+  site           SupplierSite      @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  status         BankAccountStatus @default(WAITING)
+  country        String            // decides which of the details below it has, see lib/onboarding-requirements.ts
+  holder         String
+  bankName       String
+  number         String            // account number or IBAN
+  routing        String?           // IFSC, ABA routing number or BSB
+  swift          String?
+  how            String?           // how whoever entered it was given it
+  // Empty when the supplier entered it in the onboarding form.
+  enteredById    String?
+  enteredByName  String?
+  decidedById    String?
+  decidedByName  String?
+  decidedAt      DateTime?
+  reason         String?
+  createdAt      DateTime          @default(now())
+
+  @@index([siteId, status])
+  @@index([organizationId, status])
 }
 
 enum SupplierOnboardingStage {
@@ -1682,6 +1723,10 @@ model Invoice {
   supplier         Supplier      @relation(fields: [supplierId], references: [id])
   purchaseOrderId  String?
   purchaseOrder    PurchaseOrder? @relation(fields: [purchaseOrderId], references: [id])
+  // Which of the supplier's sites it's from, which decides the account it's paid into. Empty when they have only one, and
+  // until it's approved when nobody said: it's then worked out from the order.
+  siteId           String?
+  site             SupplierSite?  @relation(fields: [siteId], references: [id])
   invoiceDate      DateTime
   dueDate          DateTime?
   currency         String
@@ -1699,6 +1744,7 @@ model Invoice {
   rejectionReason  String?
   paidAt           DateTime?
   paymentReference String?
+  paidInto         String?       // the account as it was shown then, such as "HDFC Bank, ending 1234"
   notes            String?
   // The supplier's original, in private storage. Opened only through the invoice file routes.
   filePath         String?

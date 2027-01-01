@@ -22,6 +22,8 @@ export type MatchInput = {
   tolerances: MatchTolerances;
   /** The supplier's onboarding status — we don't pay vendors who aren't approved. */
   supplierStatus?: string;
+  /** What's wrong with where it would be paid: nowhere approved yet, or not where a bill for this order would usually go. */
+  payTo?: { hold?: string | null; unusual?: string | null };
   now?: Date;
 };
 
@@ -46,6 +48,8 @@ export function threeWayMatch(input: MatchInput): MatchResult {
   // ── header ──
   if (input.supplierStatus && input.supplierStatus !== "ACTIVE")
     add("SUPPLIER_NOT_ACTIVE", input.supplierStatus === "PENDING_APPROVAL" ? "This supplier hasn't completed onboarding, so they can't be paid yet." : `This supplier is ${input.supplierStatus.toLowerCase()} and can't be paid.`);
+  if (input.payTo?.hold) add("NO_SITE_ACCOUNT", input.payTo.hold);
+  if (input.payTo?.unusual) issues.push({ code: "OTHER_SITE", blocking: false, review: true, message: input.payTo.unusual });
   if (!po) add("NO_PO", "This invoice isn't linked to a purchase order, so there is nothing to match it against.");
   else {
     if (po.supplierId && po.supplierId !== invoice.supplierId) add("SUPPLIER_MISMATCH", "The invoice is from a different supplier than the one the purchase order was placed with.");

@@ -8,6 +8,7 @@ import { ago, day, money } from "@/lib/format";
 import { daysOverdue } from "@/lib/invoice-rules";
 import { hasModule } from "@/lib/licensing";
 import { prisma } from "@/lib/prisma";
+import { withSite } from "@/lib/supplier-sites";
 import { getCurrentUser } from "@/lib/supabase/server";
 
 const LIMIT = 100;
@@ -31,7 +32,7 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
   const where = (v: (typeof VIEWS)[number]): Prisma.InvoiceWhereInput => ({ organizationId: organization.id, ...(v.statuses && { status: { in: v.statuses } }), ...(v.late && { dueDate: { lt: today } }) });
 
   const [rows, statuses, late] = await Promise.all([
-    prisma.invoice.findMany({ where: where(view), orderBy: view.key === "pay" || view.late ? [{ dueDate: { sort: "asc", nulls: "last" } }, { createdAt: "asc" }] : { createdAt: "desc" }, take: LIMIT, select: { id: true, invoiceNumber: true, status: true, currency: true, totalAmount: true, createdAt: true, dueDate: true, paidAt: true, supplier: { select: { name: true } }, purchaseOrder: { select: { poNumber: true } } } }),
+    prisma.invoice.findMany({ where: where(view), orderBy: view.key === "pay" || view.late ? [{ dueDate: { sort: "asc", nulls: "last" } }, { createdAt: "asc" }] : { createdAt: "desc" }, take: LIMIT, select: { id: true, invoiceNumber: true, status: true, currency: true, totalAmount: true, createdAt: true, dueDate: true, paidAt: true, supplier: { select: { name: true } }, site: { select: { name: true } }, purchaseOrder: { select: { poNumber: true, site: { select: { name: true } } } } } }),
     prisma.invoice.groupBy({ by: ["status"], where: { organizationId: organization.id }, _count: true }),
     prisma.invoice.count({ where: where(VIEWS[4]) }),
   ]);
@@ -56,7 +57,7 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
               <li key={i.id}>
                 <Link href={`/dashboard/invoices/${i.id}`} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-2 px-5 py-3.5 transition-colors hover:bg-brand-soft md:grid-cols-[minmax(0,1fr)_15rem_9rem]">
                   <span className="min-w-0">
-                    <span className="block truncate text-sm font-medium text-gray-900">{i.supplier.name}</span>
+                    <span className="block truncate text-sm font-medium text-gray-900">{withSite(i.supplier.name, i.site ?? i.purchaseOrder?.site)}</span>
                     <span className="block truncate text-xs text-gray-500">{[i.invoiceNumber, i.purchaseOrder?.poNumber].filter(Boolean).join(" · ")}</span>
                   </span>
                   <span className="order-last col-span-2 flex items-center gap-2.5 md:order-none md:col-span-1"><InvoiceStatusPill status={i.status} />{over > 0 && <span className="text-xs font-medium text-red-700">{over} day{over === 1 ? "" : "s"} overdue</span>}</span>

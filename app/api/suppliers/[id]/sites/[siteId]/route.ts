@@ -11,7 +11,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
   const a = await supplierAccess(id, standing ? "manage" : "edit", null);
   if ("error" in a) return a.error;
   const o = { supplier: a.supplier, actor: a.profile, siteId };
-  return answer(standing ? await standSite({ ...o, active: body.active, reason: typeof body.reason === "string" ? body.reason.slice(0, 500) : undefined }) : await changeSite({ ...o, body }));
+  return answer(standing ? await standSite({ ...o, active: body.active, reason: typeof body.reason === "string" ? body.reason.slice(0, 500) : undefined }) : await changeSite({ ...o, body, pays: a.rights.manage }));
 }
 
 export async function DELETE(_req: NextRequest, ctx: Ctx) {

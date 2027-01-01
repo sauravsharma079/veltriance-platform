@@ -4,7 +4,10 @@ import { logAudit } from "@/lib/audit";
 import { supplierSideProblem } from "@/lib/contract-invites";
 import { sendEmail } from "@/lib/email";
 import { problem } from "@/lib/errors";
+import { rematchInvoicesForSupplier } from "@/lib/invoicing";
 import { prisma } from "@/lib/prisma";
+import { readBank, sameBank, type Details } from "@/lib/site-bank";
+import { enterAccount } from "@/lib/site-bank-server";
 import { otherApprovers } from "@/lib/supplier-approval";
 import { editSchema } from "@/lib/supplier-fields";
 import { MAIN, ordering, orderDetails, siteKey, siteProblem, suggestSite, type Past, type SiteChoice } from "@/lib/supplier-sites";
@@ -79,23 +82,23 @@ const e = editSchema.shape;
 const text = (max = 200) => z.string().trim().max(max).nullish().transform(v => (v === undefined ? undefined : v || null));
 const fields = z.object({
   name: z.string({ error: "Give the site a name, like Pune plant" }).trim().min(1, "Give the site a name, like Pune plant").max(120).transform(n => n.replace(/\s+/g, " ")),
-  code: text(50), takesOrders: z.boolean(), shipsGoods: z.boolean(),
+  code: text(50), takesOrders: z.boolean(), shipsGoods: z.boolean(), getsPaid: z.boolean(),
   addressLine1: text(), addressLine2: text(), city: text(), state: text(), postalCode: text(30), country: text(80),
   contactName: text(), contactEmail: e.contactEmail, contactPhone: text(50), poTransmissionMethod: e.poTransmissionMethod, cxmlEndpoint: e.cxmlEndpoint,
   paymentTerms: text(100), currency: z.union([z.literal(""), z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, "Currency is a three-letter code, like INR")]).nullish().transform(v => (v === undefined ? undefined : v || null)), taxId: text(50),
 });
-const addSchema = fields.extend({ takesOrders: z.boolean().default(true), shipsGoods: z.boolean().default(false) }), editSite = fields.partial();
+const addSchema = fields.extend({ takesOrders: z.boolean().default(true), shipsGoods: z.boolean().default(false), getsPaid: z.boolean().default(false) }), editSite = fields.partial();
 type Fields = Partial<Omit<z.infer<typeof fields>, "name">> & { name?: string };
 const PLACE = Object.keys(ADDRESS) as (keyof typeof ADDRESS)[];
 
 /** Pure: what's wrong with a supplier's sites as they'd be, or null. */
-export function setProblem(sites: { name: string; active: boolean; takesOrders: boolean; shipsGoods: boolean }[]): string | null {
+export function setProblem(sites: { name: string; active: boolean; takesOrders: boolean; shipsGoods: boolean; getsPaid?: boolean }[]): string | null {
   if (sites.length === 0) return null;
   const seen = new Set<string>();
   for (const s of sites) {
     if (seen.has(siteKey(s.name))) return `There's already a site called ${s.name}`;
     seen.add(siteKey(s.name));
-    if (!s.takesOrders && !s.shipsGoods) return `Say what ${s.name} is for: taking orders, shipping goods, or both`;
+    if (!s.takesOrders && !s.shipsGoods && !s.getsPaid) return `Say what ${s.name} is for: taking orders, shipping goods or getting paid`;
   }
   if (sites.length > MAX_SITES) return `A supplier can have up to ${MAX_SITES} sites`;
   return ordering(sites).length === 0 ? "At least one site has to take orders. To stop ordering from all of them, stop using the supplier instead" : null;
@@ -141,11 +144,14 @@ async function tell(s: Who, site: string, now: string | null, before: string | n
     if (r.sent === false) console.error("[sites] supplier not told:", r.reason);
   }));
 }
+/** Only the people who pay say where money goes. */
+const PAYS = "Only Procurement or an Admin can change whether a site is paid into its own account";
 const log = (s: Who, actor: Actor, details: Record<string, unknown>) => logAudit({ organizationId: s.organizationId, userId: actor.id, userName: actor.name, action: "UPDATED", entity: "SUPPLIER", entityId: s.id, entityLabel: s.name, details });
 
-export async function addSite(o: { supplier: Who; actor: Actor; body: unknown }) {
+export async function addSite(o: { supplier: Who; actor: Actor; body: unknown; /** May say that it's paid into its own account. */ pays: boolean }) {
   const p = addSchema.safeParse(o.body), { supplier: s, actor } = o;
   if (p.success === false) return fail(422, problem(p.error));
+  if (p.data.getsPaid && !o.pays) return fail(403, PAYS);
   const wrong = await check(s, p.data);
   if (wrong) return fail(422, wrong);
   const r = await changing(s.id, async (tx, sites) => { await withMain(tx, s, sites); return tx.supplierSite.create({ data: { ...p.data, name: p.data.name!, organizationId: s.organizationId, supplierId: s.id } }); });
@@ -155,7 +161,7 @@ export async function addSite(o: { supplier: Who; actor: Actor; body: unknown })
   return { ok: true as const, site: r.value };
 }
 
-export async function changeSite(o: { supplier: Who; actor: Actor; siteId: string; body: unknown }) {
+export async function changeSite(o: { supplier: Who; actor: Actor; siteId: string; body: unknown; pays: boolean }) {
   const p = editSite.safeParse(o.body), { supplier: s, actor } = o;
   if (p.success === false) return fail(422, problem(p.error));
   const r = await changing(s.id, async (tx, sites) => {
@@ -163,6 +169,8 @@ export async function changeSite(o: { supplier: Who; actor: Actor; siteId: strin
     if (!was) throw new Refused(404, "This site isn't there any more. Reload the page");
     const d = Object.fromEntries(Object.entries(p.data).filter(([k, v]) => v !== undefined && v !== was[k as keyof SupplierSite])) as Fields;
     if (was.isMain && PLACE.some(k => d[k])) throw new Refused(422, "The main site is where the supplier is, so change its address under the supplier's own details");
+    if (d.getsPaid !== undefined && !o.pays) throw new Refused(403, PAYS);
+    if (d.getsPaid && was.isMain) throw new Refused(422, "The main site is paid into the supplier's own account already");
     const wrong = await check(s, { ...d, ...(d.poTransmissionMethod === "CXML" && { cxmlEndpoint: d.cxmlEndpoint ?? (d.cxmlEndpoint === undefined ? was.cxmlEndpoint : null) }) });
     if (wrong) throw new Refused(422, wrong);
     return { was, d, now: Object.keys(d).length ? await tx.supplierSite.update({ where: { id: was.id }, data: d }) : was };
@@ -170,7 +178,9 @@ export async function changeSite(o: { supplier: Who; actor: Actor; siteId: strin
   if (r.ok === false) return r;
   const { was, d, now } = r.value, changed = Object.keys(d);
   if (changed.length) {
-    await log(s, actor, { site: now.name, siteDone: "changed", fields: changed, ...Object.fromEntries((["name", "contactEmail", "cxmlEndpoint", "poTransmissionMethod"] as const).filter(k => changed.includes(k)).map(k => [k, { from: was[k], to: now[k] }])) });
+    await log(s, actor, { site: now.name, siteDone: "changed", fields: changed, ...(d.getsPaid !== undefined && { ownAccount: d.getsPaid }), ...Object.fromEntries((["name", "contactEmail", "cxmlEndpoint", "poTransmissionMethod"] as const).filter(k => changed.includes(k)).map(k => [k, { from: was[k], to: now[k] }])) });
+    // Where its money goes changed, so what was cleared or held because of that is looked at again.
+    if (d.getsPaid !== undefined) await rematchInvoicesForSupplier(s.id).catch(x => console.error("[sites] invoices not re-checked:", x));
     if (changed.includes("contactEmail") && now.takesOrders) await tell(s, now.name, now.contactEmail, was.contactEmail, actor.id).catch(x => console.error("[sites] supplier not told:", x));
   }
   return { ok: true as const, site: now };
@@ -191,7 +201,7 @@ export async function standSite(o: { supplier: Who; actor: Actor; siteId: string
   return { ok: true as const, site: r.value };
 }
 
-const USED = { select: { purchaseOrders: true, requisitionLines: true } } as const;
+const USED = { select: { purchaseOrders: true, requisitionLines: true, invoices: true, bankAccounts: { where: { status: { in: ["APPROVED", "REPLACED"] } } } } } satisfies Prisma.SupplierSiteCountOutputTypeDefaultArgs;
 /** Takes away one that was added by mistake. One that has been ordered from stays, so its orders still say where they went. */
 export async function removeSite(o: { supplier: Who; actor: Actor; siteId: string }) {
   const r = await changing(o.supplier.id, async tx => {
@@ -199,6 +209,7 @@ export async function removeSite(o: { supplier: Who; actor: Actor; siteId: strin
     if (!was) throw new Refused(404, "This site isn't there any more. Reload the page");
     if (was.isMain) throw new Refused(422, "The main site is the supplier itself, so it can't be removed");
     if (was._count.purchaseOrders + was._count.requisitionLines > 0) throw new Refused(422, `${was.name} has been ordered from, so it's kept for the record. Stop using it instead`);
+    if (was._count.invoices + was._count.bankAccounts > 0) throw new Refused(422, `${was.name} has been paid, or has an approved account, so it's kept for the record. Stop using it instead`);
     await tx.supplierSite.delete({ where: { id: was.id } });
     // With no other site left, the supplier is simply one place again.
     const left = await tx.supplierSite.findMany({ where: { supplierId: o.supplier.id }, include: { _count: USED } });
@@ -217,11 +228,17 @@ export async function removeSite(o: { supplier: Who; actor: Actor; siteId: strin
 
 export const formSites = z.object({
   mainTakesOrders: z.boolean().default(true),
-  sites: z.array(fields.pick({ name: true, takesOrders: true, shipsGoods: true, addressLine1: true, city: true, state: true, postalCode: true, country: true, contactName: true, contactEmail: true, contactPhone: true, taxId: true }).extend({ id: z.string().max(64).nullish() })).max(50, "List up to 50 sites here"),
+  sites: z.array(fields.pick({ name: true, takesOrders: true, shipsGoods: true, addressLine1: true, city: true, state: true, postalCode: true, country: true, contactName: true, contactEmail: true, contactPhone: true, taxId: true }).extend({ id: z.string().max(64).nullish(), getsPaid: z.boolean().default(false), /** The account it's paid into, when it has its own. */ bank: z.record(z.string(), z.string().max(200)).nullish() })).max(50, "List up to 50 sites here"),
 });
 /** Saves the whole list as the supplier gave it. Anything we keep about a site that the form doesn't ask for stays. */
-export async function saveFormSites(supplier: Who, d: z.infer<typeof formSites>) {
-  for (const s of d.sites) { const wrong = await check(supplier, s); if (wrong) return fail(422, wrong); }
+export async function saveFormSites(supplier: Who, d: z.infer<typeof formSites>, by: { id: string; name: string } | null) {
+  const banks: (Details | null)[] = [];
+  for (const s of d.sites) {
+    const wrong = await check(supplier, s), b = s.getsPaid ? readBank(s.bank) : null;
+    if (wrong) return fail(422, wrong);
+    if (b?.ok === false) return fail(422, `${s.name}: ${b.error}`);
+    banks.push(b ? b.details : null);
+  }
   const r = await changing(supplier.id, async (tx, sites) => {
     if ((await tx.supplier.findUniqueOrThrow({ where: { id: supplier.id }, select: { status: true } })).status !== "PENDING_APPROVAL") throw new Refused(409, "This supplier isn't in onboarding any more, so nothing was saved");
     const kept = new Set(d.sites.flatMap(s => (s.id ? [s.id] : []))), others = sites.filter(s => !s.isMain);
@@ -232,7 +249,12 @@ export async function saveFormSites(supplier: Who, d: z.infer<typeof formSites>)
     await tx.supplierSite.updateMany({ where: { supplierId: supplier.id, isMain: true }, data: { takesOrders: d.mainTakesOrders } });
     // Old names step aside first, so two sites can swap theirs.
     for (const s of d.sites) if (s.id) await tx.supplierSite.update({ where: { id: s.id }, data: { name: `~${s.id}` } });
-    for (const { id, ...s } of d.sites) { if (id) await tx.supplierSite.update({ where: { id }, data: s }); else await tx.supplierSite.create({ data: { ...s, name: s.name!, organizationId: supplier.organizationId, supplierId: supplier.id } }); }
+    for (const [i, { id, bank: _bank, ...s }] of d.sites.entries()) {
+      const site = id ? await tx.supplierSite.update({ where: { id }, data: s }) : await tx.supplierSite.create({ data: { ...s, name: s.name!, organizationId: supplier.organizationId, supplierId: supplier.id } }), bank = banks[i];
+      const [last] = await tx.siteBankAccount.findMany({ where: { siteId: site.id, status: { in: ["WAITING", "APPROVED"] } }, orderBy: { createdAt: "desc" }, take: 1 });
+      if (bank && !(last && sameBank(last, bank))) await enterAccount(tx, { ...supplier, status: "PENDING_APPROVAL" }, site.id, bank, by);
+      if (!bank) await tx.siteBankAccount.updateMany({ where: { siteId: site.id, status: "WAITING" }, data: { status: "WITHDRAWN", decidedAt: new Date(), reason: "Not paid into its own account after all" } });
+    }
     return d.sites.length;
   });
   return r.ok === false ? r : { ok: true as const, count: r.value };

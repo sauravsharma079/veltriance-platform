@@ -98,7 +98,7 @@ export function OnboardingForm({ url, upload: uploadUrl, own, gone }: { url: str
 
       {(edit || d.sites.list.length > 0) && section("Other sites", (
         <OnboardingSites key={d.sites.list.map(s => s.id).join()} start={d.sites.list} main={d.sites.mainTakesOrders} edit={edit} own={own} country={d.supplier.country === "Other" ? "" : d.supplier.country} busy={!!busy} saving={busy === "sites"} onSave={(sites, mainTakesOrders) => save("sites", { action: "save_sites", sites, mainTakesOrders }, "Saved.")} told={Told("sites")} />
-      ), own ? `Only if ${d.organization} should order from, or goods ship from, somewhere other than your main address. You're paid into the account above, whichever site an order goes to.` : "Only if you order from, or goods ship from, somewhere other than their main address.")}
+      ), own ? `Only if ${d.organization} should order from, or goods ship from, somewhere other than your main address. You're paid into the account above, unless you give a site its own.` : "Only if you order from, or goods ship from, somewhere other than their main address.")}
 
       {section("Documents", (
         <ul className="mt-3 divide-y divide-gray-200 border-t border-gray-200">

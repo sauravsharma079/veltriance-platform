@@ -56,7 +56,7 @@ export function describe(row: LogRow): string {
   const risk = entity === "SUPPLIER" ? assessed(req.details ?? {}, what) : null;
   if (risk) return `${who} ${risk}`;
   const site = entity === "SUPPLIER" && req.details?.siteDone ? `"${req.details.site}"` : null;
-  if (site) return `${who} ${({ added: `added the site ${site} to`, changed: `changed the site ${site} of`, stopped: `stopped ordering from the site ${site} of`, restarted: `started ordering again from the site ${site} of`, removed: `removed the site ${site} from` } as Record<string, string>)[req.details!.siteDone as string] ?? `updated the site ${site} of`}${what}`;
+  if (site) return `${who} ${({ added: `added the site ${site} to`, changed: `changed the site ${site} of`, stopped: `stopped ordering from the site ${site} of`, restarted: `started ordering again from the site ${site} of`, removed: `removed the site ${site} from`, "bank entered": `entered a bank account (${req.details!.account}) for the site ${site} of`, "bank approved": `approved the bank account (${req.details!.account}) for the site ${site} of`, "bank refused": `refused the bank account (${req.details!.account}) for the site ${site} of`, "bank withdrawn": `took back the bank account they entered for the site ${site} of`, "bank seen": `opened the bank details for the site ${site} of` } as Record<string, string>)[req.details!.siteDone as string] ?? `updated the site ${site} of`}${what}`;
   const said = entity === "SOURCING" || entity === "CONTRACT" ? moved(entity, req.details ?? {}) : null;
   if (said) return `${who} ${said}${req.entityLabel ? `: ${req.entityLabel}` : ""}`;
   switch (action) {
@@ -81,7 +81,8 @@ export function describe(row: LogRow): string {
     case "UPLOADED": return `${who} bulk-uploaded ${req.details?.total ?? ""} row(s) to ${entity.toLowerCase()}`;
     case "SUBMITTED": return `${who} submitted${what}`;
     case "CANCELLED": return `${who} cancelled${what}`;
-    case "VIEWED": return `${who} opened ${req.entityLabel ?? "a record"}`;
+    case "VIEWED": if (req.details?.bankDetails) return `${who} opened the bank details to pay${what}`;
+      return `${who} opened ${req.entityLabel ?? "a record"}`;
     default: return `${who} ${action.toLowerCase()}${what}`;
   }
 }

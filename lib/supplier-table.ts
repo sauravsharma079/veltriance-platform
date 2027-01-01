@@ -24,6 +24,12 @@ export async function spendBySupplier(organizationId: string, ids?: string[]): P
   for (const s of out.values()) s.sort((a, b) => b.amount - a.amount);
   return out;
 }
+/** The same for one supplier, by the site it was ordered from. What was ordered before they had sites is under null. */
+export async function spendBySite(organizationId: string, supplierId: string): Promise<Map<string | null, Sum[]>> {
+  const rows = await prisma.purchaseOrder.groupBy({ by: ["siteId", "currency"], where: { organizationId, ...SPENT, supplierId }, _sum: { totalAmount: true } }), out = new Map<string | null, Sum[]>();
+  for (const r of rows) { const amount = Number(r._sum.totalAmount ?? 0); if (amount > 0) out.set(r.siteId, [...(out.get(r.siteId) ?? []), { currency: r.currency, amount }].sort((a, b) => b.amount - a.amount)); }
+  return out;
+}
 export const addSums = (all: Sum[]): Sum[] => [...all.reduce((m, s) => m.set(s.currency, (m.get(s.currency) ?? 0) + s.amount), new Map<string, number>())].map(([currency, amount]) => ({ currency, amount })).sort((a, b) => b.amount - a.amount);
 
 export async function openRisks(organizationId: string, ids?: string[]): Promise<Map<string, number>> {

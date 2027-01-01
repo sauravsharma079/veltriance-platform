@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
+import { BankLines } from "@/components/BankFields";
 import { AskReason, Err, Field, field, primary, secondary, textButton } from "@/components/FormParts";
 import { useAction } from "@/components/useAction";
 import { day, money } from "@/lib/format";
@@ -36,11 +37,30 @@ export const RejectInvoice = ({ id, number, tells, approved }: { id: string; num
   <AskReason label={approved ? "Stop payment" : "Reject"} red title={approved ? `Stop payment of ${number}?` : `Reject ${number}?`} note={`${approved ? "It's rejected and can no longer be paid. Do this only if the money hasn't left yet. " : ""}A corrected invoice can be entered later with the same number.${tells ? ` ${tells} They see your reason.` : ""}`} submit={approved ? "Stop payment" : "Reject"} call={act(id, { action: "reject" })} />
 );
 
-export function PayInvoice({ id, tells }: { id: string; tells: string | null }) {
+/** Where the money goes. Only the end of the number is shown until someone needs the rest, and the history says who did. */
+export function PayTo({ id, text, whose, open }: { id: string; text: string; whose: string; open: boolean }) {
+  const [full, setFull] = useState<[string, string][] | null>(null), [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  const show = async () => {
+    setBusy(true); setError(null);
+    try { const res = await request(`/api/invoices/${id}/account`), j = await res.json().catch(() => null); if (res.ok) setFull(j.lines); else setError(j?.error ?? "The details didn't load. Please try again."); }
+    catch { setError("Couldn't reach the server. Check your connection and try again."); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className="mt-4 rounded-lg border border-gray-200 bg-gray-50 px-4 py-3 text-sm">
+      <p className="text-gray-600">Pay into {whose}</p>
+      <div className="mt-0.5 flex flex-wrap items-baseline gap-x-4 gap-y-1"><p className="break-words font-medium text-gray-900">{text}</p>{open && !full && <button type="button" disabled={busy} onClick={show} className={textButton}>{busy ? "Opening…" : "Show all of it"}</button>}</div>
+      {full && <BankLines lines={full} />}
+      <Err>{error}</Err>
+    </div>
+  );
+}
+
+export function PayInvoice({ id, tells, account }: { id: string; tells: string | null; /** The one shown above, so a change in between is caught. */ account: string }) {
   const { run, error, setError, busy } = useAction();
   const [ref, setRef] = useState(""), [on, setOn] = useState(today);
   return (
-    <form className="mt-4" onSubmit={e => { e.preventDefault(); if (!ref.trim()) return setError("Enter the payment reference"); run("paid", act(id, { action: "mark_paid", reference: ref.trim(), ...(on && { paidOn: on }) })); }}>
+    <form className="mt-4" onSubmit={e => { e.preventDefault(); if (!ref.trim()) return setError("Enter the payment reference"); run("paid", act(id, { action: "mark_paid", reference: ref.trim(), account, ...(on && { paidOn: on }) })); }}>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Payment reference (bank or UTR number)"><input value={ref} maxLength={100} onChange={e => setRef(e.target.value)} className={field} /></Field>
         <Field label="Paid on"><input type="date" required max={today()} value={on} onChange={e => setOn(e.target.value)} className={field} /></Field>
@@ -131,10 +151,11 @@ type Row = { poLineId: string | null; description: string; q: string; p: string 
 const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
 /** What the supplier wrote. The total is typed too, so a slip in any figure shows up before saving. */
-export function NewInvoice({ poId, currency, terms, lines, reader }: { poId: string; currency: string; terms: string | null; lines: Line[]; reader: string | null }) {
+export function NewInvoice({ poId, currency, terms, lines, reader, sites, usual }: { poId: string; currency: string; terms: string | null; lines: Line[]; reader: string | null; /** Only when there's a choice, each with where it's paid. */ sites: { id: string; name: string; paid: string }[]; usual: string }) {
   const router = useRouter();
   const { run, error, setError, busy } = useAction();
   const [opening, start] = useTransition();
+  const [site, setSite] = useState(usual), from = sites.find(s => s.id === site);
   const [file, setFile] = useState<File | null>(null);
   const [f, setF] = useState({ number: "", date: today(), due: "", tax: "", total: "", notes: "" });
   const [rows, setRows] = useState<Row[]>(() => lines.map(l => ({ poLineId: l.id, description: l.description, q: l.invoiceable > 0 ? String(l.invoiceable) : "", p: String(l.unitPrice) })));
@@ -172,7 +193,7 @@ export function NewInvoice({ poId, currency, terms, lines, reader }: { poId: str
     if (used.some(r => !r.description.trim())) return setError("Describe the extra item");
     if (used.some(r => r.p.trim() === "" || !(Number(r.p) >= 0))) return setError("Enter a price for every item");
     if (!(Number(f.total) >= 0) || !(Number(f.tax || 0) >= 0)) return setError("Check the tax and total. They must be numbers");
-    const r = await run("save", { url: "/api/invoices", body: { purchaseOrderId: poId, invoiceNumber: f.number, invoiceDate: f.date, dueDate: f.due || null, subtotal: net, taxAmount: Number(f.tax) || 0, totalAmount: Number(f.total), notes: f.notes.trim() || null, lines: used.map(l => ({ poLineId: l.poLineId, description: l.description.trim(), quantity: Number(l.q), unitPrice: Number(l.p), lineTotal: r2(Number(l.q) * Number(l.p)) })) } });
+    const r = await run("save", { url: "/api/invoices", body: { purchaseOrderId: poId, siteId: site && site !== usual ? site : null, invoiceNumber: f.number, invoiceDate: f.date, dueDate: f.due || null, subtotal: net, taxAmount: Number(f.tax) || 0, totalAmount: Number(f.total), notes: f.notes.trim() || null, lines: used.map(l => ({ poLineId: l.poLineId, description: l.description.trim(), quantity: Number(l.q), unitPrice: Number(l.p), lineTotal: r2(Number(l.q) * Number(l.p)) })) } });
     if (!r) return;
     const to = `/dashboard/invoices/${(r.invoice as { id: string }).id}`;
     // The invoice is saved by now, so a failed upload is explained there instead of inviting a second save here.
@@ -196,6 +217,7 @@ export function NewInvoice({ poId, currency, terms, lines, reader }: { poId: str
           <Err>{readError}</Err>
         </section>
       )}
+      {sites.length > 1 && <div className="max-w-lg"><Field label="Which of their sites is it from?"><select value={site} onChange={e => setSite(e.target.value)} className={field}>{!usual && <option value="">It doesn&apos;t say</option>}{sites.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>{from && <p className={`mt-1 text-sm ${usual && site !== usual ? "text-amber-900" : "text-gray-500"}`}>{from.paid}{usual && site !== usual && `. Bills for this order usually come from ${sites.find(s => s.id === usual)?.name}`}</p>}</div>}
       <div className="grid gap-4 sm:grid-cols-3">
         <Field label="Supplier's invoice number"><input required maxLength={60} value={f.number} onChange={set("number")} className={field} /></Field>
         <Field label="Invoice date"><input required type="date" value={f.date} onChange={set("date")} className={field} /></Field>

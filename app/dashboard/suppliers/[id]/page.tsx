@@ -6,6 +6,7 @@ import { Heading, Panel, Progress } from "@/components/RecordPage";
 import { OrderStatusPill, RiskPill, SupplierStatusPill } from "@/components/StatusPill";
 import { EditSupplier, OnboardingDecision, SupplierStanding, SyncSupplier, type SupplierForm } from "@/components/SupplierActions";
 import { documentsShown, SupplierDocuments } from "@/components/SupplierDocuments";
+import type { SitePay } from "@/components/SiteBank";
 import { SupplierSites, type SiteView } from "@/components/SupplierSites";
 import { AskException, CloseFinding, DecideException, NewFinding, RiskFlags } from "@/components/SupplierRiskActions";
 import { getAuditLogs } from "@/lib/audit";
@@ -18,7 +19,8 @@ import { canEditSupplier, orderScopeFor } from "@/lib/permissions";
 import { WITH_APPROVAL } from "@/lib/order-approval";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/supabase/server";
-import { sortingInUse } from "@/lib/supplier-table";
+import { accountText, approveProblem, bankCountry } from "@/lib/site-bank";
+import { addSums, sortingInUse, spendBySite, supplierSight, type Sum } from "@/lib/supplier-table";
 import { supplierHeadline, supplierJourney } from "@/lib/supplier-journey";
 import { coverage, DOMAIN_WEIGHTS, type RiskBreakdown } from "@/lib/supplier-risk";
 import { otherApprovers } from "@/lib/supplier-approval";
@@ -40,15 +42,16 @@ export default async function SupplierPage({ params }: { params: Promise<{ id: s
   const { profile, organization } = result;
   const s = await prisma.supplier.findFirst({
     where: { id, organizationId: organization.id }, omit: { portalTokenHash: true },
-    include: { contacts: { orderBy: [{ isPrimary: "desc" }, { name: "asc" }] }, assignedUser: { select: { name: true } }, requestedBy: { select: { name: true } }, documents: { orderBy: { createdAt: "desc" } }, onboardingProfile: true, sites: { orderBy: [{ isMain: "desc" }, { active: "desc" }, { name: "asc" }], include: { _count: { select: { purchaseOrders: true, requisitionLines: true } } } } },
+    include: { contacts: { orderBy: [{ isPrimary: "desc" }, { name: "asc" }] }, assignedUser: { select: { name: true } }, requestedBy: { select: { name: true } }, documents: { orderBy: { createdAt: "desc" } }, onboardingProfile: true, sites: { orderBy: [{ isMain: "desc" }, { active: "desc" }, { name: "asc" }], include: { bankAccounts: { where: { status: { in: ["WAITING", "APPROVED"] } } }, _count: { select: { purchaseOrders: true, requisitionLines: true, invoices: true, bankAccounts: { where: { status: { in: ["APPROVED", "REPLACED"] } } } } } } } },
   });
   if (!s) notFound();
 
   const risk = hasModule(organization, "SUPPLIER_RISK"), rights = supplierRights(profile, s, await canEditSupplier(profile, s)), { manage } = rights;
   const insight = risk && rights.insight, pending = s.status === "PENDING_APPROVAL", stopped = s.status === "BLOCKED" || s.status === "INACTIVE";
   const mine = { organizationId: organization.id, supplierId: s.id, ...orderScopeFor(profile) };
-  const own = pending && manage ? ownChange(s, profile.id) : null;
-  const [questions, orders, openOrders, findings, exceptions, contracts, people, logs, erp, others, atSites] = await Promise.all([
+  const waiting = s.sites.flatMap(x => x.bankAccounts.filter(a => a.status === "WAITING").map(a => ({ ...a, site: x.name })));
+  const own = pending && manage ? ownChange(s, profile.id) ?? (waiting.some(a => a.enteredById === profile.id) ? "bank" as const : null) : null;
+  const [questions, orders, openOrders, findings, exceptions, contracts, people, logs, erp, others, atSites, bySite] = await Promise.all([
     risk && pending ? applicableQuestions(organization.id, s) : [],
     prisma.purchaseOrder.findMany({ where: mine, orderBy: { createdAt: "desc" }, take: 5, select: { id: true, poNumber: true, status: true, createdAt: true, site: { select: { name: true } }, ...WITH_APPROVAL } }),
     prisma.purchaseOrder.count({ where: { ...mine, status: { in: LIVE_ORDER as never } } }),
@@ -58,8 +61,9 @@ export default async function SupplierPage({ params }: { params: Promise<{ id: s
     manage ? prisma.user.findMany({ where: { organizationId: organization.id }, orderBy: { name: "asc" }, select: { id: true, name: true } }) : [],
     stopped && rights.insight ? getAuditLogs(organization.id, { entity: "SUPPLIER", entityId: s.id, limit: 30 }) : [],
     manage && risk ? prisma.integration.count({ where: { organizationId: organization.id, status: "CONNECTED", key: { in: ERP } } }) : 0,
-    own ? otherApprovers(organization.id, profile.id) : [],
+    own || waiting.length ? otherApprovers(organization.id, profile.id) : [],
     s.sites.length ? prisma.purchaseOrder.groupBy({ by: ["siteId"], where: { organizationId: organization.id, supplierId: s.id, siteId: { not: null }, status: { in: LIVE_ORDER as never } }, _count: true }) : [],
+    s.sites.length > 1 && supplierSight(organization, profile.role).spend ? spendBySite(organization.id, s.id) : null,
   ]);
 
   // With third-party risk switched on, the detail is in their risk file and this page points to it.
@@ -86,10 +90,23 @@ export default async function SupplierPage({ params }: { params: Promise<{ id: s
   ] as [string, string | null | undefined][]).filter(([, v]) => v);
   const form = Object.fromEntries(["name", "category", "contactName", "contactEmail", "contactPhone", "website", "addressLine1", "addressLine2", "city", "state", "postalCode", "country", "taxId", "tier", "groupName", "costCenter", "paymentTerms", "currency", "cxmlEndpoint", "assignedUserId"].map(k => [k, (s[k as keyof typeof s] as string | null) ?? ""]).concat([["tags", s.tags.join(", ")]]));
   const suggested = await sortingInUse(organization.id);
+  // Accounts given for their sites are approved together with the supplier, so whoever approves sees them too.
+  const siteAccounts = waiting.map(a => `${a.site}: ${accountText(a)}`).join("; "), shownAccounts = [shownAccount, siteAccounts].filter(Boolean).join("; ") || null;
+  const sums = (x: Sum[]) => x.map(v => money(v.amount, v.currency)).join(" + "), all = bySite ? addSums([...bySite.values()].flat()) : [], unplaced = bySite?.get(null);
+  const spend = (id: string) => { const x = bySite?.get(id); return x ? { text: sums(x), share: all.length === 1 ? Math.round((x[0].amount / all[0].amount) * 100) : null } : null; };
+  const who = others.length > 3 ? "Anyone else in Procurement or an Admin can" : others.length ? `${either(others.map(o => o.name))} can` : "Nobody else here can yet, so an Admin needs to add someone to Procurement";
+  const moved = s.contactChangedAt && now.getTime() - s.contactChangedAt.getTime() < 30 * 864e5 ? `${s.contactChangedByName ?? "A colleague"} changed this supplier's contact email ${ago(s.contactChangedAt)}, so don't rely on anything that came from it.` : null;
+  const payOf = (x: (typeof s.sites)[number]): SitePay => {
+    const at = x.bankAccounts.find(a => a.status === "APPROVED"), w = x.bankAccounts.find(a => a.status === "WAITING");
+    return {
+      main: shownAccount, own: x.getsPaid && !x.isMain, now: at ? { text: accountText(at), since: at.decidedAt ? `since ${day(at.decidedAt)}, approved by ${at.decidedByName}` : "" } : null, moved, country: bankCountry(x.country, s.country), pending, usable: !stopped,
+      waiting: w ? { id: w.id, text: accountText(w), by: w.enteredById === profile.id ? "you" : w.enteredByName ?? "the supplier", when: ago(w.createdAt), how: w.how, mine: w.enteredById === profile.id, no: approveProblem(w, s, profile.id), others: who } : null,
+    };
+  };
   const sites: SiteView[] = s.sites.map(x => atHome(x, s)).map(x => ({
     ...(Object.fromEntries((["name", "code", "addressLine1", "addressLine2", "city", "state", "postalCode", "country", "contactName", "contactEmail", "contactPhone", "cxmlEndpoint", "paymentTerms", "currency"] as const).map(k => [k, x[k] ?? ""])) as unknown as SiteView),
-    id: x.id, isMain: x.isMain, takesOrders: x.takesOrders, shipsGoods: x.shipsGoods, active: x.active, stoppedReason: rights.insight ? x.stoppedReason : null, method: x.poTransmissionMethod ?? "", taxId: rights.insight ? x.taxId ?? "" : "",
-    openOrders: atSites.find(o => o.siteId === x.id)?._count ?? 0, used: x._count.purchaseOrders + x._count.requisitionLines > 0,
+    id: x.id, isMain: x.isMain, takesOrders: x.takesOrders, shipsGoods: x.shipsGoods, getsPaid: x.getsPaid, active: x.active, stoppedReason: rights.insight ? x.stoppedReason : null, method: x.poTransmissionMethod ?? "", taxId: rights.insight ? x.taxId ?? "" : "",
+    openOrders: atSites.find(o => o.siteId === x.id)?._count ?? 0, used: x._count.purchaseOrders + x._count.requisitionLines + x._count.invoices + x._count.bankAccounts > 0, spend: spend(x.id), pay: manage ? payOf(s.sites.find(y => y.id === x.id)!) : null,
   }));
 
   return (
@@ -107,9 +124,10 @@ export default async function SupplierPage({ params }: { params: Promise<{ id: s
         <div className="min-w-0 space-y-10">
           {pending && (manage || (rights.work && missing.length > 0)) && (
             <Panel title={!manage ? "What they still need to send" : missing.length === 0 ? (own ? "Someone else has to approve them" : "Approve this supplier?") : `${missing.length} thing${missing.length === 1 ? "" : "s"} still needed`}>
-              {own && missing.length === 0 && <p className="mt-1 break-words text-sm text-gray-600">{own === "bank" ? `You entered their bank details${shownAccount ? ` (${shownAccount})` : ""}` : `You changed their contact email${s.contactChangedFrom ? ` from ${s.contactChangedFrom}` : ""}`}, so a second person checks {own === "bank" ? "them" : "it"} before any money goes {own === "bank" ? "there" : "to them"}. {others.length > 0 ? `${others.length > 3 ? "Anyone else in Procurement or an Admin" : either(others.map(o => o.name))} can approve.` : "Nobody else here can approve suppliers yet, so an Admin needs to add someone to Procurement first."}</p>}
-              {!own && manage && s.contactChangedAt && missing.length === 0 && <p className="mt-3 break-words rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900">{s.contactChangedByName ?? "A colleague"} changed their contact email {ago(s.contactChangedAt)}{s.contactChangedFrom && `, from ${s.contactChangedFrom}`}{s.contactEmail ? ` to ${s.contactEmail}` : ""}. Whoever has that address can fill in the bank details, so phone the supplier on a number you already know and confirm both{shownAccount && ` (${shownAccount})`}.</p>}
-              {!own && manage && s.bankChangedById && missing.length === 0 && <p className="mt-3 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900">{s.bankChangedByName ?? "A colleague"} entered their bank details{s.bankChangedAt && ` ${ago(s.bankChangedAt)}`}{shownAccount && `: ${shownAccount}`}. Confirm the account with the supplier by phone, on a number you already know, before you approve.</p>}
+              {own && missing.length === 0 && <p className="mt-1 break-words text-sm text-gray-600">{own === "bank" ? `You entered their bank details${shownAccounts ? ` (${shownAccounts})` : ""}` : `You changed their contact email${s.contactChangedFrom ? ` from ${s.contactChangedFrom}` : ""}`}, so a second person checks {own === "bank" ? "them" : "it"} before any money goes {own === "bank" ? "there" : "to them"}. {others.length > 0 ? `${others.length > 3 ? "Anyone else in Procurement or an Admin" : either(others.map(o => o.name))} can approve.` : "Nobody else here can approve suppliers yet, so an Admin needs to add someone to Procurement first."}</p>}
+              {!own && manage && s.contactChangedAt && missing.length === 0 && <p className="mt-3 break-words rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900">{s.contactChangedByName ?? "A colleague"} changed their contact email {ago(s.contactChangedAt)}{s.contactChangedFrom && `, from ${s.contactChangedFrom}`}{s.contactEmail ? ` to ${s.contactEmail}` : ""}. Whoever has that address can fill in the bank details, so phone the supplier on a number you already know and confirm both{shownAccounts && ` (${shownAccounts})`}.</p>}
+              {!own && manage && s.bankChangedById && missing.length === 0 && <p className="mt-3 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900">{s.bankChangedByName ?? "A colleague"} entered their bank details{s.bankChangedAt && ` ${ago(s.bankChangedAt)}`}{shownAccounts && `: ${shownAccounts}`}. Confirm {siteAccounts ? "each account" : "the account"} with the supplier by phone, on a number you already know, before you approve.</p>}
+              {!own && manage && siteAccounts && !s.bankChangedById && !s.contactChangedAt && missing.length === 0 && <p className="mt-3 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900">Approving them also approves the bank account{waiting.length === 1 ? "" : "s"} they gave for {siteAccounts}. You can <a href="#sites" className="font-medium underline underline-offset-2">see {waiting.length === 1 ? "it" : "them"} in full</a> first.</p>}
               {manage && !own && missing.length === 0 && <p className="mt-1 text-sm text-gray-600">Once approved, people can order from them.{risk && toCheck > 0 && ` ${toCheck} document${toCheck === 1 ? " hasn't" : "s haven't"} been checked yet. You'll find ${toCheck === 1 ? "it" : "them"} below.`}</p>}
               {file && manage && doubt && missing.length === 0 && <p className="mt-3 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900">{assessed.key === "none" ? "Nobody has assessed their risk yet." : assessed.key === "decided" ? "Their risk was looked at and not accepted." : `Their risk assessment isn't finished: ${assessed.text.charAt(0).toLowerCase()}${assessed.text.slice(1)}.`} <Link href={`${file}?tab=assessment`} className="font-medium underline underline-offset-2">Open it</Link></p>}
               {advice && missing.length === 0 && <div className="mt-3 border-l-2 border-brand pl-4 text-sm"><p className="font-medium text-gray-900">{ADVICE[advice.decision]}</p><p className="mt-1 whitespace-pre-line break-words text-gray-700">{advice.reasoning}</p></div>}
@@ -172,7 +190,7 @@ export default async function SupplierPage({ params }: { params: Promise<{ id: s
             </section>
           )}
 
-          <SupplierSites supplierId={s.id} name={s.name} sites={sites} country={s.country ?? ""} edit={rights.edit} manage={manage} usual={{ email: s.contactEmail ?? "", method: s.poTransmissionMethod ?? "EMAIL", terms: s.paymentTerms ?? "", currency: s.currency ?? "" }} />
+          <SupplierSites supplierId={s.id} name={s.name} sites={sites} country={s.country ?? ""} edit={rights.edit} manage={manage} unplaced={unplaced ? sums(unplaced) : null} usual={{ email: s.contactEmail ?? "", method: s.poTransmissionMethod ?? "EMAIL", terms: s.paymentTerms ?? "", currency: s.currency ?? "" }} />
 
           {orders.length > 0 && (
             <section>

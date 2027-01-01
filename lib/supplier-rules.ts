@@ -64,16 +64,17 @@ type Contact = { contactEmail: string | null; contactChangedById: string | null;
 /**
  * Pure: what changing the contact email to `to` means for approval. `stamp` is what to remember about it, and `untrusted` says
  * the bank details came in through an address a colleague had put there and that is now being replaced, so they have to be given again.
+ * `since` is when that address was put there, if it's the one being replaced.
  */
 export function contactChange(s: Contact, actor: { id?: string; name: string }, to: string | null, now = new Date()) {
   const was = s.contactEmail?.toLowerCase() ?? null, open = !!s.contactChangedAt;
-  if (to === was || (!was && !open)) return { stamp: {}, untrusted: false }; // a first address isn't a change
+  if (to === was || (!was && !open)) return { stamp: {}, untrusted: false, since: null }; // a first address isn't a change
   const back = open && to === s.contactChangedFrom, same = open && !!actor.id && s.contactChangedById === actor.id;
-  const untrusted = open && !!s.bankChangedAt && s.bankChangedAt > s.contactChangedAt! && !s.bankChangedById && (back || !same);
+  const since = open && (back || !same) ? s.contactChangedAt : null, untrusted = !!since && !!s.bankChangedAt && s.bankChangedAt > since && !s.bankChangedById;
   const stamp = back ? { contactChangedById: null, contactChangedByName: null, contactChangedAt: null, contactChangedFrom: null }
     // Someone changing it twice keeps the first date, so nothing entered in between is forgotten.
     : { contactChangedById: actor.id ?? null, contactChangedByName: actor.name, contactChangedAt: same ? s.contactChangedAt : now, contactChangedFrom: open ? s.contactChangedFrom : was };
-  return { stamp, untrusted };
+  return { stamp, untrusted, since };
 }
 
 /** Pure: what someone may do with one supplier. Everyone in the workspace can see that a supplier exists and how to reach them. */

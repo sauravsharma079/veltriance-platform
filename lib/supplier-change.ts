@@ -13,6 +13,8 @@ import { tellOldAddress } from "@/lib/supplier-approval";
 import { prisma } from "@/lib/prisma";
 import { recomputeAndSaveSupplierRisk } from "@/lib/supplier-risk";
 import { editSchema, text } from "@/lib/supplier-fields";
+import { approveProblem } from "@/lib/site-bank";
+import { approveAccounts, Refused } from "@/lib/site-bank-server";
 import { contactChange, moveProblem, secondPersonProblem, type SupplierMove } from "@/lib/supplier-rules";
 import { withNumber } from "@/lib/numbering";
 import { problem } from "@/lib/errors";
@@ -55,6 +57,8 @@ export async function editSupplier(opts: { organizationId: string; actor: Actor;
   const updated = await prisma.$transaction(async tx => {
     const u = await tx.supplier.update({ where: { id: supplier.id, ...(bank && { status: "PENDING_APPROVAL" as const }), ...(moved && { status: supplier.status, contactEmail: supplier.contactEmail, contactChangedAt: supplier.contactChangedAt, bankChangedAt: supplier.bankChangedAt }) }, data, omit: PRIVATE_FIELDS });
     if (untrusted) await tx.supplierOnboardingProfile.updateMany({ where: { supplierId: supplier.id }, data: Object.fromEntries(BANK_FIELDS.map(k => [k, null])) });
+    // So do accounts for their sites that came in the same way.
+    if (contact?.since) await tx.siteBankAccount.updateMany({ where: { supplierId: supplier.id, status: "WAITING", enteredById: null, createdAt: { gte: contact.since } }, data: { status: "WITHDRAWN", decidedAt: new Date(), reason: "It came through an address that was replaced" } });
     return u;
   }).catch(e => { if ((bank || moved) && (e as { code?: string }).code === "P2025") return null; throw e; });
   if (!updated) return fail(409, "This supplier was updated by someone else just now. Reload the page and try again.");
@@ -101,6 +105,12 @@ export async function moveSupplier(opts: { organizationId: string; actor: Actor;
   if (no) return fail(422, no);
   const own = to === "ACTIVE" && s.status === "PENDING_APPROVAL" ? secondPersonProblem(s, actor.id) : null;
   if (own) return fail(403, own);
+  // Approving a supplier approves the accounts given for its sites with it.
+  const accounts = to === "ACTIVE" && s.status === "PENDING_APPROVAL" ? await prisma.siteBankAccount.findMany({ where: { supplierId: s.id, status: "WAITING" }, select: { id: true, siteId: true, enteredById: true, enteredByName: true, createdAt: true, site: { select: { name: true } } } }) : [];
+  for (const a of accounts) {
+    const wrong = actor.id ? approveProblem(a, s, actor.id) : a.enteredById ? `${a.enteredByName ?? "A colleague"} entered the account for ${a.site.name}, so someone else has to approve it in the app` : null;
+    if (wrong) return fail(403, actor.id && a.enteredById === actor.id ? `You entered the account for ${a.site.name}, so someone else in Procurement or an Admin has to approve them` : wrong);
+  }
 
   const data: Prisma.SupplierUncheckedUpdateManyInput =
     to === "ACTIVE" ? { status: to, onboardingStage: "ACTIVE", approvedAt: s.status === "PENDING_APPROVAL" ? new Date() : s.approvedAt, ...(s.status === "PENDING_APPROVAL" && { bankChangedById: null, bankChangedByName: null, contactChangedById: null, contactChangedByName: null, contactChangedAt: null, contactChangedFrom: null }) }
@@ -108,10 +118,10 @@ export async function moveSupplier(opts: { organizationId: string; actor: Actor;
     : to === "PENDING_APPROVAL" ? { status: to, onboardingStage: "VALIDATION", approvedAt: null, portalSubmittedAt: null }
     // Remember that a retired supplier had been approved, so they can simply be used again.
     : to === "INACTIVE" ? { status: to, ...(s.status === "ACTIVE" && { onboardingStage: "ACTIVE" as const }) } : { status: to };
-  const claimed = await prisma.supplier.updateMany({ where: { id: s.id, status: s.status, sanctionsConfirmed: s.sanctionsConfirmed, ...(to === "ACTIVE" && { bankChangedAt: s.bankChangedAt, contactEmail: s.contactEmail, contactChangedAt: s.contactChangedAt }) }, data });
+  const claimed = await prisma.$transaction(async tx => { const c = await tx.supplier.updateMany({ where: { id: s.id, status: s.status, sanctionsConfirmed: s.sanctionsConfirmed, ...(to === "ACTIVE" && { bankChangedAt: s.bankChangedAt, contactEmail: s.contactEmail, contactChangedAt: s.contactChangedAt }) }, data }); if (c.count) await approveAccounts(tx, accounts, actor); return c; }).catch(e => { if (e instanceof Refused) return { count: 0 }; throw e; });
   if (claimed.count === 0) return fail(409, "This supplier was updated by someone else just now. Reload the page and try again.");
 
-  await logAudit({ organizationId, userId: actor.id, userName: actor.name, action: to === "ACTIVE" ? "APPROVED" : to === "PENDING_APPROVAL" ? "UPDATED" : s.status === "PENDING_APPROVAL" ? "REJECTED" : "CANCELLED", entity: "SUPPLIER", entityId: s.id, entityLabel: s.name, details: { from: s.status, to, ...(reason && { reason }), ...(to === "ACTIVE" && s.bankChangedById && { bankDetailsEnteredBy: s.bankChangedByName }), ...(to === "ACTIVE" && s.status === "PENDING_APPROVAL" && s.contactChangedAt && { contactEmailChangedBy: s.contactChangedByName }) } });
+  await logAudit({ organizationId, userId: actor.id, userName: actor.name, action: to === "ACTIVE" ? "APPROVED" : to === "PENDING_APPROVAL" ? "UPDATED" : s.status === "PENDING_APPROVAL" ? "REJECTED" : "CANCELLED", entity: "SUPPLIER", entityId: s.id, entityLabel: s.name, details: { from: s.status, to, ...(reason && { reason }), ...(to === "ACTIVE" && s.bankChangedById && { bankDetailsEnteredBy: s.bankChangedByName }), ...(accounts.length && { siteAccounts: accounts.map(a => a.site.name) }), ...(to === "ACTIVE" && s.status === "PENDING_APPROVAL" && s.contactChangedAt && { contactEmailChangedBy: s.contactChangedByName }) } });
   // Their unpaid invoices are held or released to match.
   await rematchInvoicesForSupplier(s.id).catch(e => console.error("[supplier] invoices not re-checked:", e));
   // Whatever was only waiting for them to be approved goes ahead now.
