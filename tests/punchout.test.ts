@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { basketIn, buildOrderRequest, hasDangerousXmlDeclarations, parsePunchOutOrderMessage, parsePunchOutSetupResponse, type OrderToSend } from "../lib/cxml";
+import { addressInUse } from "../lib/contracts";
 import { partFrom, termsOf } from "../lib/lines";
 
 const item = (part: string, price: string, quantity = "2", description = "Desk") =>
@@ -79,4 +80,12 @@ test("the part number comes from the request only when there's no doubt which on
   assert.equal(partFrom(null, "Desk"), null);
   assert.deepEqual(termsOf({ itemType: "GOODS", partNumber: "0012" }), ["Part number 0012"]);
   assert.deepEqual(termsOf({ itemType: "GOODS", scope: "x" }), []);
+});
+
+test("people come back from a shop to the address they're signed in at, and never to someone else's", () => {
+  const was = process.env.NEXT_PUBLIC_ROOT_DOMAIN; delete process.env.NEXT_PUBLIC_ROOT_DOMAIN;
+  try {
+    for (const [host, to] of [["app.veltriance.com", "https://app.veltriance.com"], ["Acme.app.veltriance.com", "https://acme.app.veltriance.com"], ["acme.localhost:3000", "http://acme.localhost:3000"], ["127.0.0.1:3000", "http://127.0.0.1:3000"]]) assert.equal(addressInUse(host), to);
+    for (const host of [null, "", "veltriance-platform.vercel.app", "evil.example", "app.veltriance.com.evil.example", "evilapp.veltriance.com", "evil.example/.app.veltriance.com", "a@b.app.veltriance.com", "localhost.evil.example"]) assert.equal(addressInUse(host), "https://app.veltriance.com", String(host));
+  } finally { if (was !== undefined) process.env.NEXT_PUBLIC_ROOT_DOMAIN = was; }
 });

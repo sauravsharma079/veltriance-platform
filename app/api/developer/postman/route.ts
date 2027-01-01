@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { addressInUse } from "@/lib/contracts";
 import { createClient } from "@/lib/supabase/server";
 
 const MODULE_SCOPES: Record<string, string> = {
@@ -22,7 +23,7 @@ export async function GET(req: NextRequest) {
   const { data: { user } } = await sb.auth.getUser();
   if (!user) return NextResponse.json({ error: "You're not signed in. Sign in and try again" }, { status: 401 });
 
-  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "https://app.veltriance.com";
+  const baseUrl = addressInUse(req.headers.get("host"));
   const moduleKey = req.nextUrl.searchParams.get("module");
   const scope = (moduleKey && MODULE_SCOPES[moduleKey]) || ALL_SCOPES;
 

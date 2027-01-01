@@ -17,8 +17,9 @@ import { inOrder } from "@/lib/lines";
  * somewhere sane.
  */
 export async function POST(req: NextRequest, ctx: { params: Promise<{ catalogId: string }> }) {
-  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || new URL(req.url).origin;
-  const fallback = (reason: string) => NextResponse.redirect(`${baseUrl}/dashboard/catalogs?punchoutError=${encodeURIComponent(reason)}`, 303);
+  // Only the path, so the browser stays at the address it was sent back to, where this person is signed in.
+  const go = (path: string) => new NextResponse(null, { status: 303, headers: { Location: path } });
+  const fallback = (reason: string) => go(`/dashboard/catalogs?punchoutError=${encodeURIComponent(reason)}`);
 
   try {
     const { catalogId } = await ctx.params;
@@ -103,7 +104,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ catalogId:
       data: { requisitionId: requisition.id },
     });
 
-    return NextResponse.redirect(`${baseUrl}/dashboard/requisitions/${requisition.id}`, 303);
+    return go(`/dashboard/requisitions/${requisition.id}`);
   } catch (e) {
     console.error("[punchout return]", errorDetail(e));
     return fallback("Your cart couldn't be saved. Please send it from the shop again");

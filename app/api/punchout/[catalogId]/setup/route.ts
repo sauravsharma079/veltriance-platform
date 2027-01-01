@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
 import { moduleGuard } from "@/lib/licensing";
 import { getCurrentOrganization } from "@/lib/tenant";
+import { addressInUse } from "@/lib/contracts";
 import { buildPunchOutSetupRequest, parsePunchOutSetupResponse } from "@/lib/cxml";
 import { failed } from "@/lib/api-error";
 
@@ -41,7 +42,7 @@ export async function POST(_req: NextRequest, ctx: { params: Promise<{ catalogId
     if (!catalog.punchoutUrl) return NextResponse.json({ error: "No punchout URL configured for this catalog" }, { status: 422 });
 
     const buyerCookie = `vlt-po-${randomUUID()}`;
-    const baseUrl = process.env.NEXT_PUBLIC_APP_URL || new URL(_req.url).origin;
+    const baseUrl = addressInUse(_req.headers.get("host"));
 
     const session = await prisma.punchoutSession.create({
       data: {

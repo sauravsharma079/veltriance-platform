@@ -39,6 +39,16 @@ export function publicBaseUrl(requestOrigin?: string): string {
   return `https://${root}`;
 }
 
+/**
+ * The address someone is using now, for bringing them back to where they're signed in. Each workspace can have its own, and
+ * a sign-in only counts there. Anything that isn't one of ours gets the public address.
+ */
+export function addressInUse(host: string | null): string {
+  const base = publicBaseUrl(), root = base.replace("https://", "").toLowerCase(), h = (host ?? "").toLowerCase();
+  if (/^([a-z0-9-]+\.)*localhost(:\d+)?$/.test(h) || /^127\.0\.0\.1(:\d+)?$/.test(h)) return `http://${h}`;
+  return h === root || (h.endsWith(`.${root}`) && /^[a-z0-9.-]+$/.test(h)) ? `https://${h}` : base;
+}
+
 export function signingUrl(token: string, fallbackOrigin?: string): string {
   return `${publicBaseUrl(fallbackOrigin)}/sign/${token}`;
 }
