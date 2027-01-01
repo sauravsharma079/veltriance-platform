@@ -1,3 +1,6 @@
+import { areaResults, type Answers, type Checks, type Review } from "@/lib/tprm/score";
+import type { Level, Profile } from "@/lib/tprm/exposure";
+import { CHECKS, notRelevant } from "@/lib/tprm/questions";
 import { prisma } from "@/lib/prisma";
 import type { Supplier, SupplierOnboardingProfile, SupplierDocument } from "@prisma/client";
 import { DOC_TYPE_LABELS, requirementsFor } from "@/lib/onboarding-requirements";
@@ -25,6 +28,8 @@ export type RiskBreakdown = {
   complianceScore: number;
   domains: RiskDomain[];
   unscored: { domain: string; reason: string }[];
+  /** Areas that don't apply to what this supplier does for us, so they neither help nor hurt. */
+  notRelevant?: { domain: string; reason: string }[];
   dueDiligenceLevel: DueDiligenceLevel;
   reassessmentMonths: number;
   knockOut: string | null; // reason the tier was forced, independent of the computed score
@@ -68,10 +73,36 @@ export function ddLevelFor(level: RiskBreakdown["riskLevel"]): { level: DueDilig
   }
 }
 
+const FLOOR: Record<string, number> = { LOW: 25, MEDIUM: 45, HIGH: 65, CRITICAL: 85 };
+/** Adds what the assessment found, what we checked ourselves and any open problem to the areas. Returns the areas that don't apply. */
+function applyReview(domains: RiskDomain[], unscored: { domain: string; reason: string }[], more: Parameters<typeof computeSupplierRisk>[3] & object): { domain: string; reason: string }[] {
+  const put = (domain: string, score: number, rationale: string[], instead = false) => {
+    const at = domains.find(d => d.domain === domain), gone = unscored.findIndex(u => u.domain === domain);
+    if (gone >= 0) unscored.splice(gone, 1);
+    if (!at) domains.push({ domain, score, weight: DOMAIN_WEIGHTS[domain], rationale });
+    else { at.score = instead ? score : Math.max(at.score, score); at.rationale = instead ? rationale : [...rationale, ...at.rationale]; }
+  };
+  const skipped: { domain: string; reason: string }[] = [], r = more.review;
+  if (r) {
+    // The full questions replace the two or three asked at onboarding about the same thing.
+    for (const a of areaResults(r)) put(a.area, a.score, a.rationale, a.area === "Anti-bribery & corruption" || a.area === "Information security & cyber");
+    for (const c of CHECKS) { const x = r.checks[c.id]; if (x) put(c.area, x.result === "CONCERN" ? c.score : 5, [`${x.result === "CONCERN" ? c.concern : c.clear}${x.by ? `, checked by ${x.by}` : ""}.${x.note ? ` ${x.note}` : ""}`]); }
+    for (const u of [...unscored]) { const why = notRelevant(u.domain, r.profile); if (why) { unscored.splice(unscored.indexOf(u), 1); skipped.push({ domain: u.domain, reason: why }); } }
+  }
+  for (const p of more.problems ?? []) {
+    if (!(p.domain in DOMAIN_WEIGHTS)) continue;
+    const ok = more.accepted?.includes(p.domain);
+    put(p.domain, ok ? 0 : FLOOR[p.severity] ?? 25, [ok ? `Known problem, accepted for now: ${p.description}` : `Open problem: ${p.description}`]);
+  }
+  return skipped;
+}
+
 export function computeSupplierRisk(
-  supplier: Supplier,
+  supplier: Omit<Supplier, "portalTokenHash">,
   profile: SupplierOnboardingProfile | null,
-  documents: SupplierDocument[]
+  documents: SupplierDocument[],
+  /** The latest finished assessment, and what's on record against them. */
+  more: { review?: Review | null; problems?: { domain: string; severity: string; description: string }[]; accepted?: string[] } = {},
 ): RiskBreakdown {
   const domains: RiskDomain[] = [];
   const unscored: { domain: string; reason: string }[] = [];
@@ -188,6 +219,8 @@ export function computeSupplierRisk(
   // ── Combine: weighted_avg lands in [1,5] once every domain is on a 1–5 scale; here each domain
   //    is already 0–100, so this composite instead normalises the 0–100 weighted average directly
   //    over only the SCORED domains' weights, which is equivalent and avoids a second rescale. ──
+  const skipped = applyReview(domains, unscored, more);
+
   const scoredWeight = domains.reduce((s, d) => s + d.weight, 0);
   let riskScore = Math.round(domains.reduce((s, d) => s + d.score * d.weight, 0) / scoredWeight);
 
@@ -221,21 +254,40 @@ export function computeSupplierRisk(
   return {
     computedAt: new Date().toISOString(),
     riskScore, riskLevel, complianceScore,
-    domains, unscored,
+    domains, unscored, ...(skipped.length > 0 && { notRelevant: skipped }),
     dueDiligenceLevel: dd.level,
     reassessmentMonths: dd.reassessmentMonths,
     knockOut, escalated,
   };
 }
 
+/** What we hold on a supplier that the rating rests on, besides their own record. */
+export async function riskEvidence(supplierId: string) {
+  const [last, problems, exceptions] = await Promise.all([
+    prisma.riskAssessment.findFirst({ where: { supplierId, status: "DECIDED" }, orderBy: { decidedAt: "desc" } }),
+    prisma.riskFinding.findMany({ where: { supplierId }, select: { domain: true, severity: true, description: true, status: true, questionId: true, assessmentId: true } }),
+    prisma.riskException.findMany({ where: { supplierId, status: "APPROVED", domain: { not: null }, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] }, select: { domain: true } }),
+  ]);
+  return { review: last && reviewOf(last, problems), problems: problems.filter(p => p.status !== "CLOSED"), accepted: exceptions.map(e => e.domain!) };
+}
+/** A stored assessment as the scoring reads it. A gap whose problem was closed since counts as put right. */
+export const reviewOf = (a: { id: string; profile: unknown; exposure: string; answers: unknown; checks: unknown }, problems: { status: string; questionId: string | null; assessmentId: string | null }[] = []): Review => ({
+  profile: a.profile as Profile, exposure: a.exposure as Level, answers: a.answers as Answers, checks: a.checks as Checks,
+  fixed: problems.flatMap(p => (p.assessmentId === a.id && p.questionId && p.status === "CLOSED" ? [p.questionId] : [])),
+});
+
 export async function recomputeAndSaveSupplierRisk(supplierId: string): Promise<RiskBreakdown | null> {
-  const [supplier, profile, documents] = await Promise.all([
+  const [supplier, profile, documents, evidence] = await Promise.all([
     prisma.supplier.findUnique({ where: { id: supplierId } }),
     prisma.supplierOnboardingProfile.findUnique({ where: { supplierId } }),
     prisma.supplierDocument.findMany({ where: { supplierId } }),
+    riskEvidence(supplierId),
   ]);
   if (!supplier) return null;
-  const breakdown = computeSupplierRisk(supplier, profile, documents);
+  const breakdown = computeSupplierRisk(supplier, profile, documents, evidence);
+  // One line of history each time it moves.
+  if (supplier.riskScore !== breakdown.riskScore || supplier.riskLevel !== breakdown.riskLevel)
+    await prisma.riskSnapshot.create({ data: { organizationId: supplier.organizationId, supplierId, score: breakdown.riskScore, level: breakdown.riskLevel, exposure: supplier.exposure, checked: breakdown.domains.length } });
   const nextReassessmentDue = new Date(Date.now() + breakdown.reassessmentMonths * 30 * 86_400_000);
   await prisma.supplier.update({
     where: { id: supplierId },

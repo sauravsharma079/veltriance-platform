@@ -29,6 +29,15 @@ function moved(entity: string, d: Record<string, unknown>): string | null {
   return ({ share: "shared it with the supplier", submit: "asked for approval", return: "sent it back to draft", approve: "approved it for signature", withdraw: "took it back from signature", cancel: "cancelled it", terminate: "terminated it" } as Record<string, string>)[d.transition as string] ?? null;
 }
 
+/** A step in assessing a supplier's risk. */
+function assessed(d: Record<string, unknown>, what: string): string | null {
+  if (!d.assessment) return null;
+  if (d.exposure) return `set the exposure of${what} to ${String(d.exposure).toLowerCase()}`;
+  if (d.sent) return ({ questions: `sent risk questions to${what}`, back: `asked${what} to look at their answers again`, reminder: `reminded${what} about the risk questions` } as Record<string, string>)[d.sent as string] ?? null;
+  if (d.decision) return `${{ ACCEPTED: "accepted", CONDITIONS: "accepted, with conditions,", DECLINED: "didn't accept" }[d.decision as string] ?? "decided on"} the risk of${what}${d.problems ? `, with ${d.problems} problem${d.problems === 1 ? "" : "s"} to fix` : ""}`;
+  return d.answered ? `answered the risk questions for${what}` : d.recalled ? `took back the risk questions for${what}` : d.cancelled ? `ended the risk assessment of${what}` : null;
+}
+
 /** One line of the trail, as a sentence. */
 export function describe(row: LogRow): string {
   const req = row.request || {};
@@ -44,6 +53,8 @@ export function describe(row: LogRow): string {
   if (action === "UPLOADED" && entity === "INVOICE") return `${who} ${req.details?.replaced ? "replaced" : "attached"} the original`;
   if (entity === "USER" && action === "SENT") return `${who} invited${what}`;
   if (entity === "WORKSPACE" && action === "VIEWED") return `${who} downloaded ${req.entityLabel}`;
+  const risk = entity === "SUPPLIER" ? assessed(req.details ?? {}, what) : null;
+  if (risk) return `${who} ${risk}`;
   const said = entity === "SOURCING" || entity === "CONTRACT" ? moved(entity, req.details ?? {}) : null;
   if (said) return `${who} ${said}${req.entityLabel ? `: ${req.entityLabel}` : ""}`;
   switch (action) {

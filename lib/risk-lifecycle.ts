@@ -68,6 +68,7 @@ export async function runRiskLifecycle(now = new Date(), organizationId?: string
   for (const e of expiring) {
     await prisma.riskException.update({ where: { id: e.id }, data: { status: "EXPIRED" } });
     out.exceptionsExpired++;
+    if (e.domain) await recomputeAndSaveSupplierRisk(e.supplierId).catch(() => null);
     await sendEmail({ to: e.requestedBy.email, subject: `Risk exception expired: ${e.supplier.name}`, text: `Hello ${e.requestedBy.name},\n\nThe risk exception you requested for ${e.supplier.name} has expired. If the risk still needs accepting, request a new one.` }).catch(() => {});
   }
 

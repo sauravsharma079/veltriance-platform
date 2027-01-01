@@ -7,7 +7,7 @@ import { ALL, BUYERS, type Role } from "@/lib/nav";
 
 export type AreaKey =
   | "today" | "spending" | "intake" | "requests" | "approvals" | "catalogs"
-  | "suppliers" | "onboarding" | "risk" | "sourcing" | "contracts" | "orders" | "invoices"
+  | "suppliers" | "onboarding" | "risk" | "tprm" | "sourcing" | "contracts" | "orders" | "invoices"
   | "agents" | "policies" | "budgets"
   | "rules" | "people" | "questions" | "lists" | "codes" | "plan" | "connections" | "activity" | "developer";
 
@@ -30,6 +30,7 @@ export const AREAS: Record<AreaKey, Area> = {
   suppliers: { label: "Suppliers", href: "/dashboard/suppliers", roles: ALL, owner: "Procurement", what: "The companies you buy from. Each one is approved before an order can go to them." },
   onboarding: { label: "Supplier onboarding", href: "/dashboard/suppliers", roles: ALL, module: "SUPPLIER_RISK", owner: "Procurement", what: "How a new supplier is set up. They fill in their company, tax and bank details and send their documents through a private link, and Procurement approves them." },
   risk: { label: "Supplier risk", href: "/dashboard/suppliers", roles: ALL, module: "SUPPLIER_RISK", owner: "Procurement", what: "A rating from low to critical for each supplier, worked out from what they declared, their documents, their country and any problems on record." },
+  tprm: { label: "Third-party risk", href: "/dashboard/risk", roles: BUYERS, module: "TPRM", owner: "Procurement", what: "Looking closely at the companies you depend on: how much harm each could do, what they say about how they work, what falls short, and who puts it right by when." },
   sourcing: { label: "Sourcing", href: "/dashboard/sourcing", roles: BUYERS, module: "SOURCING", owner: "Procurement", what: "Asking several suppliers to quote for the same thing, comparing what they send, and choosing one." },
   contracts: { label: "Contracts", href: "/dashboard/contracts", roles: SIGNERS, module: "CONTRACTS", owner: "Procurement", what: "Agreements with suppliers, from the first draft through negotiation, approval and signing, to the day they end or renew." },
   orders: { label: "Purchase orders", href: "/dashboard/purchase-orders", roles: ALL, module: "INTAKE_TO_PO", owner: "Procurement", what: "What is sent to a supplier once a request is approved. It says what you're buying, for how much, and when it's due." },
@@ -75,9 +76,9 @@ export function areaOfPage(path: string, tab?: string | null): AreaKey | null {
   if (path.startsWith("/dashboard/admin")) return ({ people: "people", rules: "rules", questions: "questions", lists: "lists", codes: "codes", catalogs: "catalogs" } as Record<string, AreaKey>)[tab ?? ""] ?? "plan";
   if (path === "/dashboard") return "today";
   const at = path.split("/")[2] ?? "";
-  return ({ intake: "intake", requisitions: "requests", approvals: "approvals", catalogs: "catalogs", suppliers: "suppliers", sourcing: "sourcing", contracts: "contracts", "purchase-orders": "orders", invoices: "invoices", agents: "agents", policies: "policies", budgets: "budgets", integrations: "connections", history: "activity", developer: "developer" } as Record<string, AreaKey>)[at] ?? null;
+  return ({ intake: "intake", requisitions: "requests", approvals: "approvals", catalogs: "catalogs", suppliers: "suppliers", risk: "tprm", sourcing: "sourcing", contracts: "contracts", "purchase-orders": "orders", invoices: "invoices", agents: "agents", policies: "policies", budgets: "budgets", integrations: "connections", history: "activity", developer: "developer" } as Record<string, AreaKey>)[at] ?? null;
 }
-const RECORD_PAGES = { requisitions: "request", "purchase-orders": "order", invoices: "invoice", suppliers: "supplier", sourcing: "sourcing", contracts: "contract" } as const;
+const RECORD_PAGES = { requisitions: "request", "purchase-orders": "order", invoices: "invoice", suppliers: "supplier", risk: "supplier", sourcing: "sourcing", contracts: "contract" } as const;
 /** The record whose page someone is on. Pure. */
 export function recordOfPage(path: string) {
   const m = path.match(/^\/dashboard\/([a-z-]+)\/([0-9a-f]{8}-[0-9a-f-]{27})/);
@@ -99,6 +100,7 @@ const ON_AREA: Partial<Record<AreaKey, string[]>> = {
   approvals: ["What's waiting for me?", "Who covers for me when I'm away?", "Who approves what I buy?"],
   catalogs: ["What's in the catalogs?", "How do I order from a catalog?", "What is a punchout catalog?"],
   suppliers: ["Which suppliers aren't approved yet?", "How do I add a supplier?", "How does supplier onboarding work?"],
+  tprm: ["Which assessments need me?", "How do I assess a supplier?", "What is exposure?"],
   sourcing: ["What's out for quotes?", "Which quotes need a decision?", "How do I ask for quotes?"],
   contracts: ["Which contracts end soon?", "What's out for signature?", "How do I write a contract?"],
   orders: ["Which orders are late?", "What still has to be sent?", "How do I record a delivery?"],
@@ -120,6 +122,7 @@ const ON_AREA: Partial<Record<AreaKey, string[]>> = {
 /** What to offer before anything has been asked, for this page and this person. Pure. */
 export function starters(path: string, tab: string | null, who: Who): string[] {
   const record = recordOfPage(path), area = areaOfPage(path, tab), out: string[] = [];
+  if (record && area === "tprm") return ["Where is their assessment?", "Why do they have this risk rating?", "How do I assess a supplier?"];
   if (record) return ON_RECORD[record.kind].filter(q => (isBuyer(who.role) || !/record a delivery/.test(q)) && (who.modules.includes("SUPPLIER_RISK") || !/risk|still need to send/.test(q)) && (who.modules.includes("INTAKE_TO_PO") || !/ordered/.test(q)));
   if (area && access(area, who) === "yes") out.push(...(ON_AREA[area] ?? []));
   if (area === "suppliers") return out.filter(q => who.modules.includes("SUPPLIER_RISK") || !/onboarding/.test(q));

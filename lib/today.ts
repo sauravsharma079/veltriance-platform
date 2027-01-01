@@ -7,6 +7,7 @@ import { describeAction } from "@/lib/agents/describe";
 import { pendingActions } from "@/lib/agents/runtime";
 import { getAgent } from "@/lib/agents/registry";
 import { budgetsWithUsage } from "@/lib/budget";
+import { ownAnswers } from "@/lib/tprm/assess";
 import { priceNow, WITH_PRICE } from "@/lib/request-amount";
 import { approvalTime, monthly, monthToDate, periodStart, shares, standsOut, type Fact, type Month, type Period, type Share } from "@/lib/dashboard-numbers";
 
@@ -45,7 +46,7 @@ export function mainCurrency(list: string[]): string {
 export async function getToday(user: { id: string; role: string; organizationId: string }, modules: LicenseModule[], period: Period = 6, now = new Date()): Promise<Today> {
   const org = user.organizationId;
   const buyer = user.role === "PROCUREMENT" || user.role === "ADMIN";
-  const has = (m: LicenseModule) => modules.includes(m);
+  const has = (m: LicenseModule) => modules.includes(m), tprm = has("TPRM") && has("SUPPLIER_RISK"), riskAt = (id: string) => (tprm ? `/dashboard/risk/${id}?tab=problems` : `/dashboard/suppliers/${id}`);
   const when = <T,>(on: boolean, q: () => Promise<T[]>): Promise<T[]> => (on ? q() : Promise.resolve([]));
 
   // The buying team sees the whole workspace. Everyone else sees figures for their own purchases, throughout.
@@ -55,7 +56,7 @@ export async function getToday(user: { id: string; role: string; organizationId:
   // At least two months, for the comparison with last month.
   const from = periodStart(period, now);
 
-  const [approvals, drafts, agentActions, contracts, invoices, vendors, lists, noSupplier, late, evaluations, findings, exceptions, changes, openReqs, openPos, openInvoices, orders, askedFor, decided, budgets, ending] = await Promise.all([
+  const [approvals, drafts, agentActions, contracts, invoices, vendors, lists, noSupplier, late, evaluations, findings, exceptions, changes, openReqs, openPos, openInvoices, orders, askedFor, decided, budgets, ending, assessed] = await Promise.all([
     approvalQueue(user),
     prisma.requisition.findMany({ where: { organizationId: org, requestorId: user.id, status: "DRAFT" }, orderBy: { createdAt: "asc" }, take: 20 }),
     when(buyer && has("AGENTS"), () => pendingActions(org, getAgent)),
@@ -77,6 +78,7 @@ export async function getToday(user: { id: string; role: string; organizationId:
     prisma.requisition.findMany({ where: { ...reqScope, status: { in: ["APPROVED", "PO_CREATED"] }, submittedAt: { not: null }, approvalSteps: { some: { status: "APPROVED", decidedAt: { gte: new Date(now.getTime() - 180 * DAY) } } } }, select: { submittedAt: true, approvalSteps: { where: { status: "APPROVED", decidedAt: { not: null } }, select: { decidedAt: true } } } }),
     when(buyer, () => budgetsWithUsage(org)),
     when(buyer && has("CONTRACTS"), () => prisma.contract.findMany({ where: { organizationId: org, status: "ACTIVE", endDate: { gte: now, lte: new Date(now.getTime() + 60 * DAY) } }, select: { title: true, endDate: true }, orderBy: { endDate: "asc" } })),
+    when(buyer && tprm, () => prisma.riskAssessment.findMany({ where: { organizationId: org, status: "SUBMITTED" }, orderBy: { submittedAt: "asc" }, take: 50, select: { id: true, supplierId: true, exposure: true, answeredById: true, submittedAt: true, createdAt: true, supplier: { select: { name: true } } } })),
   ]);
 
   // Where an agent has the decision ready, that one entry is enough.
@@ -92,9 +94,10 @@ export async function getToday(user: { id: string; role: string; organizationId:
     ...noSupplier.map(p => ({ id: `po-${p.id}`, action: !p.supplier ? "Assign" : approvalOf(p) !== "given" ? "Submit" : hasNoPrice(p) ? "Add price" : "Send", title: p.supplier ? `${p.poNumber} to ${p.supplier.name}` : `${p.poNumber} has no supplier`, detail: p.supplier ? (approvalOf(p) !== "given" ? "Needs approval before it can be sent" : hasNoPrice(p) ? "Needs a price before it can be sent" : "Order is ready but hasn't been sent") : "Choose who to buy from", href: `/dashboard/purchase-orders/${p.id}`, since: p.createdAt, amount: Number(p.totalAmount), currency: p.currency })),
     ...late.map(p => ({ id: `la-${p.id}`, action: "Chase", title: `${p.poNumber}${p.supplier ? ` from ${p.supplier.name}` : ""}`, detail: "Delivery is overdue", href: `/dashboard/purchase-orders/${p.id}`, since: p.expectedDelivery!, amount: Number(p.totalAmount), currency: p.currency })),
     ...evaluations.filter(e => !proposed.has(e.id)).map(e => ({ id: `ev-${e.id}`, action: "Award", title: e.title, detail: `Bidding on ${e.eventNumber} has closed`, href: `/dashboard/sourcing/${e.id}`, since: e.updatedAt })),
-    ...findings.map(f => ({ id: `fi-${f.id}`, action: "Resolve", title: f.description, detail: `Overdue risk finding on ${f.supplier.name}`, href: `/dashboard/suppliers/${f.supplierId}`, since: f.dueDate! })),
+    ...findings.map(f => ({ id: `fi-${f.id}`, action: "Resolve", title: f.description, detail: `A risk problem past its date at ${f.supplier.name}`, href: riskAt(f.supplierId), since: f.dueDate! })),
+    ...assessed.filter(a => !ownAnswers(a, user.id)).map(a => ({ id: `as-${a.id}`, action: "Review", title: a.supplier.name, detail: "Their risk answers are in", href: `/dashboard/risk/${a.supplierId}?tab=assessment`, since: a.submittedAt ?? a.createdAt })),
     ...changes.map(c => ({ id: `ch-${c.id}`, action: "Approve", ...changeWords(c), href: `/dashboard/purchase-orders/${c.purchaseOrderId}`, since: c.createdAt, amount: Number(c.totalAfter), currency: c.purchaseOrder.currency })),
-    ...exceptions.map(x => ({ id: `ex-${x.id}`, action: "Decide", title: x.justification, detail: `Risk exception requested for ${x.supplier.name}`, href: `/dashboard/suppliers/${x.supplierId}`, since: x.createdAt })),
+    ...exceptions.map(x => ({ id: `ex-${x.id}`, action: "Decide", title: x.justification, detail: `Someone asks to accept this risk at ${x.supplier.name}`, href: riskAt(x.supplierId), since: x.createdAt })),
   ].sort((a, b) => a.since.getTime() - b.since.getTime());
 
   // Asked for without a price, a request counts at what its order came to. Otherwise the month would show orders nobody requested.

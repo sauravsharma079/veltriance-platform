@@ -3,15 +3,15 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ActivityLog } from "@/components/ActivityLog";
 import { Heading, Panel, Progress } from "@/components/RecordPage";
-import { DocumentStatusPill, OrderStatusPill, RiskPill, SupplierStatusPill } from "@/components/StatusPill";
-import { DocumentActions, EditSupplier, OnboardingDecision, SupplierStanding, SyncSupplier, UploadDocument, type SupplierForm } from "@/components/SupplierActions";
+import { OrderStatusPill, RiskPill, SupplierStatusPill } from "@/components/StatusPill";
+import { EditSupplier, OnboardingDecision, SupplierStanding, SyncSupplier, type SupplierForm } from "@/components/SupplierActions";
+import { documentsShown, SupplierDocuments } from "@/components/SupplierDocuments";
 import { AskException, CloseFinding, DecideException, NewFinding, RiskFlags } from "@/components/SupplierRiskActions";
 import { getAuditLogs } from "@/lib/audit";
 import { ago, day, money } from "@/lib/format";
 import { INTEGRATION_CATALOG } from "@/lib/integrations-catalog";
 import { hasModule } from "@/lib/licensing";
 import { applicableQuestions, computeChecklist, type ChecklistItem } from "@/lib/onboarding";
-import { DOC_TYPE_LABELS, requirementsFor } from "@/lib/onboarding-requirements";
 import { LIVE_ORDER } from "@/lib/order-status";
 import { canEditSupplier, orderScopeFor } from "@/lib/permissions";
 import { WITH_APPROVAL } from "@/lib/order-approval";
@@ -21,6 +21,9 @@ import { sortingInUse } from "@/lib/supplier-table";
 import { supplierHeadline, supplierJourney } from "@/lib/supplier-journey";
 import { coverage, DOMAIN_WEIGHTS, type RiskBreakdown } from "@/lib/supplier-risk";
 import { otherApprovers } from "@/lib/supplier-approval";
+import { hasTprm } from "@/lib/tprm/access";
+import { OPEN } from "@/lib/tprm/assess";
+import { standing } from "@/lib/tprm/standing";
 import { bankAccount, ownChange, supplierRights } from "@/lib/supplier-rules";
 
 const ERP = INTEGRATION_CATALOG.filter(d => d.category === "erp").map(d => d.key);
@@ -56,10 +59,14 @@ export default async function SupplierPage({ params }: { params: Promise<{ id: s
     own ? otherApprovers(organization.id, profile.id) : [],
   ]);
 
+  // With third-party risk switched on, the detail is in their risk file and this page points to it.
+  const file = insight && hasTprm(organization) && (profile.role === "PROCUREMENT" || profile.role === "ADMIN") ? `/dashboard/risk/${s.id}` : null;
+  const rounds = file ? await prisma.riskAssessment.findMany({ where: { supplierId: s.id, status: { not: "CANCELLED" } }, orderBy: { createdAt: "desc" }, take: 4, select: { status: true, dueDate: true, createdById: true, decision: true, decidedAt: true } }) : [];
+  const assessed = file ? standing(rounds.find(a => OPEN.includes(a.status)), rounds.find(a => a.status === "DECIDED")) : null, doubt = assessed && (assessed.key !== "decided" || assessed.tone === "bad");
   const checklist = computeChecklist({ supplier: s, profile: s.onboardingProfile, documents: s.documents, questions: questions.map(q => ({ fieldKey: q.fieldKey, name: q.name, required: q.required })), answers: s.customFieldAnswers as Record<string, unknown> | null });
   const missing = risk && pending ? checklist.missing : [];
   const now = new Date();
-  const docs = s.documents.map(d => ({ ...d, shown: d.status !== "REJECTED" && d.expiryDate && d.expiryDate < now ? "EXPIRED" : d.status, hasFile: /^https?:/.test(d.fileUrl) }));
+  const docs = documentsShown(s.documents, now);
   const toCheck = docs.filter(d => d.shown === "PENDING").length;
   const reason = logs.map(l => l.request?.details as { to?: string; reason?: string } | undefined).find(d => d?.to === s.status)?.reason ?? null;
   const state = { onboarding: risk, missing: missing.length, toCheck: insight ? toCheck : 0, manage, reason, own };
@@ -96,6 +103,7 @@ export default async function SupplierPage({ params }: { params: Promise<{ id: s
               {!own && manage && s.contactChangedAt && missing.length === 0 && <p className="mt-3 break-words rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900">{s.contactChangedByName ?? "A colleague"} changed their contact email {ago(s.contactChangedAt)}{s.contactChangedFrom && `, from ${s.contactChangedFrom}`}{s.contactEmail ? ` to ${s.contactEmail}` : ""}. Whoever has that address can fill in the bank details, so phone the supplier on a number you already know and confirm both{shownAccount && ` (${shownAccount})`}.</p>}
               {!own && manage && s.bankChangedById && missing.length === 0 && <p className="mt-3 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900">{s.bankChangedByName ?? "A colleague"} entered their bank details{s.bankChangedAt && ` ${ago(s.bankChangedAt)}`}{shownAccount && `: ${shownAccount}`}. Confirm the account with the supplier by phone, on a number you already know, before you approve.</p>}
               {manage && !own && missing.length === 0 && <p className="mt-1 text-sm text-gray-600">Once approved, people can order from them.{risk && toCheck > 0 && ` ${toCheck} document${toCheck === 1 ? " hasn't" : "s haven't"} been checked yet. You'll find ${toCheck === 1 ? "it" : "them"} below.`}</p>}
+              {file && manage && doubt && missing.length === 0 && <p className="mt-3 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900">{assessed.key === "none" ? "Nobody has assessed their risk yet." : assessed.key === "decided" ? "Their risk was looked at and not accepted." : `Their risk assessment isn't finished: ${assessed.text.charAt(0).toLowerCase()}${assessed.text.slice(1)}.`} <Link href={`${file}?tab=assessment`} className="font-medium underline underline-offset-2">Open it</Link></p>}
               {advice && missing.length === 0 && <div className="mt-3 border-l-2 border-brand pl-4 text-sm"><p className="font-medium text-gray-900">{ADVICE[advice.decision]}</p><p className="mt-1 whitespace-pre-line break-words text-gray-700">{advice.reasoning}</p></div>}
               {missing.length > 0 && <Missing items={missing} />}
               {manage && missing.length > 0 && !s.contactEmail && <p className="mt-4 text-sm text-amber-800">There&apos;s no contact email, so they can&apos;t be invited. Add one under Edit details.</p>}
@@ -106,28 +114,11 @@ export default async function SupplierPage({ params }: { params: Promise<{ id: s
           {insight && (docs.length > 0 || rights.work) && (
             <section>
               <Heading>Documents</Heading>
-              {docs.length === 0 ? <p className="mt-2 text-sm text-gray-600">None yet.</p> : (
-                <List>
-                  {docs.map(d => (
-                    <li key={d.id} className="py-3.5">
-                      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-1.5">
-                        <div className="min-w-0">
-                          <p className="text-sm font-medium text-gray-900">{DOC_TYPE_LABELS[d.type] ?? d.type.replace(/_/g, " ").toLowerCase()}</p>
-                          <p className="break-words text-sm text-gray-500">{d.hasFile ? <a href={`/api/suppliers/${s.id}/documents/${d.id}/file`} target="_blank" rel="noopener noreferrer" className="text-brand underline-offset-2 hover:underline">{d.name}</a> : `${d.name} (no file attached)`}{d.expiryDate && `, ${d.shown === "EXPIRED" ? "expired" : "valid until"} ${day(d.expiryDate)}`}</p>
-                          {d.status === "REJECTED" && d.rejectedNote && <p className="mt-1 break-words text-sm text-red-700">{d.rejectedNote}</p>}
-                        </div>
-                        <DocumentStatusPill status={d.shown} />
-                      </div>
-                      {manage && <DocumentActions supplierId={s.id} docId={d.id} status={d.shown} hasFile={d.hasFile} />}
-                    </li>
-                  ))}
-                </List>
-              )}
-              {rights.work && <UploadDocument supplierId={s.id} types={[...new Set([...requirementsFor(s.country).requiredDocs, ...Object.keys(DOC_TYPE_LABELS)])].map(value => ({ value, label: DOC_TYPE_LABELS[value] ?? value }))} />}
+              <SupplierDocuments supplierId={s.id} country={s.country} docs={docs} manage={manage} work={rights.work} />
             </section>
           )}
 
-          {insight && (
+          {insight && !file && (
             <section id="risk" className="scroll-mt-28">
               <Heading>Risk</Heading>
               {breakdown ? (
@@ -213,9 +204,10 @@ export default async function SupplierPage({ params }: { params: Promise<{ id: s
               {breakdown ? (
                 <>
                   <p className="mt-2 text-sm text-gray-600">{breakdown.riskScore} out of 100, where higher is riskier. {coverage(breakdown)}{breakdown.unscored.length > 0 && ", because nothing on file covers the rest"}.</p>
-                  <a href="#risk" className="mt-1 inline-block text-sm font-medium text-brand underline-offset-2 hover:underline">See what it&apos;s based on</a>
+                  {!file && <a href="#risk" className="mt-1 inline-block text-sm font-medium text-brand underline-offset-2 hover:underline">See what it&apos;s based on</a>}
                 </>
-              ) : !s.riskLevel && <p className="mt-2 text-sm text-gray-600">{manage ? <>It can be worked out now under <a href="#risk" className="font-medium text-brand underline-offset-2 hover:underline">Risk</a>.</> : "Procurement hasn't rated them yet."}</p>}
+              ) : !s.riskLevel && <p className="mt-2 text-sm text-gray-600">{file ? "It's worked out with the daily check, or from an assessment." : manage ? <>It can be worked out now under <a href="#risk" className="font-medium text-brand underline-offset-2 hover:underline">Risk</a>.</> : "Procurement hasn't rated them yet."}</p>}
+              {file && <><p className="mt-3 text-sm text-gray-900">{assessed!.text}</p>{open.length > 0 && <p className="text-sm text-gray-600">{open.length} problem{open.length === 1 ? "" : "s"} to fix</p>}<Link href={file} className="mt-1 inline-block text-sm font-medium text-brand underline-offset-2 hover:underline">Open their risk file</Link></>}
             </section>
           )}
           <section><Heading>Progress</Heading><Progress items={supplierJourney(s, state)} /></section>

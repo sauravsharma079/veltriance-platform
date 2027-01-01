@@ -49,6 +49,8 @@ model Organization {
   orderChanges    OrderChange[]
   riskFindings    RiskFinding[]
   riskExceptions  RiskException[]
+  riskAssessments RiskAssessment[]
+  riskSnapshots   RiskSnapshot[]
   requisitions    Requisition[]
   purchaseOrders  PurchaseOrder[]
   approvalRules   ApprovalRule[]
@@ -83,6 +85,7 @@ enum LicenseModule {
   CONTRACTS      // negotiation, signing, published contract repository
   AGENTS         // autonomous agents that act with minimal human touch
   INVOICING      // goods receipt, invoice capture, three-way matching and payment tracking
+  TPRM           // third-party risk: exposure, due diligence questions, decisions and follow-up. Builds on SUPPLIER_RISK
 }
 
 // ───────────────────────────── Users & Roles ────────────────────────────────
@@ -291,6 +294,65 @@ model Supplier {
   invoices        Invoice[]
   riskFindings    RiskFinding[]
   riskExceptions  RiskException[]
+  riskAssessments RiskAssessment[]
+  riskSnapshots   RiskSnapshot[]
+  // From the latest risk assessment: how much harm they could do us (LOW | MEDIUM | HIGH | CRITICAL), and when to look again.
+  exposure        String?
+  riskReviewDue   DateTime?
+}
+
+/** One round of due diligence on a supplier: what they do for us, what they answered, what we checked, and what we decided. */
+model RiskAssessment {
+  id             String   @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  supplierId     String
+  supplier       Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  status         String   @default("DRAFT") // DRAFT | SENT | SUBMITTED | DECIDED | CANCELLED
+  profile        Json     // what they do for us, see lib/tprm/exposure.ts
+  exposure       String   // LOW | MEDIUM | HIGH | CRITICAL
+  exposureScore  Int
+  answers        Json     @default("{}") // Record<questionId, { a: YES | PARTLY | NO | NA, note? }>
+  checks         Json     @default("{}") // what we looked up ourselves: Record<checkId, { result: CLEAR | CONCERN, note?, by, at }>
+  tokenHash      String?  @unique // the supplier's private link; only its hash is stored
+  sentTo         String?
+  sentAt         DateTime?
+  dueDate        DateTime?
+  note           String?  @db.Text // what we asked them to look at again
+  reminders      Int      @default(0)
+  lastReminderAt DateTime?
+  answeredById   String?  // the colleague who answered for them; empty when the supplier did
+  answeredByName String?
+  submittedAt    DateTime?
+  decision       String?  // ACCEPTED | CONDITIONS | DECLINED
+  decisionNote   String?  @db.Text
+  decidedById    String?
+  decidedByName  String?
+  decidedAt      DateTime?
+  createdById    String?  // empty when a review that fell due opened by itself
+  createdByName  String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([organizationId, status])
+  @@index([supplierId, createdAt])
+}
+
+/** What a supplier's rating was, each time it changed. */
+model RiskSnapshot {
+  id             String   @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  supplierId     String
+  supplier       Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  score          Int
+  level          String
+  exposure       String?
+  checked        Int      // how many areas the rating rests on
+  at             DateTime @default(now())
+
+  @@index([supplierId, at])
+  @@index([organizationId, at])
 }
 
 /** One open issue against a risk domain: who owns closing it, by when, and the evidence that it's closed. */
@@ -307,6 +369,9 @@ model RiskFinding {
   owner          User?    @relation("RiskFindingOwner", fields: [ownerId], references: [id])
   dueDate        DateTime?
   status         String   @default("OPEN") // OPEN | MITIGATING | CLOSED
+  plan           String?  @db.Text // what will be done about it
+  assessmentId   String?  // the assessment it came from
+  questionId     String?  // the question whose answer raised it
   evidenceNote   String?  @db.Text
   closedAt       DateTime?
   escalatedAt    DateTime? // set once, the first time it's found overdue — so escalation never repeats

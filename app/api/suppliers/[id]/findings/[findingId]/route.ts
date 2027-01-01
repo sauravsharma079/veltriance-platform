@@ -4,10 +4,13 @@ import { prisma } from "@/lib/prisma";
 import { outsideWorkspace } from "@/lib/workspace-refs";
 import { logAudit } from "@/lib/audit";
 import { orgAccess } from "@/lib/org-access";
+import { recomputeAndSaveSupplierRisk } from "@/lib/supplier-risk";
 import { problem } from "@/lib/errors";
 
 const schema = z.object({
   status: z.enum(["OPEN", "MITIGATING", "CLOSED"]).optional(),
+  severity: z.enum(["LOW", "MEDIUM", "HIGH", "CRITICAL"]).optional(),
+  plan: z.string().trim().max(2000).optional(),
   evidenceNote: z.string().trim().max(2000).optional(),
   ownerId: z.string().min(1).nullable().optional(),
   dueDate: z.string().date().nullable().optional(),
@@ -26,8 +29,10 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   if (outside) return NextResponse.json({ error: outside }, { status: 422 });
   const finding = await prisma.riskFinding.update({
     where: { id: findingId },
-    data: { ...(d.status && { status: d.status, ...(d.status === "CLOSED" && { closedAt: new Date() }) }), ...(d.evidenceNote !== undefined && { evidenceNote: d.evidenceNote }), ...(d.ownerId !== undefined && { ownerId: d.ownerId }), ...(d.dueDate !== undefined && { dueDate: d.dueDate ? new Date(d.dueDate) : null }) },
+    data: { ...(d.status && { status: d.status, ...(d.status === "CLOSED" && { closedAt: new Date() }) }), ...(d.severity && { severity: d.severity }), ...(d.plan !== undefined && { plan: d.plan || null }), ...(d.status && d.status !== "CLOSED" && { closedAt: null }), ...(d.evidenceNote !== undefined && { evidenceNote: d.evidenceNote }), ...(d.ownerId !== undefined && { ownerId: d.ownerId }), ...(d.dueDate !== undefined && { dueDate: d.dueDate ? new Date(d.dueDate) : null }) },
   });
   await logAudit({ organizationId: a.org.id, userId: a.profile.id, userName: a.profile.name, action: "UPDATED", entity: "SUPPLIER", entityId: id, entityLabel: existing.domain, details: { finding: findingId, fields: Object.keys(d) } });
+  // A problem counts towards the rating while it's open.
+  if ((d.status && d.status !== existing.status) || d.severity) await recomputeAndSaveSupplierRisk(id);
   return NextResponse.json({ finding });
 }

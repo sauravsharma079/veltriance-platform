@@ -25,6 +25,9 @@ import { suppliersOn } from "@/lib/decision-facts";
 import { EVENT_TYPE_OPTIONS, SOURCING_STATUS, sourcingHeadline, sourcingJourney } from "@/lib/sourcing-rules";
 import { supplierHeadline, supplierJourney } from "@/lib/supplier-journey";
 import type { RiskBreakdown } from "@/lib/supplier-risk";
+import { OPEN } from "@/lib/tprm/assess";
+import { EXPOSURE_WORDS } from "@/lib/tprm/exposure";
+import { standing } from "@/lib/tprm/standing";
 import { ownChange, RISK_WORDS, SUPPLIER_STATUS, supplierRights } from "@/lib/supplier-rules";
 
 // One record, described in full. Each of these checks access itself, the same way the record's own page does, and answers
@@ -142,12 +145,22 @@ async function contract(c: Ctx, where: Prisma.ContractWhereInput): Promise<Found
   };
 }
 
-async function supplier(c: Ctx, where: Prisma.SupplierWhereInput, about: "suppliers" | "onboarding" | "risk" = "suppliers"): Promise<Found | null> {
+async function supplier(c: Ctx, where: Prisma.SupplierWhereInput, about: "suppliers" | "onboarding" | "risk" | "tprm" = "suppliers"): Promise<Found | null> {
   const s = await prisma.supplier.findFirst({ where: { AND: [where], organizationId: c.org.id }, omit: { portalTokenHash: true }, include: { requestedBy: { select: { name: true } }, assignedUser: { select: { name: true } } } });
   if (!s) return null;
   const onboarding = has(c, "SUPPLIER_RISK"), rights = supplierRights(c.me, s, await canEditSupplier(c.me, s)), insight = onboarding && rights.insight, open = { label: `Open ${s.name}`, href: `/dashboard/suppliers/${s.id}` }, memory = { area: about, record: { kind: "supplier" as const, id: s.id } };
   const b = insight ? s.riskBreakdown as unknown as RiskBreakdown | null : null;
-  if (about === "risk") {
+  const file = c.buyer && has(c, "TPRM") && onboarding ? { label: "Open their risk file", href: `/dashboard/risk/${s.id}` } : null;
+  if (about === "tprm" && file) {
+    const [rounds, problems] = await Promise.all([prisma.riskAssessment.findMany({ where: { supplierId: s.id, status: { not: "CANCELLED" } }, orderBy: { createdAt: "desc" }, take: 4, select: { status: true, dueDate: true, createdById: true, decision: true, decidedAt: true, decidedByName: true, decisionNote: true } }), prisma.riskFinding.count({ where: { supplierId: s.id, status: { not: "CLOSED" } } })]);
+    const last = rounds.find(r => r.status === "DECIDED"), now = standing(rounds.find(r => OPEN.includes(r.status)), last, c.now);
+    return {
+      text: now.key === "none" ? `${s.name} hasn't been assessed yet.` : `${s.name}: ${now.text.charAt(0).toLowerCase()}${now.text.slice(1)}.${last?.decisionNote && now.key === "decided" ? ` ${last.decidedByName} wrote: "${last.decisionNote}"` : ""}`,
+      facts: facts([["Exposure", s.exposure && EXPOSURE_WORDS[s.exposure]], ["Risk rating", b && RISK_WORDS[b.riskLevel]?.label], ["Problems to fix", problems ? String(problems) : "None"], ["Next review", s.riskReviewDue && day(s.riskReviewDue)]]),
+      links: [{ ...file, href: `${file.href}?tab=assessment` }], next: ["Why do they have this risk rating?", "How do I assess a supplier?"], about: memory,
+    };
+  }
+  if (about === "risk" || about === "tprm") {
     if (!onboarding) return { text: "Risk checks aren't part of your workspace's plan.", links: [open], about: memory };
     if (!rights.insight) return { text: "Risk ratings are only shown to Procurement, approvers and whoever asked for the supplier.", links: [open], about: memory };
     if (!b) return { text: `${s.name} hasn't been rated yet. That happens once they've filled in their details.`, links: [open], next: ["How is a supplier's risk worked out?"], about: memory };
@@ -156,7 +169,7 @@ async function supplier(c: Ctx, where: Prisma.SupplierWhereInput, about: "suppli
       text: `${b.knockOut ? `${s.name} is rated critical, because of a confirmed sanctions match.` : `${s.name} is rated ${b.riskLevel.toLowerCase()} risk.`} ${top.length ? "This is what counts most:" : "Nothing on file stands out."}`,
       items: top.map(d => ({ label: d.domain, detail: d.rationale[0] ? say(upper(d.rationale[0])) : undefined, status: d.score >= 50 ? { label: d.score >= 75 ? "Critical" : "High", tone: "bad" as const } : { label: "Medium", tone: "waiting" as const } })),
       facts: facts([["Problems to fix", problems ? String(problems) : "None"], ["Last checked", s.lastRiskReview && day(s.lastRiskReview)], ["Next check", s.nextReassessmentDue && day(s.nextReassessmentDue)]]),
-      links: [open], next: ["How is a supplier's risk worked out?", ...(c.buyer ? ["How do I record a problem or accept a risk?"] : [])], about: memory,
+      links: [file ?? open], next: ["How is a supplier's risk worked out?", ...(c.buyer ? ["How do I record a problem or accept a risk?"] : [])], about: memory,
     };
   }
   const pending = s.status === "PENDING_APPROVAL", missing = onboarding && pending ? (await checklistFor(s.id))?.checklist.missing ?? [] : [];
@@ -184,7 +197,7 @@ export function describeRecord(c: Ctx, kind: RecordKind, by: { id?: string; numb
     case "invoice": return invoice(c, id ? { id: by.id } : { OR: [{ internalNumber: by.number }, { invoiceNumber: by.number }] });
     case "sourcing": return sourcing(c, id ? { id: by.id } : { eventNumber: by.number });
     case "contract": return contract(c, id ? { id: by.id } : { contractNumber: by.number });
-    case "supplier": return supplier(c, id ? { id: by.id } : { code: by.number }, about === "risk" || about === "onboarding" ? about : "suppliers");
+    case "supplier": return supplier(c, id ? { id: by.id } : { code: by.number }, about === "risk" || about === "onboarding" || about === "tprm" ? about : "suppliers");
   }
 }
 export const STATUS_OF = { request: REQUISITION_STATUS, order: ORDER_STATUS, invoice: INVOICE_STATUS, sourcing: SOURCING_STATUS, contract: CONTRACT_STATUS, supplier: SUPPLIER_STATUS } as const;

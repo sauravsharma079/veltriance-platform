@@ -19,6 +19,7 @@ export const MENU: { label: string; pages: Page[] }[] = [
   ] },
   { label: "Suppliers", pages: [
     { href: "/dashboard/suppliers", label: "Suppliers", roles: ALL },
+    { href: "/dashboard/risk", label: "Third-party risk", roles: BUYERS, module: "TPRM" },
     { href: "/dashboard/sourcing", label: "Sourcing", roles: BUYERS, module: "SOURCING" },
     { href: "/dashboard/contracts", label: "Contracts", roles: BUYERS, module: "CONTRACTS" },
   ] },

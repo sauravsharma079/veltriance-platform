@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
 import { orgAccess } from "@/lib/org-access";
 import { supplierAccess } from "@/lib/supplier-access";
-import { DOMAIN_WEIGHTS } from "@/lib/supplier-risk";
+import { DOMAIN_WEIGHTS, recomputeAndSaveSupplierRisk } from "@/lib/supplier-risk";
 import { problem } from "@/lib/errors";
 
 const DOMAINS = [...Object.keys(DOMAIN_WEIGHTS), "General"];
@@ -42,6 +42,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   const finding = await prisma.riskFinding.create({
     data: { organizationId: a.org.id, supplierId: id, domain: d.domain, severity: d.severity, description: d.description, ownerId: d.ownerId ?? null, dueDate: d.dueDate ? new Date(d.dueDate) : null, createdById: a.profile.id },
   });
+  await recomputeAndSaveSupplierRisk(id);
   await logAudit({ organizationId: a.org.id, userId: a.profile.id, userName: a.profile.name, action: "CREATED", entity: "SUPPLIER", entityId: id, entityLabel: supplier.name, details: { finding: finding.id, domain: d.domain, severity: d.severity } });
   return NextResponse.json({ finding }, { status: 201 });
 }

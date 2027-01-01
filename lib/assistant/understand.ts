@@ -50,6 +50,7 @@ export const NOUNS: [AreaKey, RegExp][] = [
   ["invoices", /\binvoic\w*|\bbills?\b|\bpayments?\b|\b(un)?paid\b|\bpay\b|\bpayable\b|\bowe[ds]?\b|\b(three|3)[- ]way\b/],
   ["contracts", /\bcontracts?\b|\bagreements?\b|\bndas?\b|\bmsas?\b|\bsows?\b|\bclauses?\b|\bsignatures?\b|\bsign(ed|ing|s|atory|atories)?\b|\brenew\w*/],
   ["sourcing", /\bsourcing\b|\bquot(e|es|ed|ing|ation|ations)\b|\brf[pqix]s?\b|\bbid(s|der|ders|ding)?\b|\btenders?\b|\bdeadlines?\b/],
+  ["tprm", /\btprm\b|\bthird[- ]?part(y|ies)\b|\bassess(es|ed|ing|ments?)?\b|\bexposures?\b|\bdue diligence\b|\brisk (files?|questions?|questionnaires?|reviews?)\b/],
   ["risk", /\brisk\w*|\bsanction\w*|\brat(ing|ings|ed)\b/],
   ["onboarding", /\bonboard\w*|\bdocuments?\b|\bcertificates?\b/],
   ["orders", /\borders?\b|\bordered\b|\bpos?\b|\bdeliver(y|ies|ed|ing)?\b|\barriv\w*|\breceiv\w*|\breceipts?\b|\bshipments?\b|\bshipped\b|\b(has|have|needs?) to be sent\b|\bbought\b|\b(do|did|have|has) (we|i) (usually )?(buy|get|purchase)\b/],
@@ -131,7 +132,7 @@ export function understand(text: string, where: Where = {}): Ask {
 
   // "It", "this order", or a question with no subject: the one they were just talking about, or the page they're on.
   const near = /\bthis\b/.test(t) ? where.page ?? where.last?.record : where.last?.record ?? where.page;
-  const theirs = near && (near.kind === "supplier" ? ["suppliers", "onboarding", "risk"] : [AREA_OF[near.kind]]);
+  const theirs = near && (near.kind === "supplier" ? ["suppliers", "onboarding", "risk", "tprm"] : [AREA_OF[near.kind]]);
   if (near && theirs && !how && !plural) {
     if ((points || BARE.test(t)) && (!area || area === "rules" || area === "approvals" || area === "today" || theirs.includes(area))) return make("show", area && theirs.includes(area) ? area : AREA_OF[near.kind], { record: near, words: [] });
     if (area && theirs.includes(area) && tellingWords(text).length === 0 && !viewIn(area, t) && !doing) return make("show", area, { record: near, words: [] });

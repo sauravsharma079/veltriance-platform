@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { access, areaOfPage, AREAS, isBuyer, openAreas, recordOfPage, refusal, starters, type AreaKey, type Who } from "@/lib/assistant/areas";
 import { contextOf, has, list, lower, narrow, quoted, some, suppliersIn, upper, type Ctx } from "@/lib/assistant/context";
 import { asAnswer, guideFor, guideQuestions } from "@/lib/assistant/guide";
-import { approvals, catalogs, contracts, documents, invoices, orders, requests, sourcing, spending, suppliers, today } from "@/lib/assistant/lists";
+import { approvals, assessments, catalogs, contracts, documents, invoices, orders, requests, sourcing, spending, suppliers, today } from "@/lib/assistant/lists";
 import { contractScope, describeRecord, requestScope } from "@/lib/assistant/records";
 import { placeWithAi } from "@/lib/assistant/route-ai";
 import { activity, agents, budgets, codes, connections, developer, lists, people, plan, policies, questions, rules, whoApproves } from "@/lib/assistant/settings";
@@ -24,8 +24,8 @@ const page = (k: AreaKey) => ({ label: AREAS[k].label, href: AREAS[k].href });
 /** Only suggests what this person could get an answer to. Pure. */
 export const fitting = (qs: string[], w: Who) => [...new Set(qs)].filter(q => { const a = understand(q); return !a.area || access(a.area, w) === "yes" || guideFor(a.area, q, w)?.q === q; });
 
-const GROUPS: [string, AreaKey[]][] = [["Buying", ["intake", "requests", "approvals", "catalogs", "orders", "spending"]], ["Suppliers", ["suppliers", "onboarding", "risk"]], ["Agreements", ["sourcing", "contracts"]], ["Paying", ["invoices"]], ["Controls", ["agents", "policies", "budgets"]], ["Settings", ["plan", "people", "rules", "questions", "lists", "codes", "connections", "activity", "developer"]]];
-const NAME: Partial<Record<AreaKey, string>> = { intake: "raising a request", requests: "where requests are", approvals: "what's waiting for you", orders: "orders and deliveries", spending: "what's been spent", risk: "risk ratings", onboarding: "onboarding and documents", plan: "your plan and seats", people: "who has access", activity: "who changed what", developer: "API access" };
+const GROUPS: [string, AreaKey[]][] = [["Buying", ["intake", "requests", "approvals", "catalogs", "orders", "spending"]], ["Suppliers", ["suppliers", "onboarding", "risk", "tprm"]], ["Agreements", ["sourcing", "contracts"]], ["Paying", ["invoices"]], ["Controls", ["agents", "policies", "budgets"]], ["Settings", ["plan", "people", "rules", "questions", "lists", "codes", "connections", "activity", "developer"]]];
+const NAME: Partial<Record<AreaKey, string>> = { intake: "raising a request", requests: "where requests are", approvals: "what's waiting for you", orders: "orders and deliveries", spending: "what's been spent", risk: "risk ratings", tprm: "risk assessments and problems", onboarding: "onboarding and documents", plan: "your plan and seats", people: "who has access", activity: "who changed what", developer: "API access" };
 function help(c: Ctx, q: Question): Found {
   const mine = openAreas(c.who);
   return {
@@ -44,6 +44,7 @@ function show(c: Ctx, a: Ask, text: string): Promise<Found> | Found {
     case "approvals": return approvals(c, text);
     case "catalogs": return catalogs(c, a, text);
     case "suppliers": case "risk": return suppliers(c, a);
+    case "tprm": return assessments(c);
     case "onboarding": return /\b(documents?|certificates?|papers?|files?)\b/i.test(text) ? documents(c) : suppliers(c, a);
     case "sourcing": return sourcing(c, a);
     case "contracts": return contracts(c, a);
@@ -108,12 +109,14 @@ async function search(c: Ctx, words: string[]): Promise<Found | null> {
 async function resolve(c: Ctx, a: Ask, q: Question): Promise<Found | null> {
   const t = q.text.toLowerCase().replace(/[’]/g, "'");
   if (a.act === "help") return help(c, q);
+  // Without the module, "risk assessment" still means the rating they do have.
+  if (a.area === "tprm" && access("tprm", c.who) !== "yes" && /\b(risk|assess)/.test(t)) a = { ...a, area: "risk" };
   if (a.act === "buy") return access("intake", c.who) === "yes" ? buy(c, q.text) : { text: refusal("intake", c.who), links: [] };
   if (a.ref) return (await describeRecord(c, a.ref.kind, { number: a.ref.number })) ?? { text: `I can't find ${a.ref.number}, or you don't have access to it.`, links: [], next: fitting(["Where are my requests?", "What can you help with?"], c.who) };
   // "What have we ordered from them?" keeps the supplier but isn't about them.
-  if (a.record && (a.area === null || AREA_OF[a.record.kind] === a.area || (a.record.kind === "supplier" && (a.area === "onboarding" || a.area === "risk")))) return (await describeRecord(c, a.record.kind, { id: a.record.id }, a.area ?? undefined)) ?? { text: "I can't find that, or you don't have access to it.", links: [], next: fitting(["What can you help with?"], c.who) };
+  if (a.record && (a.area === null || AREA_OF[a.record.kind] === a.area || (a.record.kind === "supplier" && (a.area === "onboarding" || a.area === "risk" || a.area === "tprm")))) return (await describeRecord(c, a.record.kind, { id: a.record.id }, a.area ?? undefined)) ?? { text: "I can't find that, or you don't have access to it.", links: [], next: fitting(["What can you help with?"], c.who) };
 
-  const supplierish = a.area === "suppliers" || a.area === "onboarding" || a.area === "risk";
+  const supplierish = a.area === "suppliers" || a.area === "onboarding" || a.area === "risk" || a.area === "tprm";
   if (/\b(add|new|onboard|invite|register|set ?up)\b/.test(t) && !/^\s*(how|what|can|where|which)\b/.test(t) && (supplierish || !a.area) && a.words.length > 0 && a.act === "how" && !/\b(documents?|certificates?|link)\b/.test(t)) return addSupplier(c, q.text);
   if (a.act !== "how" && (supplierish || !a.area || ["orders", "invoices", "contracts", "requests", "spending"].includes(a.area)) && (a.words.length > 0 || supplierish)) {
     const named = suppliersIn(q.text, await everyone(c)), whole = named.filter(s => ` ${nameKey(q.text)} `.includes(` ${nameKey(s.name)} `));

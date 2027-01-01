@@ -14,7 +14,9 @@ import { daysOverdue, INVOICE_STATUS } from "@/lib/invoice-rules";
 import { approvalOf, hasNoPrice, WITH_APPROVAL } from "@/lib/order-approval";
 import { daysLate } from "@/lib/order-journey";
 import { LIVE_ORDER, ORDER_STATUS } from "@/lib/order-status";
+import { workspaceCurrency } from "@/lib/intake/assist";
 import { orderScopeFor } from "@/lib/permissions";
+import { riskRegister, toDo } from "@/lib/tprm/overview";
 import { priceNow } from "@/lib/request-amount";
 import { awardsFor } from "@/lib/request-awards";
 import { headline } from "@/lib/requisition-journey";
@@ -266,6 +268,17 @@ export async function suppliers(c: Ctx, a: Ask): Promise<Found> {
     items: rows.map(s => ({ label: s.name, href: `/dashboard/suppliers/${s.id}`, detail: [s.category, where2(s), s.preferred && view?.key !== "preferred" ? "Preferred" : ""].filter(Boolean).join(". ") || undefined, status: view?.key === "risk" && s.riskLevel ? RISK_WORDS[s.riskLevel] : SUPPLIER_STATUS[s.status] })),
     links: [...(f ? [] : more(n, "suppliers", url("/dashboard/suppliers", view && view.key !== "preferred" ? view.key : undefined))), ...(total ? [] : [{ label: c.buyer ? "Add a supplier" : "Ask for a supplier", href: "/dashboard/suppliers/new" }])],
     next: [view?.key === "onboarding" ? "How does supplier onboarding work?" : "Which suppliers aren't approved yet?", c.buyer ? "How do I add a supplier?" : "How do I ask for a new supplier?", ...(rated && view?.key !== "risk" ? ["Which suppliers are high risk?"] : [])].filter(q => onboarding || !/onboarding/.test(q)), about: { area: a.area === "risk" || a.area === "onboarding" ? a.area : "suppliers" },
+  };
+}
+
+/** What third-party risk needs someone to do, in the order its own page gives. */
+export async function assessments(c: Ctx): Promise<Found> {
+  const currency = await workspaceCurrency(c.org.id), rows = await riskRegister(c.org.id, currency), todo = toDo(rows, currency), n = (k: string) => rows.filter(r => r.stands.key === k).length, done = rows.filter(r => r.last).length, problems = rows.reduce((x, r) => x + r.problems, 0), tab = (t: string) => `/dashboard/risk?tab=${t}`;
+  return {
+    text: rows.length === 0 ? "There are no suppliers to assess yet." : `${done} of ${some(rows.length, "supplier")} ${done === 1 ? "has" : "have"} been assessed. ${todo.length ? "This needs someone:" : "Nothing needs anyone right now."}`,
+    counts: rows.length ? [{ label: "To review", n: n("answered"), href: tab("assessments") }, { label: "With suppliers", n: n("sent") + n("late"), href: tab("assessments") }, { label: "Problems open", n: problems, href: tab("problems") }] : undefined,
+    items: todo.slice(0, SHOWN).map(t => ({ label: t.name, href: t.href, detail: t.why, status: { label: t.do, tone: t.bad ? "bad" as const : "waiting" as const } })),
+    links: [{ label: "Third-party risk", href: "/dashboard/risk" }], next: ["How do I assess a supplier?", "What is exposure?", "Which suppliers are high risk?"], about: { area: "tprm" },
   };
 }
 
