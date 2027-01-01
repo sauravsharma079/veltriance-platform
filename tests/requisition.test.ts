@@ -5,7 +5,7 @@ import { canDecide, canSeeRequisition, currentStage } from "@/lib/requisition-ac
 import { headline, journey } from "@/lib/requisition-journey";
 import { age, money } from "@/lib/format";
 import { approvalOf } from "@/lib/order-approval";
-import { boughtAs, priceNow } from "@/lib/request-amount";
+import { boughtAs, priceNow, spentOn } from "@/lib/request-amount";
 
 const step = (sequence: number, stepType: string, approverId: string | null, status = "PENDING", x: object = {}) => ({ id: `${sequence}${approverId}`, sequence, stepType, approverId, status, stepLabel: null, approverMode: "ANY", comment: null, decidedAt: null, approver: approverId ? { name: approverId } : null, ...x }) as never;
 const req = (x: object = {}) => ({ status: "MANAGER_APPROVAL", createdAt: new Date(), submittedAt: new Date(), requireSourcing: false, sourcingEventId: null, requestor: { name: "Asha" }, approvalSteps: [], purchaseOrders: [], ...x }) as never;
@@ -103,4 +103,10 @@ test("each item finds the line it became, even when the buyer reworded it", () =
 test("showing the order's price doesn't change what was approved", () => {
   const order = { totalAmount: 168800, currency: "INR", approvedTotal: null, changes: [], requisition: { status: "PO_CREATED", requisitionNumber: "REQ-1", totalAmount: 0, currency: "INR", customFieldAnswers: null } };
   assert.equal(approvalOf(order), "needed");
+});
+test("looking for split purchases, a request counts for what it really came to", () => {
+  assert.deepEqual(spentOn(asked({ sourcingEventId: "e", purchaseOrders: [bought(3000)] })), { asked: 3000, amount: 3000, currency: "INR" });
+  assert.deepEqual(spentOn(asked({ totalAmount: 6000, purchaseOrders: [bought(4800)] })), { asked: 6000, amount: 6000, currency: "INR" }); // approved as a big one
+  assert.deepEqual(spentOn(asked({ totalAmount: 3000, purchaseOrders: [bought(5200)] })), { asked: 3000, amount: 5200, currency: "INR" }); // grew later
+  assert.equal(spentOn(asked()).amount, 0);
 });

@@ -33,7 +33,7 @@ export type PolicyFacts = {
   suppliers: Record<string, { status: string; preferred: boolean; riskLevel?: string | null }>;
   contractedSupplierIds: string[];
   /** The requester's other live requests inside the look-back window. */
-  recent: { amount: number; currency?: string; category: string | null; supplierIds: string[]; ageDays: number }[];
+  recent: { amount: number; /** What it was approved for, when it has since come to more. */ asked?: number; currency?: string; category: string | null; supplierIds: string[]; ageDays: number }[];
 };
 export type PolicyDecision = {
   steps: ApprovalStepDef[]; autoApproved: boolean; requireSourcing: boolean; blocked: string | null;
@@ -69,10 +69,10 @@ export function evaluatePolicies(rules: PolicyRuleRow[], req: RequestFacts, fact
   // 2. Split purchases: small now, but together with recent ones it would have crossed the threshold.
   for (const { type, p } of parsed) if (type === "SPLIT_ORDER") {
     const threshold = p.thresholdAmount as number, window = p.windowDays as number;
-    const related = facts.recent.filter(x => x.ageDays <= window && x.amount < threshold && (x.currency ?? req.currency) === req.currency && ((!!lc(x.category) && lc(x.category) === lc(req.category)) || x.supplierIds.some(s => req.supplierIds.includes(s))));
+    const related = facts.recent.filter(x => x.ageDays <= window && x.amount > 0 && (x.asked ?? x.amount) < threshold && (x.currency ?? req.currency) === req.currency && ((!!lc(x.category) && lc(x.category) === lc(req.category)) || x.supplierIds.some(s => req.supplierIds.includes(s))));
     const total = related.reduce((s, x) => s + x.amount, 0) + req.amount;
     if (req.amount < threshold && related.length > 0 && total >= threshold) {
-      const m = `Looks like a split purchase: ${related.length} other request${related.length > 1 ? "s" : ""} from the same requester in the last ${window} days bring the total to ${money(total, req.currency)}, over the ${money(threshold, req.currency)} limit.`;
+      const m = `Looks like a split purchase: ${related.length} other request${related.length > 1 ? "s" : ""} from the same requester in the last ${window} days ${related.length > 1 ? "bring" : "brings"} the total to ${money(total, req.currency)}, over the ${money(threshold, req.currency)} limit.`;
       d.flags.push({ code: "SPLIT_ORDER", message: m });
       addStep(d.steps, ApprovalStepType.PROCUREMENT, "Policy: possible split purchase");
       touched = true;

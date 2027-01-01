@@ -1,3 +1,5 @@
+import { ORDERED, spentOn, WITH_PRICE } from "@/lib/request-amount";
+import { awardsFor } from "@/lib/request-awards";
 import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
 import { sendEmail } from "@/lib/email";
@@ -38,13 +40,15 @@ export async function planRequisition(r: {
     prisma.contract.findMany({ where: { organizationId: r.organizationId, status: "ACTIVE", supplierId: { in: r.supplierIds }, OR: [{ endDate: null }, { endDate: { gt: new Date() } }] }, select: { supplierId: true } }),
     prisma.requisition.findMany({
       where: { organizationId: r.organizationId, requestorId: r.requestorId, status: { in: [...ACTIVE_REQ] }, ...(r.requisitionId && { id: { not: r.requisitionId } }), createdAt: { gte: new Date(Date.now() - 366 * 86_400_000) } }, // as far back as a split-purchase rule can look
-      select: { totalAmount: true, currency: true, category: true, createdAt: true, lineItems: { select: { supplierId: true } } },
+      select: { id: true, ...WITH_PRICE, purchaseOrders: { select: { ...ORDERED, supplierId: true } }, category: true, createdAt: true, lineItems: { select: { supplierId: true } } },
     }),
   ]);
+  const awards = await awardsFor(r.organizationId, recent);
   const facts: PolicyFacts = {
     suppliers: Object.fromEntries(suppliers.map(s => [s.id, { status: s.status, preferred: s.preferred, riskLevel: s.riskLevel }])),
     contractedSupplierIds: contracts.map(c => c.supplierId!).filter(Boolean),
-    recent: recent.map(x => ({ amount: Number(x.totalAmount), currency: x.currency, category: x.category, supplierIds: x.lineItems.map(l => l.supplierId).filter((y): y is string => !!y), ageDays: daysAgo(x.createdAt) })),
+    // What was really ordered, and from whom. One that went out for quotes had neither a price nor a supplier of its own.
+    recent: recent.map(x => ({ ...spentOn(x, awards.get(x.id)), category: x.category, supplierIds: [...x.lineItems, ...x.purchaseOrders.filter(o => o.status !== "CANCELLED")].map(l => l.supplierId).filter((y): y is string => !!y), ageDays: daysAgo(x.createdAt) })),
   };
   const decision = evaluatePolicies(rules, { amount: r.amount, currency: r.currency, category: r.category, department: r.department, requestorId: r.requestorId, supplierIds: r.supplierIds, unpriced: r.unpriced, unsourced: r.unsourced, exception: r.exception }, facts, baseSteps, budget);
   // Quotes need the Sourcing module. Without it nobody could open the event, and the request would wait there for ever.

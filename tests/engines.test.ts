@@ -42,6 +42,8 @@ test("policy: split purchases are flagged and never auto-approved", () => {
   const r = [rule("AUTO_APPROVE", { maxAmount: 5000 }), rule("SPLIT_ORDER", { thresholdAmount: 5000, windowDays: 30 })];
   const d = evaluatePolicies(r, req, { ...facts, recent: [{ amount: 3000, category: "Laptops", supplierIds: [], ageDays: 3 }] }, base, null);
   assert.equal(d.flags[0]?.code, "SPLIT_ORDER"); assert.equal(d.autoApproved, false);
+  const flags = (x: object) => evaluatePolicies(r, req, { ...facts, recent: [{ amount: 3000, category: "Laptops", supplierIds: [], ageDays: 3, ...x }] }, base, null).flags.length;
+  assert.deepEqual([flags({ amount: 5200, asked: 3000 }), flags({ amount: 6000, asked: 6000 }), flags({ amount: 0 })], [1, 0, 0], "one that grew still counts, a big one and an unpriced one don't");
 });
 test("policy: malformed rules are skipped, not fatal", () => {
   const d = evaluatePolicies([rule("AUTO_APPROVE", { maxAmount: "lots" }), rule("NOPE", {})], req, facts, base, null);

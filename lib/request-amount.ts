@@ -26,6 +26,16 @@ export function priceNow(r: Request, award?: Award | null): PriceNow {
   return amount > 0 ? { amount, tax: cents(live.reduce((n, o) => n + Number(o.taxAmount ?? 0), 0)), currency: live[0].currency, from: "orders" } : own;
 }
 
+/**
+ * How a past request counts when looking for split purchases. `asked` says whether it was a small one: what it asked for, or
+ * its real price when it asked for none. `amount` is the most it came to, so ordering it a little cheaper hides nothing.
+ */
+export function spentOn(r: Request, award?: Award | null): { asked: number; amount: number; currency: string } {
+  const own = Number(r.totalAmount), now = priceNow(r, award);
+  if (own <= 0) return { asked: now.amount, amount: now.amount, currency: now.currency };
+  return { asked: own, amount: now.currency === r.currency ? Math.max(own, now.amount) : own, currency: r.currency };
+}
+
 /** For each item on the request, the order or quote line it became. The buyer may have reworded it, so when the two lists are the same length their order settles it. */
 export function boughtAs<T extends { description: string }, B extends Bought>(asked: T[], bought: B[]): (B | null)[] {
   const named = asked.map(l => fromRequest(bought, l.description));
