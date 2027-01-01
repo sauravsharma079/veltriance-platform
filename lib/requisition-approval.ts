@@ -150,7 +150,7 @@ export async function createPurchaseOrder(requisitionId: string, organizationId:
         notes: briefFor(fullReq),
         lineItems: {
           create: inOrder(lines).map(li => ({
-            createdAt: li.createdAt, description: li.description, itemType: li.itemType, pricingType: li.pricingType, unit: li.unit, quantity: li.quantity, unitPrice: li.unitPrice, lineTotal: li.lineTotal, startDate: li.startDate, endDate: li.endDate, scope: li.scope,
+            createdAt: li.createdAt, description: li.description, partNumber: li.partNumber, itemType: li.itemType, pricingType: li.pricingType, unit: li.unit, quantity: li.quantity, unitPrice: li.unitPrice, lineTotal: li.lineTotal, startDate: li.startDate, endDate: li.endDate, scope: li.scope,
             ...codeFromRequest({ ...fullReq, lineItems: [li] }, li.description),
             supplierId: li.supplierId ?? undefined,
           })),

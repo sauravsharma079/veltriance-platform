@@ -77,7 +77,7 @@ export default function CatalogsPage() {
         currency: cart[0].currency || "INR",
         intakeSource: "FORM",
         lineItems: cart.map(ci => ({
-          description: `${ci.name} [${ci.sku}]`,
+          description: ci.name, partNumber: ci.sku,
           quantity: quantities[ci.id] || 1,
           unitPrice: Number(ci.unitPrice),
           supplierId: ci.supplierId || undefined,

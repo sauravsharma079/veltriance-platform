@@ -28,7 +28,7 @@ export async function invoiceableSummary(purchaseOrderId: string, excludeInvoice
     po,
     lines: po.lineItems.map(l => {
       const received = num(l.receivedQty), invoiced = billedBy.get(l.id) ?? 0;
-      return { id: l.id, description: l.description, unit: l.unit, itemType: l.itemType, pricingType: l.pricingType, startDate: l.startDate, endDate: l.endDate, scope: l.scope, ordered: num(l.quantity), unitPrice: num(l.unitPrice), received, invoiced, invoiceable: Math.max(0, Math.round((received - invoiced) * 100) / 100) };
+      return { id: l.id, description: l.description, partNumber: l.partNumber, unit: l.unit, itemType: l.itemType, pricingType: l.pricingType, startDate: l.startDate, endDate: l.endDate, scope: l.scope, ordered: num(l.quantity), unitPrice: num(l.unitPrice), received, invoiced, invoiceable: Math.max(0, Math.round((received - invoiced) * 100) / 100) };
     }),
   };
 }

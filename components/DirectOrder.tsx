@@ -79,9 +79,9 @@ export function AskForApproval({ poId, options, suppliers, currency, choices, de
   );
 }
 
-type Line = LineText & { key: number; code: Chosen | null };
+type Line = LineText & { key: number; code: Chosen | null; part: string };
 type Supplier = Contactable & { id: string; name: string };
-const blank = (key: number, service = false): Line => ({ ...blankLine(service), key, code: null });
+const blank = (key: number, service = false): Line => ({ ...blankLine(service), key, code: null, part: "" });
 
 export function NewOrder({ options, suppliers, choices, requests, currency, currencies, from }: { options: AboutOptions; suppliers: Supplier[]; choices: Record<string, SiteChoice>; requests: { id: string; number: string; title: string; currency: string; left: number }[]; currency: string; currencies: string[]; from: string }) {
   const router = useRouter(), { run, error, setError, busy } = useAction();
@@ -116,7 +116,7 @@ export function NewOrder({ options, suppliers, choices, requests, currency, curr
     const made = await run("make", { url: "/api/purchase-orders", body: {
       ...(chosen ? { requisitionId: chosen.id } : { about: { ...body(options, about), ...sentCode(account.value) } }), supplierId: f.supplierId, ...(site && { siteId: site.id }), routingMethod: method, currency: cur,
       ...(method !== "MANUAL" && { supplierEmail: to.trim() }), paymentTerms: terms.trim() || undefined, deliveryAddress: f.address.trim() || undefined, notes: f.notes.trim() || undefined, expectedDelivery: f.date || undefined,
-      lineItems: lines.map(l => ({ ...sentLine(l), ...(!chosen && l.code && (c => c && { glCoaId: c.chartOfAccountId, glCoding: c.glCoding })(sentCode(account.work(l.code)))) })),
+      lineItems: lines.map(l => ({ ...sentLine(l), ...(!l.service && l.part.trim() && { partNumber: l.part.trim() }), ...(!chosen && l.code && (c => c && { glCoaId: c.chartOfAccountId, glCoding: c.glCoding })(sentCode(account.work(l.code)))) })),
     } });
     if (made) { setLeaving(true); router.push(`/dashboard/purchase-orders/${(made.purchaseOrder as { id: string }).id}`); }
   }
@@ -140,6 +140,7 @@ export function NewOrder({ options, suppliers, choices, requests, currency, curr
             {lines.map((l, i) => (
               <li key={l.key} className="rounded-xl border border-gray-200 bg-white p-4">
                 <LineFields value={l} onChange={x => line(l.key, x)} priced />
+                {!l.service && <div className="mt-4 grid grid-cols-2 gap-4"><div className="col-span-2 sm:col-span-1"><Field label="Supplier's part number (optional)"><input value={l.part} maxLength={100} onChange={e => line(l.key, { part: e.target.value })} className={field} /></Field></div></div>}
                 {!chosen && lines.length > 1 && account.charts.length > 0 && <div className="mt-3"><ItemCode charts={account.charts} whole={account.value} work={account.work} chosen={l.code} onChange={code => line(l.key, { code })} /></div>}
                 {lines.length > 1 && <div className="mt-3 flex justify-between gap-4 text-sm"><button aria-label={`Remove item ${i + 1}`} onClick={() => setLines(lines.filter(x => x.key !== l.key))} className={textButton}>Remove</button><span className="text-gray-900">{money(lineAmount(l), cur)}</span></div>}
               </li>

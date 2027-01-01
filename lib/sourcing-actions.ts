@@ -7,7 +7,7 @@ import { logAudit } from "@/lib/audit";
 import { TRANSITIONS, closeOverdueEvents } from "@/lib/sourcing";
 import { sendBidInvite, tellBidders, type BidInvite } from "@/lib/sourcing-invites";
 import { MIN_AWARD_REASON } from "@/lib/sourcing-rules";
-import { dueDate, firstStart, fromRequest, inOrder } from "@/lib/lines";
+import { dueDate, firstStart, fromRequest, inOrder, partFrom } from "@/lib/lines";
 import { withNumber } from "@/lib/numbering";
 import { askAboutHigherOrder } from "@/lib/award-approval";
 import { mayRelease } from "@/lib/intake/release";
@@ -216,7 +216,7 @@ export async function createPoFromAward(opts: Actor & { id: string }): Promise<R
               const unitPrice = line ? Number(line.unitPrice) : 0;
               // The quote asked for the item. What kind it is, and when the work runs, come from the request.
               const l = asked[i], fixed = l?.pricingType === "AMOUNT" && Number(it.quantity) === 1;
-              return { createdAt: it.createdAt, description: it.description, ...(l && { itemType: l.itemType, pricingType: fixed ? "AMOUNT" as const : "QUANTITY" as const, startDate: l.startDate, endDate: l.endDate, scope: l.scope }), unit: fixed ? null : it.unit, quantity: it.quantity, unitPrice, lineTotal: unitPrice * Number(it.quantity), supplierId: winner.supplierId, ...codeFromRequest(coded, it.description) };
+              return { createdAt: it.createdAt, description: it.description, partNumber: partFrom(coded?.lineItems, it.description, winner.supplierId), ...(l && { itemType: l.itemType, pricingType: fixed ? "AMOUNT" as const : "QUANTITY" as const, startDate: l.startDate, endDate: l.endDate, scope: l.scope }), unit: fixed ? null : it.unit, quantity: it.quantity, unitPrice, lineTotal: unitPrice * Number(it.quantity), supplierId: winner.supplierId, ...codeFromRequest(coded, it.description) };
             }),
           },
         },

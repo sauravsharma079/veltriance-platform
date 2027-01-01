@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { errorDetail } from "@/lib/errors";
 import { prisma } from "@/lib/prisma";
 import { withNumber } from "@/lib/numbering";
-import { hasDangerousXmlDeclarations, parsePunchOutOrderMessage } from "@/lib/cxml";
+import { basketIn, hasDangerousXmlDeclarations, parsePunchOutOrderMessage } from "@/lib/cxml";
 import { inOrder } from "@/lib/lines";
 
 /**
@@ -27,10 +27,9 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ catalogId:
 
     let cxml: string;
     if (contentType.includes("application/x-www-form-urlencoded")) {
-      const params = new URLSearchParams(rawBody);
-      const encoded = params.get("cxml-urlencoded");
-      if (!encoded) return fallback("The supplier's shop didn't send a cart back. Please try again");
-      cxml = decodeURIComponent(encoded);
+      const basket = basketIn(new URLSearchParams(rawBody));
+      if (!basket) return fallback("The supplier's shop didn't send a cart back. Please try again");
+      cxml = basket;
     } else {
       cxml = rawBody;
     }
@@ -83,7 +82,8 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ catalogId:
         lineItems: {
           create: inOrder<(typeof lineItems)[number]>(lineItems).map(li => ({
             createdAt: li.createdAt, description: li.description,
-            partNumber: li.supplierPartId,
+            partNumber: li.supplierPartId || null,
+            supplierId: session.catalog.supplierId, // part numbers only mean something to the shop they came from
             quantity: li.quantity,
             unitPrice: li.unitPrice,
             lineTotal: li.lineTotal,

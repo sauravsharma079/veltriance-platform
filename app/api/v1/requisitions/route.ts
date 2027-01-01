@@ -20,7 +20,7 @@ export async function GET(req: NextRequest) {
       prisma.requisition.findMany({
         where: { organizationId: auth.organizationId, ...(status?{status:status as any}:{}), ...(priority?{priority:priority as any}:{}) },
         orderBy: { createdAt: "desc" }, skip: offset, take: limit,
-        include: { requestor: { select: { name:true, email:true } }, lineItems: { orderBy: LINE_ORDER, select: { description:true, quantity:true, unitPrice:true, glAccount:true } } },
+        include: { requestor: { select: { name:true, email:true } }, lineItems: { orderBy: LINE_ORDER, select: { description:true, partNumber:true, quantity:true, unitPrice:true, glAccount:true } } },
       }),
       prisma.requisition.count({ where: { organizationId: auth.organizationId, ...(status?{status:status as any}:{}) } }),
     ]);

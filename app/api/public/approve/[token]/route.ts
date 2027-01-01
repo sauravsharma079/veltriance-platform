@@ -20,7 +20,7 @@ async function load(token: string) {
   const user = await prisma.user.findFirst({ where: { id: link.u, ...NOT_DEACTIVATED }, select: { id: true, name: true, role: true, organizationId: true } });
   const req = await prisma.requisition.findFirst({
     where: { id: link.r, organizationId: user?.organizationId ?? "-" },
-    include: { requestor: { select: { name: true } }, organization: { select: { name: true } }, approvalSteps: { orderBy: { sequence: "asc" } }, lineItems: { orderBy: LINE_ORDER, select: { description: true, itemType: true, pricingType: true, unit: true, startDate: true, endDate: true, scope: true, quantity: true, unitPrice: true, lineTotal: true, supplier: { select: { name: true } } }, take: 15 } },
+    include: { requestor: { select: { name: true } }, organization: { select: { name: true } }, approvalSteps: { orderBy: { sequence: "asc" } }, lineItems: { orderBy: LINE_ORDER, select: { description: true, partNumber: true, itemType: true, pricingType: true, unit: true, startDate: true, endDate: true, scope: true, quantity: true, unitPrice: true, lineTotal: true, supplier: { select: { name: true } } }, take: 15 } },
   });
   if (!user || !req) return null;
   const pending = req.approvalSteps.filter(s => s.status === "PENDING");

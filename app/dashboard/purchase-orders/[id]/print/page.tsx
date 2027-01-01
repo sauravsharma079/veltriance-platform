@@ -4,7 +4,7 @@ import { useParams } from "next/navigation";
 import { howMuch, termsOf } from "@/lib/lines";
 import { request } from "@/lib/request";
 import { MAIN, placeText, type Place } from "@/lib/supplier-sites";
-type LI = { description:string; itemType?:string; pricingType?:string; unit?:string|null; quantity:number; unitPrice:number; lineTotal:number; startDate?:string|null; endDate?:string|null; scope?:string|null; };
+type LI = { description:string; partNumber?:string|null; itemType?:string; pricingType?:string; unit?:string|null; quantity:number; unitPrice:number; lineTotal:number; startDate?:string|null; endDate?:string|null; scope?:string|null; };
 type PO = { id:string; poNumber:string; status:string; currency:string; subtotal:number|string; taxAmount:number|string; totalAmount:number|string; deliveryAddress:string|null; expectedDelivery:string|null; issuedAt:string|null; paymentTerms:string|null; lineItems:LI[]; supplier:{ name:string; code:string|null; contactEmail:string|null; contactName:string|null; contactPhone:string|null; paymentTerms:string|null }|null; supplierEmail:string|null; site:(Place & { name:string; isMain:boolean; contactEmail:string|null; contactPhone:string|null })|null; organization:{ name:string }|null; glCoding:Record<string,string>|null; };
 export default function PrintPage() {
   const { id } = useParams<{ id: string }>();

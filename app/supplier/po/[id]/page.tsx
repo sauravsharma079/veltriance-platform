@@ -8,7 +8,7 @@ import { howMuch, kindOf, progressOf, termsOf } from "@/lib/lines";
 import { request } from "@/lib/request";
 import { CouldntLoad } from "@/components/LoadProblem";
 
-type Line = { id: string; description: string; unit: string | null; itemType: string; pricingType: string; startDate: string | null; endDate: string | null; scope: string | null; ordered: number; unitPrice: number; received: number; invoiced: number; invoiceable: number };
+type Line = { id: string; description: string; partNumber: string | null; unit: string | null; itemType: string; pricingType: string; startDate: string | null; endDate: string | null; scope: string | null; ordered: number; unitPrice: number; received: number; invoiced: number; invoiceable: number };
 type Data = { buyer: string; po: { id: string; poNumber: string; status: string; currency: string; totalAmount: string; paymentTerms: string | null; notes: string | null; expectedDelivery: string | null }; lines: Line[] };
 const input = "text-sm border border-gray-300 rounded-lg px-3 py-2 bg-white w-full";
 const today = () => new Date().toISOString().slice(0, 10);

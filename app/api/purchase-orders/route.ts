@@ -8,7 +8,7 @@ import { purchaseOrderScope } from "@/lib/permissions";
 import { problem } from "@/lib/errors";
 import { moduleGuard } from "@/lib/licensing";
 import { logAudit } from "@/lib/audit";
-import { dueDate, endFrom, inOrder, LINE_ORDER } from "@/lib/lines";
+import { dueDate, endFrom, inOrder, LINE_ORDER, partFrom } from "@/lib/lines";
 import { withNumber } from "@/lib/numbering";
 import { aboutSchema, writeDirectOrder } from "@/lib/direct-order";
 import { money } from "@/lib/format";
@@ -52,7 +52,7 @@ export async function GET(req: NextRequest) {
 }
 
 const lineSchema = z.object({
-  description: z.string().trim().min(1).max(300),
+  description: z.string().trim().min(1).max(300), partNumber: z.string().trim().max(100).optional(),
   quantity: z.number("Enter a quantity").positive("Quantities must be more than zero").max(9_999_999),
   unitPrice: z.number("Enter a price").min(0, "Prices can't be below zero").max(9_999_999_999),
   itemType: z.enum(["GOODS", "SERVICES"]).default("GOODS"), pricingType: z.enum(["QUANTITY", "AMOUNT"]).default("QUANTITY"), unit: z.string().trim().max(50).optional(),
@@ -139,7 +139,7 @@ export async function POST(req: NextRequest) {
         paymentTerms: d.paymentTerms || usual?.paymentTerms || undefined,
         deliveryAddress: d.deliveryAddress || undefined, notes: d.notes || undefined,
         expectedDelivery: dueDate(d.expectedDelivery ? new Date(d.expectedDelivery) : null, lines) ?? undefined,
-        lineItems: { create: inOrder(lines).map((l, i) => ({ createdAt: l.createdAt, description: l.description, itemType: l.itemType, pricingType: l.pricingType, unit: l.unit, startDate: l.startDate ? new Date(l.startDate) : undefined, endDate: l.endDate ? new Date(l.endDate) : undefined, scope: l.scope, quantity: l.quantity, unitPrice: l.unitPrice, lineTotal: l.lineTotal, glAccount: l.glAccount, supplierId: supplier?.id, ...(asked ? copyCode(asked.lineItems[i]) : codeFromRequest(requisition, l.description)) })) },
+        lineItems: { create: inOrder(lines).map((l, i) => ({ createdAt: l.createdAt, description: l.description, partNumber: l.partNumber || partFrom(requisition?.lineItems, l.description, supplier?.id), itemType: l.itemType, pricingType: l.pricingType, unit: l.unit, startDate: l.startDate ? new Date(l.startDate) : undefined, endDate: l.endDate ? new Date(l.endDate) : undefined, scope: l.scope, quantity: l.quantity, unitPrice: l.unitPrice, lineTotal: l.lineTotal, glAccount: l.glAccount, supplierId: supplier?.id, ...(asked ? copyCode(asked.lineItems[i]) : codeFromRequest(requisition, l.description)) })) },
       },
       include: { supplier: { select: { id: true, name: true, contactEmail: true, contactName: true } }, requisition: { select: { requisitionNumber: true, title: true } }, lineItems: { orderBy: LINE_ORDER } },
     });

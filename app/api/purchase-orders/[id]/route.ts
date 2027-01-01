@@ -119,7 +119,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
         const picked = await pickSite({ organizationId: org.id, supplierId: supplier.id, siteId: wanted, deliverTo: data.deliveryAddress ?? existing.deliveryAddress });
         if (picked.ok === false) return NextResponse.json({ error: picked.error }, { status: 422 });
         const { paymentTerms, ...details } = orderDetails(supplier, picked.site);
-        carried = { ...details, siteId: picked.site?.id ?? null, ...(paymentTerms && { paymentTerms }), ...(other && { lineItems: { updateMany: { where: {}, data: { supplierId: supplier.id } } } }) };
+        carried = { ...details, siteId: picked.site?.id ?? null, ...(paymentTerms && { paymentTerms }), ...(other && { lineItems: { updateMany: { where: {}, data: { supplierId: supplier.id, ...(existing.supplierId && { partNumber: null }) } } } }) }; // part numbers were the last supplier's
       }
     }
 

@@ -42,7 +42,7 @@ export function copyCode(x: Coded | null | undefined) {
 }
 
 type CodedRequest = { chartOfAccountId: string | null; glCoding: unknown; lineItems: (Coded & { description: string })[] };
-export const CODED_REQUEST = { chartOfAccountId: true, glCoding: true, lineItems: { select: { description: true, glCoaId: true, glCoding: true, glAccount: true } } } as const;
+export const CODED_REQUEST = { chartOfAccountId: true, glCoding: true, lineItems: { select: { description: true, partNumber: true, supplierId: true, glCoaId: true, glCoding: true, glAccount: true } } } as const;
 /** The code for something ordered for a request: the matching item's, or the request's own when the wording changed on the way. */
 export function codeFromRequest(r: CodedRequest | null | undefined, description: string) {
   if (!r) return {};

@@ -1,10 +1,11 @@
 import { publicBaseUrl } from "@/lib/contracts";
+import { buildOrderRequest } from "@/lib/cxml";
 import { prisma } from "@/lib/prisma";
 import { createClient } from "@/lib/supabase/server";
 import { logAudit } from "@/lib/audit";
 import { sendEmail } from "@/lib/email";
 import { money } from "@/lib/format";
-import { chargeFor, howMuch, LINE_ORDER, termsOf } from "@/lib/lines";
+import { howMuch, LINE_ORDER, termsOf } from "@/lib/lines";
 import { sendBlocker, WITH_APPROVAL } from "@/lib/order-approval";
 import { greeting, MAIN, siteProblem, withSite } from "@/lib/supplier-sites";
 import { vendorReadiness } from "@/lib/vendors";
@@ -115,7 +116,7 @@ ${opts.unsigned ? "" : `${actorName}\n`}${po.organization.name}
     const endpoint = po.cxmlEndpoint ?? po.site?.cxmlEndpoint ?? po.supplier?.cxmlEndpoint ?? po.supplier?.website;
     if (!endpoint) return { error: "No cXML endpoint configured for this PO or supplier.", status: 422 };
 
-    const cxmlPayload = buildCxmlOrderRequest(po, isChangeOrder ?? false);
+    const cxmlPayload = buildOrderRequest(po, isChangeOrder ? po.changeOrderNumber + 1 : 0);
 
     const response = await fetch(endpoint, {
       method: "POST",
@@ -148,64 +149,4 @@ ${opts.unsigned ? "" : `${actorName}\n`}${po.organization.name}
   });
 
   return { ...result, changeOrderNumber };
-}
-
-// ── cXML Order Request builder ───────────────────────────────────────────────
-
-/** The standard codes for time, which is how services are counted. */
-const UOM: Record<string, string> = { hours: "HUR", days: "DAY", weeks: "WEE", months: "MON" };
-function buildCxmlOrderRequest(po: {
-  poNumber: string;
-  currency: string;
-  totalAmount: unknown;
-  paymentTerms: string | null;
-  deliveryAddress: string | null;
-  notes: string | null;
-  supplier: { name: string; contactEmail: string | null } | null;
-  site: { name: string; code: string | null } | null;
-  organization: { name: string };
-  lineItems: Array<{ description: string; quantity: unknown; unitPrice: unknown; lineTotal: unknown; glAccount: string | null; itemType: string; pricingType: string; unit: string | null; startDate: Date | null; endDate: Date | null; scope: string | null }>;
-}, isChangeOrder: boolean): string {
-  const now = new Date().toISOString();
-  const lines = po.lineItems
-    .map(
-      (li, i) => `
-    <ItemIn quantity="${li.quantity}" lineNumber="${i + 1}">
-      <ItemID><SupplierPartID>${i + 1}</SupplierPartID></ItemID>
-      <ItemDetail>
-        <UnitPrice><Money currency="${escapeXml(po.currency)}">${li.unitPrice}</Money></UnitPrice>
-        <Description xml:lang="en">${escapeXml([li.description, ...termsOf(li)].join(". "))}</Description>
-        <UnitOfMeasure>${UOM[chargeFor(li.pricingType === "AMOUNT", li.unit)] ?? "EA"}</UnitOfMeasure>
-        <Classification domain="UNSPSC">44000000</Classification>
-      </ItemDetail>
-    </ItemIn>`
-    )
-    .join("\n");
-
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE cXML SYSTEM "http://xml.cxml.org/schemas/cXML/1.2.014/cXML.dtd">
-<cXML timestamp="${now}" payloadID="${escapeXml(po.poNumber)}@veltriance">
-  <Header>
-    <From><Credential domain="DUNS"><Identity>${escapeXml(po.organization.name)}</Identity></Credential></From>
-    <To><Credential domain="DUNS"><Identity>${escapeXml(po.supplier?.name ?? "Supplier")}</Identity></Credential></To>
-    <Sender><Credential domain="DUNS"><Identity>${escapeXml(po.organization.name)}</Identity></Credential><UserAgent>Ocriwa/1.0</UserAgent></Sender>
-  </Header>
-  <Request>
-    <OrderRequest>
-      <OrderRequestHeader orderID="${escapeXml(po.poNumber)}" orderDate="${now}" type="${isChangeOrder ? "update" : "new"}">
-        <Total><Money currency="${escapeXml(po.currency)}">${po.totalAmount}</Money></Total>
-        <ShipTo><Address><Name xml:lang="en">${escapeXml(po.deliveryAddress ?? "")}</Name></Address></ShipTo>
-        <BillTo><Address><Name xml:lang="en">${escapeXml(po.organization.name)}</Name></Address></BillTo>
-        <Payment><PCard number="" expiration=""/></Payment>
-        <Comments>${escapeXml(po.notes ?? "")}</Comments>${po.site ? `
-        <Extrinsic name="SupplierSite">${escapeXml(po.site.code ?? po.site.name)}</Extrinsic>` : ""}
-      </OrderRequestHeader>
-      ${lines}
-    </OrderRequest>
-  </Request>
-</cXML>`;
-}
-
-function escapeXml(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }

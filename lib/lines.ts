@@ -74,12 +74,22 @@ export function progressOf(l: Typed & Dated & Counted & { received: number }, no
   if (l.received > 0) return l.pricingType === "AMOUNT" ? `${Math.round((l.received / ordered) * 100)}% done` : `${l.received} of ${howMuch(l)} done`;
   return starts && starts > now ? "Not started yet" : "Not done yet";
 }
-/** What a service line says about itself to whoever has to deliver it. */
-export const termsOf = (l: Typed & Dated & { scope?: string | null }): string[] => (isService(l) ? [periodOf(l), l.scope].filter((x): x is string => !!x) : []);
+/** What a line says about itself to whoever has to deliver it: which part it is, and for a service when it runs and what it includes. */
+export const termsOf = (l: Typed & Dated & { scope?: string | null; partNumber?: string | null }): string[] =>
+  [l.partNumber && `Part number ${l.partNumber}`, ...(isService(l) ? [periodOf(l), l.scope] : [])].filter((x): x is string => !!x);
 
 /** The item on a request that an order or quote line came from, for what a quote doesn't carry. */
 export function fromRequest<T extends { description: string }>(lines: T[] | null | undefined, description: string): T | null {
   return lines?.find(l => l.description.trim().toLowerCase() === description.trim().toLowerCase()) ?? null;
+}
+
+/**
+ * The part number a request gives for an item being ordered from this supplier. Nothing when two items of that name have
+ * different numbers, or when the number is another supplier's: no part number is better than the wrong one.
+ */
+export function partFrom(lines: { description: string; partNumber?: string | null; supplierId?: string | null }[] | null | undefined, description: string, supplierId?: string | null): string | null {
+  const same = (lines ?? []).filter(l => l.description.trim().toLowerCase() === description.trim().toLowerCase()), numbers = new Set(same.map(l => (l.supplierId && supplierId && l.supplierId !== supplierId ? null : l.partNumber?.trim() || null)));
+  return numbers.size === 1 ? [...numbers][0] : null;
 }
 
 /** Lines are saved in one go, so each is given a moment of its own. That's what brings them back in the order they were entered. */

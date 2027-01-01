@@ -180,7 +180,7 @@ export default async function RequisitionPage({ params, searchParams }: { params
                 <ul className="mt-3 divide-y divide-gray-200 border-y border-gray-200">
                   {req.lineItems.slice(0, BRIEF).map((l, i) => { const b = bought[i] ?? l, cur = bought[i] ? price.currency : req.currency; return (
                     <li key={l.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-6 py-3 text-sm">
-                      <div className="min-w-0"><p className="break-words font-medium text-gray-900">{l.description}</p><p className="mt-0.5 break-words text-gray-500">{bought[i]?.supplier ?? (l.supplier && withSite(l.supplier.name, l.site)) ?? newSupplier?.name ?? "No supplier chosen"}</p></div>
+                      <div className="min-w-0"><p className="break-words font-medium text-gray-900">{l.description}</p><p className="mt-0.5 break-words text-gray-500">{bought[i]?.supplier ?? (l.supplier && withSite(l.supplier.name, l.site)) ?? newSupplier?.name ?? "No supplier chosen"}{l.partNumber ? `, part number ${l.partNumber}` : ""}</p></div>
                       <div className="text-right"><p className="font-medium text-gray-900">{Number(b.lineTotal) > 0 ? money(Number(b.lineTotal), cur) : "No price yet"}</p><p className="mt-0.5 text-gray-500">{l.pricingType === "AMOUNT" ? "Fixed price" : Number(b.unitPrice) > 0 ? `${howMuch(b)} × ${money(Number(b.unitPrice), cur)}` : howMuch(b)}</p></div>
                     </li>
                   ); })}
