@@ -9,13 +9,15 @@ import { beforeApproval, CONTRACT_STATUS, contractHeadline, contractJourney, con
 import { age, day, money } from "@/lib/format";
 import type { MatchResult } from "@/lib/invoice-match";
 import { daysOverdue, INVOICE_STATUS, invoiceHeadline, invoiceJourney } from "@/lib/invoice-rules";
-import { howMuch, isService } from "@/lib/lines";
+import { howMuch, isService, LINE_ORDER } from "@/lib/lines";
 import { checklistFor } from "@/lib/onboarding";
 import { WITH_APPROVAL } from "@/lib/order-approval";
 import { daysLate, orderHeadline, orderJourney } from "@/lib/order-journey";
 import { LIVE_ORDER, ORDER_STATUS } from "@/lib/order-status";
 import { canEditSupplier, orderScopeFor } from "@/lib/permissions";
 import { mayReceive } from "@/lib/receiving";
+import { boughtAs, ORDERED, priceNow } from "@/lib/request-amount";
+import { awardsFor } from "@/lib/request-awards";
 import { canDecide, canSeeRequisition } from "@/lib/requisition-access";
 import { headline, journey, type JourneyItem } from "@/lib/requisition-journey";
 import { IN_APPROVAL, REQUISITION_STATUS } from "@/lib/requisition-status";
@@ -44,7 +46,7 @@ export async function requestScope(c: Ctx): Promise<Prisma.RequisitionWhereInput
 /** An Approver sees only the contracts they decide on or have decided. The same rule as approverMayView. */
 export const contractScope = (c: Ctx): Prisma.ContractWhereInput => ({ organizationId: c.org.id, ...(!c.buyer && { OR: [{ approverId: c.me.id }, { approvedById: c.me.id }, { status: "PENDING_APPROVAL" as const, approverId: null }] }) });
 
-export const REQUEST = { lineItems: { select: { itemType: true } }, requestor: { select: { name: true } }, approvalSteps: { include: { approver: { select: { name: true } } }, orderBy: { sequence: "asc" } }, purchaseOrders: { select: { id: true, poNumber: true, status: true, expectedDelivery: true, totalAmount: true, changes: WITH_APPROVAL.changes, supplier: { select: { name: true, status: true } } }, orderBy: { createdAt: "asc" } } } as const satisfies Prisma.RequisitionInclude;
+export const REQUEST = { lineItems: { select: { itemType: true } }, requestor: { select: { name: true } }, approvalSteps: { include: { approver: { select: { name: true } } }, orderBy: { sequence: "asc" } }, purchaseOrders: { select: { id: true, poNumber: true, status: true, expectedDelivery: true, ...ORDERED, changes: WITH_APPROVAL.changes, supplier: { select: { name: true, status: true } }, lineItems: { orderBy: LINE_ORDER, select: { description: true, quantity: true, unit: true, pricingType: true, unitPrice: true, lineTotal: true } } }, orderBy: { createdAt: "asc" } }, _count: { select: { lineItems: true } } } as const satisfies Prisma.RequisitionInclude;
 
 async function request(c: Ctx, where: Prisma.RequisitionWhereInput): Promise<Found | null> {
   if (access("requests", c.who) !== "yes") return null;
@@ -52,12 +54,15 @@ async function request(c: Ctx, where: Prisma.RequisitionWhereInput): Promise<Fou
   const covering = await activeDelegators(c.me.id);
   if (!r || !canSeeRequisition(r, c.me, covering)) return null;
   const own = r.requestorId === c.me.id, waiting = (IN_APPROVAL as readonly string[]).includes(r.status), mine = waiting && canDecide(r, c.me, covering), suppliers = suppliersOn(r.lineItems);
-  const j = journey({ ...r, suppliers }, { orders: c.buyer, sourcing: c.buyer && has(c, "SOURCING") }), since = r.submittedAt ?? r.createdAt;
+  const award = (await awardsFor(c.org.id, [r])).get(r.id), price = priceNow(r, award), told = { ...r, suppliers, award };
+  const live = r.purchaseOrders.filter(p => p.status !== "CANCELLED"), chosen = [...new Set(price.from === "quote" ? [award!.supplier] : live.map(p => p.supplier?.name).filter((n): n is string => !!n))];
+  const bought = boughtAs(r.lineItems, price.from === "orders" ? live.flatMap(p => p.lineItems) : price.from === "quote" ? award!.lines : []);
+  const j = journey(told, { orders: c.buyer, sourcing: c.buyer && has(c, "SOURCING") }), since = r.submittedAt ?? r.createdAt;
   const no = r.approvalSteps.find(s => s.status === "REJECTED" && s.comment)?.comment;
   return {
-    text: `${say(`"${r.title}": ${lower(headline(r))}`)}${mine ? " It's your turn to decide." : waiting ? ` It has been waiting ${age(since, c.now) === "just now" ? "less than an hour" : age(since, c.now)}.` : ""}${no ? ` The reason given was: "${no}"` : ""}`,
-    facts: facts([["Asked for by", own ? "You" : r.requestor.name], ["Total", Number(r.totalAmount) > 0 ? money(Number(r.totalAmount), r.currency) : "No price yet"], ["Supplier", list(suppliers.map(s => s.name)) || "Not chosen yet"], ["Needed by", r.requiredDate && day(r.requiredDate)], ["Category", r.category], ["Cost centre", r.costCenter]]),
-    items: r.lineItems.slice(0, 4).map(l => ({ label: l.description, detail: l.pricingType === "AMOUNT" ? "Fixed price" : quantity(l), value: Number(l.lineTotal) > 0 ? money(Number(l.lineTotal), r.currency) : undefined })),
+    text: `${say(`"${r.title}": ${lower(headline(told))}`)}${mine ? " It's your turn to decide." : waiting ? ` It has been waiting ${age(since, c.now) === "just now" ? "less than an hour" : age(since, c.now)}.` : ""}${no ? ` The reason given was: "${no}"` : ""}`,
+    facts: facts([["Asked for by", own ? "You" : r.requestor.name], ["Total", price.amount > 0 ? money(price.amount, price.currency) : "No price yet"], ["Approved for", price.from !== "request" && Number(r.totalAmount) > 0 && Number(r.totalAmount) !== price.amount && money(Number(r.totalAmount), r.currency)], ["Supplier", list(chosen.length ? chosen : suppliers.map(s => s.name)) || "Not chosen yet"], ["Needed by", r.requiredDate && day(r.requiredDate)], ["Category", r.category], ["Cost centre", r.costCenter]]),
+    items: r.lineItems.slice(0, 4).map((l, i) => { const b = bought[i] ?? l; return { label: l.description, detail: l.pricingType === "AMOUNT" ? "Fixed price" : quantity(b), value: Number(b.lineTotal) > 0 ? money(Number(b.lineTotal), bought[i] ? price.currency : r.currency) : undefined }; }),
     journey: steps(j), note: r.lineItems.length > 4 ? `And ${some(r.lineItems.length - 4, "more item", "more items")}.` : undefined,
     links: [...(mine ? [{ label: "Decide now", href: `/dashboard/approvals?open=${r.id}` }] : []), { label: `Open ${r.requisitionNumber}`, href: `/dashboard/requisitions/${r.id}` }],
     next: [waiting ? "What happens if an approver doesn't answer?" : "", own && r.status === "REJECTED" ? "How do I raise a request again?" : "", own && waiting ? "Can I cancel or change a request?" : "", "Where are my requests?"].filter(Boolean).slice(0, 3),

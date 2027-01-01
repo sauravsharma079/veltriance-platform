@@ -15,6 +15,8 @@ import { approvalOf, hasNoPrice, WITH_APPROVAL } from "@/lib/order-approval";
 import { daysLate } from "@/lib/order-journey";
 import { LIVE_ORDER, ORDER_STATUS } from "@/lib/order-status";
 import { orderScopeFor } from "@/lib/permissions";
+import { priceNow } from "@/lib/request-amount";
+import { awardsFor } from "@/lib/request-awards";
 import { headline } from "@/lib/requisition-journey";
 import { IN_APPROVAL, REQUISITION_STATUS } from "@/lib/requisition-status";
 import { SOURCING_STATUS, sourcingHeadline } from "@/lib/sourcing-rules";
@@ -74,7 +76,8 @@ export async function requests(c: Ctx, a: Ask): Promise<Found> {
   ]);
   const one = await only(c, "request", n, rows[0], !!f);
   if (one) return one;
-  const asItem = (r: (typeof rows)[number]): Item => ({ label: r.title, href: `/dashboard/requisitions/${r.id}`, detail: [r.requisitionNumber, mine && !f ? "" : r.requestor.name, headline(r)].filter(Boolean).join(". "), value: Number(r.totalAmount) > 0 ? money(Number(r.totalAmount), r.currency) : undefined, status: REQUISITION_STATUS[r.status] });
+  const awards = await awardsFor(c.org.id, rows);
+  const asItem = (r: (typeof rows)[number]): Item => { const award = awards.get(r.id), price = priceNow(r, award); return { label: r.title, href: `/dashboard/requisitions/${r.id}`, detail: [r.requisitionNumber, mine && !f ? "" : r.requestor.name, headline({ ...r, award })].filter(Boolean).join(". "), value: price.amount > 0 ? money(price.amount, price.currency) : undefined, status: REQUISITION_STATUS[r.status] }; };
   const start = { label: "New request", href: "/dashboard/intake" }, total = counts.reduce((s, x) => s + x, 0), you = mine ? "You have" : "There are";
   if (total === 0 && !f) return { text: mine ? "You haven't raised any requests yet." : "Nobody has raised a request yet.", links: [start], next: ["How do I raise a request?"], about: { area: "requests" } };
   const oldest = open[0], wait = oldest && `The oldest, "${oldest.title}", has waited ${age(oldest.submittedAt ?? oldest.createdAt, c.now)} and is ${lower(headline(oldest)).replace(/ to approve$/, "")}.`;

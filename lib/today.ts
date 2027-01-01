@@ -7,6 +7,7 @@ import { describeAction } from "@/lib/agents/describe";
 import { pendingActions } from "@/lib/agents/runtime";
 import { getAgent } from "@/lib/agents/registry";
 import { budgetsWithUsage } from "@/lib/budget";
+import { priceNow, WITH_PRICE } from "@/lib/request-amount";
 import { approvalTime, monthly, monthToDate, periodStart, shares, standsOut, type Fact, type Month, type Period, type Share } from "@/lib/dashboard-numbers";
 
 // Everything on the home screen, from live records: what needs this person, where each purchase stands,
@@ -54,7 +55,7 @@ export async function getToday(user: { id: string; role: string; organizationId:
   // At least two months, for the comparison with last month.
   const from = periodStart(period, now);
 
-  const [approvals, drafts, agentActions, contracts, invoices, vendors, lists, noSupplier, late, evaluations, findings, exceptions, changes, openReqs, openPos, openInvoices, orders, asked, decided, budgets, ending] = await Promise.all([
+  const [approvals, drafts, agentActions, contracts, invoices, vendors, lists, noSupplier, late, evaluations, findings, exceptions, changes, openReqs, openPos, openInvoices, orders, askedFor, decided, budgets, ending] = await Promise.all([
     approvalQueue(user),
     prisma.requisition.findMany({ where: { organizationId: org, requestorId: user.id, status: "DRAFT" }, orderBy: { createdAt: "asc" }, take: 20 }),
     when(buyer && has("AGENTS"), () => pendingActions(org, getAgent)),
@@ -72,7 +73,7 @@ export async function getToday(user: { id: string; role: string; organizationId:
     prisma.purchaseOrder.findMany({ where: { ...poScope, status: { in: ["DRAFT", "SENT", "ACKNOWLEDGED", "PARTIALLY_RECEIVED"] } }, select: { status: true, createdAt: true, issuedAt: true, expectedDelivery: true, ...WITH_APPROVAL } }),
     when(buyer && has("INVOICING"), () => prisma.invoice.findMany({ where: { organizationId: org, status: { in: ["RECEIVED", "MATCHED", "EXCEPTION", "APPROVED"] } }, select: { status: true, dueDate: true, totalAmount: true, currency: true, createdAt: true } })),
     prisma.purchaseOrder.findMany({ where: { ...poScope, status: { notIn: ["DRAFT", "CANCELLED"] }, createdAt: { gte: from } }, select: { totalAmount: true, currency: true, createdAt: true, requisition: { select: { category: true } }, supplier: { select: { id: true, name: true, category: true } } } }),
-    prisma.requisition.findMany({ where: { ...reqScope, status: { notIn: ["DRAFT", "CANCELLED"] }, OR: [{ submittedAt: { gte: from } }, { submittedAt: null, createdAt: { gte: from } }] }, select: { totalAmount: true, currency: true, submittedAt: true, createdAt: true } }),
+    prisma.requisition.findMany({ where: { ...reqScope, status: { notIn: ["DRAFT", "CANCELLED"] }, OR: [{ submittedAt: { gte: from } }, { submittedAt: null, createdAt: { gte: from } }] }, select: { ...WITH_PRICE, submittedAt: true, createdAt: true } }),
     prisma.requisition.findMany({ where: { ...reqScope, status: { in: ["APPROVED", "PO_CREATED"] }, submittedAt: { not: null }, approvalSteps: { some: { status: "APPROVED", decidedAt: { gte: new Date(now.getTime() - 180 * DAY) } } } }, select: { submittedAt: true, approvalSteps: { where: { status: "APPROVED", decidedAt: { not: null } }, select: { decidedAt: true } } } }),
     when(buyer, () => budgetsWithUsage(org)),
     when(buyer && has("CONTRACTS"), () => prisma.contract.findMany({ where: { organizationId: org, status: "ACTIVE", endDate: { gte: now, lte: new Date(now.getTime() + 60 * DAY) } }, select: { title: true, endDate: true }, orderBy: { endDate: "asc" } })),
@@ -96,6 +97,8 @@ export async function getToday(user: { id: string; role: string; organizationId:
     ...exceptions.map(x => ({ id: `ex-${x.id}`, action: "Decide", title: x.justification, detail: `Risk exception requested for ${x.supplier.name}`, href: `/dashboard/suppliers/${x.supplierId}`, since: x.createdAt })),
   ].sort((a, b) => a.since.getTime() - b.since.getTime());
 
+  // Asked for without a price, a request counts at what its order came to. Otherwise the month would show orders nobody requested.
+  const asked = askedFor.map(r => ({ ...r, ...(Number(r.totalAmount) <= 0 && (p => ({ totalAmount: p.amount, currency: p.currency }))(priceNow(r))) }));
   const all = [...openReqs, ...openPos, ...openInvoices, ...orders, ...asked];
   const currency = mainCurrency(all.map(r => r.currency));
   const stage = (key: string, label: string, href: string, rows: { totalAmount: unknown; currency: string; at: Date }[]): Stage => ({

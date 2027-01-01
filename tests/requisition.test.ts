@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { canDecide, canSeeRequisition, currentStage } from "@/lib/requisition-access";
 import { headline, journey } from "@/lib/requisition-journey";
 import { age, money } from "@/lib/format";
+import { approvalOf } from "@/lib/order-approval";
+import { boughtAs, priceNow } from "@/lib/request-amount";
 
 const step = (sequence: number, stepType: string, approverId: string | null, status = "PENDING", x: object = {}) => ({ id: `${sequence}${approverId}`, sequence, stepType, approverId, status, stepLabel: null, approverMode: "ANY", comment: null, decidedAt: null, approver: approverId ? { name: approverId } : null, ...x }) as never;
 const req = (x: object = {}) => ({ status: "MANAGER_APPROVAL", createdAt: new Date(), submittedAt: new Date(), requireSourcing: false, sourcingEventId: null, requestor: { name: "Asha" }, approvalSteps: [], purchaseOrders: [], ...x }) as never;
@@ -64,4 +66,41 @@ test("format", () => {
   assert.equal(money(12.5, "NOPE!"), "NOPE! 12.5");
   const now = new Date(2026, 0, 3, 12);
   assert.equal(age(new Date(2026, 0, 3, 11), now), "1 hour"); assert.equal(age(new Date(2026, 0, 1), now), "2 days");
+});
+
+// ─── What a request costs once it's bought ───────────────────────────────────
+
+const bought = (totalAmount: number, over: object = {}) => ({ status: "SENT", totalAmount, taxAmount: 0, currency: "INR", _count: { lineItems: 1 }, ...over });
+const asked = (over: object = {}) => ({ totalAmount: 0, taxAmount: 0, currency: "INR", sourcingEventId: null as string | null, purchaseOrders: [] as ReturnType<typeof bought>[], _count: { lineItems: 1 }, ...over });
+
+test("a request sent out without a price shows what its order came to", () => {
+  assert.deepEqual(priceNow(asked({ sourcingEventId: "e", purchaseOrders: [bought(168800)] })), { amount: 168800, tax: 0, currency: "INR", from: "orders" });
+  assert.equal(priceNow(asked({ sourcingEventId: "e" })).amount, 0);
+});
+test("a chosen quote is the price until there's an order", () => {
+  const award = { supplier: "Acme", onboarding: true, amount: 500, currency: "INR", lines: [] };
+  assert.deepEqual([priceNow(asked(), award).amount, priceNow(asked(), award).from], [500, "quote"]);
+  assert.equal(priceNow(asked({ sourcingEventId: "e", purchaseOrders: [bought(450)] }), award).amount, 450);
+  assert.match(headline(req({ status: "APPROVED", requireSourcing: true, award })), /Acme was chosen, and the order is raised once they're approved/);
+  assert.equal(journey(req({ status: "APPROVED", requireSourcing: true, award }), { orders: false, sourcing: false }).find(i => i.key === "quotes")!.state, "done");
+});
+test("split orders add up, and cancelled ones, part orders and mixed currencies don't mislead", () => {
+  const two = { totalAmount: 900, _count: { lineItems: 2 } };
+  assert.equal(priceNow(asked({ ...two, purchaseOrders: [bought(400), bought(600.1)] })).amount, 1000.1);
+  assert.equal(priceNow(asked({ ...two, purchaseOrders: [bought(400)] })).amount, 900); // the rest isn't ordered yet
+  assert.equal(priceNow(asked({ totalAmount: 900, purchaseOrders: [bought(400, { status: "CANCELLED" })] })).amount, 900);
+  assert.equal(priceNow(asked({ ...two, purchaseOrders: [bought(400), bought(5, { currency: "USD" })] })).amount, 900);
+  assert.equal(priceNow(asked({ purchaseOrders: [bought(0)] })).from, "request");
+});
+test("each item finds the line it became, even when the buyer reworded it", () => {
+  const l = (description: string, unitPrice: number) => ({ description, quantity: 1, unitPrice, lineTotal: unitPrice });
+  const d = (...n: string[]) => n.map(description => ({ description }));
+  assert.equal(boughtAs(d("Professional Services"), [l("Consulting for project XYZ", 7)])[0]?.unitPrice, 7);
+  assert.deepEqual(boughtAs(d("A", "B"), [l("b", 2), l("a", 1)]).map(x => x?.unitPrice), [1, 2]);
+  assert.deepEqual(boughtAs(d("Pen", "Pen"), [l("Pen", 1), l("Pen", 2)]).map(x => x?.unitPrice), [1, 2]);
+  assert.deepEqual(boughtAs(d("A", "B"), [l("A", 1)]).map(x => x?.unitPrice ?? null), [1, null]);
+});
+test("showing the order's price doesn't change what was approved", () => {
+  const order = { totalAmount: 168800, currency: "INR", approvedTotal: null, changes: [], requisition: { status: "PO_CREATED", requisitionNumber: "REQ-1", totalAmount: 0, currency: "INR", customFieldAnswers: null } };
+  assert.equal(approvalOf(order), "needed");
 });

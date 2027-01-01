@@ -6,6 +6,8 @@ import { UploadRequisitions } from "@/components/UploadRequisitions";
 import { ago, money } from "@/lib/format";
 import { prisma } from "@/lib/prisma";
 import { IN_APPROVAL } from "@/lib/requisition-status";
+import { priceNow, WITH_PRICE } from "@/lib/request-amount";
+import { awardsFor } from "@/lib/request-awards";
 import { getCurrentUser } from "@/lib/supabase/server";
 
 const LIMIT = 100;
@@ -29,9 +31,10 @@ export default async function RequisitionsPage({ searchParams }: { searchParams:
   const base: Prisma.RequisitionWhereInput = { organizationId: organization.id, ...(!everyone && { requestorId: profile.id }) };
 
   const [rows, counts] = await Promise.all([
-    prisma.requisition.findMany({ where: { ...base, ...(view.statuses && { status: { in: view.statuses } }) }, orderBy: { createdAt: "desc" }, take: LIMIT, select: { id: true, requisitionNumber: true, title: true, status: true, totalAmount: true, currency: true, createdAt: true, submittedAt: true, category: true, requestor: { select: { name: true } } } }),
+    prisma.requisition.findMany({ where: { ...base, ...(view.statuses && { status: { in: view.statuses } }) }, orderBy: { createdAt: "desc" }, take: LIMIT, select: { id: true, requisitionNumber: true, title: true, status: true, ...WITH_PRICE, createdAt: true, submittedAt: true, category: true, requestor: { select: { name: true } } } }),
     prisma.requisition.groupBy({ by: ["status"], where: base, _count: true }),
   ]);
+  const awards = await awardsFor(organization.id, rows), prices = new Map(rows.map(r => [r.id, priceNow(r, awards.get(r.id))]));
   const count = (v: (typeof VIEWS)[number]) => counts.reduce((s, c) => (!v.statuses || v.statuses.includes(c.status) ? s + c._count : s), 0);
   const href = (p: { view?: string; from?: string }) => {
     const s = new URLSearchParams();
@@ -70,7 +73,7 @@ export default async function RequisitionsPage({ searchParams }: { searchParams:
                   <span className="block truncate text-xs text-gray-500">{[r.requisitionNumber, everyone ? r.requestor.name : null, r.category].filter(Boolean).join(" · ")}</span>
                 </span>
                 <span className="order-last col-span-2 md:order-none md:col-span-1"><RequisitionStatusPill status={r.status} /></span>
-                <span className="text-right"><span className="block text-sm text-gray-900">{money(Number(r.totalAmount), r.currency)}</span><span className="block text-xs text-gray-500">{ago(r.submittedAt ?? r.createdAt)}</span></span>
+                <span className="text-right"><span className="block text-sm text-gray-900">{prices.get(r.id)!.amount > 0 ? money(prices.get(r.id)!.amount, prices.get(r.id)!.currency) : "No price yet"}</span><span className="block text-xs text-gray-500">{ago(r.submittedAt ?? r.createdAt)}</span></span>
               </Link>
             </li>
           ))}
