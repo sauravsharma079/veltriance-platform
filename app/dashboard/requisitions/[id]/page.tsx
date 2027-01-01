@@ -5,7 +5,12 @@ import { ActivityLog } from "@/components/ActivityLog";
 import { chartsFor } from "@/lib/account-codes-server";
 import { Facts, Heading, Panel, Progress } from "@/components/RecordPage";
 import { DecisionForm, SubmitDraft } from "@/components/RequisitionActions";
-import { RequisitionStatusPill } from "@/components/StatusPill";
+import { AddFile, RemoveFile } from "@/components/RequestFiles";
+import { OrderStatusPill, RequisitionStatusPill } from "@/components/StatusPill";
+import { SupplierTable } from "@/components/SupplierTable";
+import { Tabs } from "@/components/Tabs";
+import { WorkflowCanvas } from "@/components/WorkflowCanvas";
+import { branchesOf } from "@/lib/approval-branches";
 import { activeDelegators } from "@/lib/approval-delegation";
 import { nobodyCanApprove, soleAdminSteps } from "@/lib/approval-matrix";
 import { decisionFacts, exceptionFact, suppliersOn } from "@/lib/decision-facts";
@@ -17,13 +22,15 @@ import { WITH_APPROVAL } from "@/lib/order-approval";
 import { prisma } from "@/lib/prisma";
 import { boughtAs, priceNow } from "@/lib/request-amount";
 import { awardsFor } from "@/lib/request-awards";
-import { canDecide, canSeeRequisition, currentStage } from "@/lib/requisition-access";
-import { headline, journey } from "@/lib/requisition-journey";
+import { fileRights } from "@/lib/request-files";
+import { canDecide, canSeeRequisition, currentStage, stepFor } from "@/lib/requisition-access";
+import { headline, journey, STAGE } from "@/lib/requisition-journey";
 import { IN_APPROVAL } from "@/lib/requisition-status";
+import { supplierRows, supplierSight } from "@/lib/supplier-table";
 import { getCurrentUser } from "@/lib/supabase/server";
 
-export default async function RequisitionPage({ params }: { params: Promise<{ id: string }> }) {
-  const [{ id }, result] = await Promise.all([params, getCurrentUser()]);
+export default async function RequisitionPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string }> }) {
+  const [{ id }, { tab: wanted }, result] = await Promise.all([params, searchParams, getCurrentUser()]);
   if (!result?.profile) redirect("/login");
   const { profile, organization } = result;
 
@@ -34,8 +41,8 @@ export default async function RequisitionPage({ params }: { params: Promise<{ id
         requestor: { select: { name: true, department: true } },
         lineItems: { include: { supplier: { select: { id: true, name: true, status: true, riskLevel: true, portalInvitedAt: true, portalSubmittedAt: true } } }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
         approvalSteps: { include: { approver: { select: { name: true } } }, orderBy: { sequence: "asc" } },
-        purchaseOrders: { select: { id: true, poNumber: true, status: true, expectedDelivery: true, totalAmount: true, taxAmount: true, currency: true, changes: WITH_APPROVAL.changes, supplier: { select: { name: true, status: true } }, lineItems: { orderBy: LINE_ORDER, select: { description: true, quantity: true, unit: true, pricingType: true, unitPrice: true, lineTotal: true } }, _count: { select: { lineItems: true } } }, orderBy: { createdAt: "asc" } },
-        _count: { select: { lineItems: true } },
+        purchaseOrders: { select: { id: true, supplierId: true, approvedTotal: true, poNumber: true, status: true, expectedDelivery: true, totalAmount: true, taxAmount: true, currency: true, changes: WITH_APPROVAL.changes, supplier: { select: { name: true, status: true } }, lineItems: { orderBy: LINE_ORDER, select: { description: true, quantity: true, unit: true, pricingType: true, unitPrice: true, lineTotal: true } }, _count: { select: { lineItems: true } } }, orderBy: { createdAt: "asc" } },
+        _count: { select: { lineItems: true, attachments: true } },
       },
     }),
     activeDelegators(profile.id),
@@ -49,10 +56,15 @@ export default async function RequisitionPage({ params }: { params: Promise<{ id
   const deciding = inApproval && (alone || canDecide(req, profile, covering));
   const stuck = own && inApproval && profile.role !== "ADMIN" && await nobodyCanApprove(organization.id, req.requestorId, req.approvalSteps.filter(s => s.status === "PENDING"));
 
-  const [charts, facts, awards] = await Promise.all([
+  const tabs = [["overview", "Overview"], ["form", "Request form"], ["purchase", "Purchase details"], ["documents", "Documents"], ["supplier", "Supplier"], ...(buyer ? [["activity", "Activity"]] : [])] as [string, string][];
+  const tab = tabs.find(([k]) => k === wanted)?.[0] ?? "overview";
+  const mine = deciding && !alone ? stepFor(currentStage(req.approvalSteps), profile, req.requestorId, covering) : null;
+
+  const [charts, facts, awards, event] = await Promise.all([
     chartsFor(organization.id, true),
     deciding ? decisionFacts(req, organization) : [],
     awardsFor(organization.id, [req]),
+    req.sourcingEventId && req.purchaseOrders.length === 0 ? prisma.sourcingEvent.findFirst({ where: { id: req.sourcingEventId, organizationId: organization.id }, select: { status: true, deadline: true, invites: { select: { status: true } } } }) : null,
   ]);
   // What was ordered, or the quote that was chosen, once there is one. Until then, what was asked for.
   const award = awards.get(req.id) ?? null, price = priceNow(req, award), approved = Number(req.totalAmount);
@@ -64,6 +76,13 @@ export default async function RequisitionPage({ params }: { params: Promise<{ id
 
   const suppliers = suppliersOn(req.lineItems);
 
+  const supplierIds = [...new Set([...suppliers.map(s => s.id), ...req.purchaseOrders.map(p => p.supplierId), award?.supplierId].filter((x): x is string => !!x))], sight = supplierSight(organization, profile.role);
+  const [files, involved] = await Promise.all([
+    tab === "documents" ? prisma.attachment.findMany({ where: { requisitionId: req.id }, orderBy: { uploadedAt: "desc" } }) : [],
+    tab === "supplier" && supplierIds.length ? supplierRows(organization.id, sight, { where: { id: { in: supplierIds } }, orderBy: [{ name: "asc" }] }) : [],
+  ]);
+  const { mayAdd, mayRemove } = fileRights(req, profile);
+
   const details = ([
     ["Category", req.category], [kindOf(req.lineItems) === "both" ? "Goods needed by" : "Needed by", req.requiredDate && day(req.requiredDate)], [kindOf(req.lineItems) === "services" ? "Where" : "Deliver to", req.deliveryLocation],
     ["Department", req.department], ["Business unit", req.businessUnit], ["Cost centre", req.costCenter], ["Project", req.project],
@@ -73,55 +92,106 @@ export default async function RequisitionPage({ params }: { params: Promise<{ id
   const newSupplier = req.status === "DRAFT" ? newSupplierOn(req.customFieldAnswers) : null;
   const why = [req.businessJustification, req.description].filter((x, i, a) => x && a.indexOf(x) === i);
   const total = price.amount, tax = price.tax, subtotal = total - tax;
-  const items = journey({ ...req, suppliers, award }, { orders: buyer, sourcing: buyer && hasModule(organization, "SOURCING") });
+  const items = journey({ ...req, suppliers, award, quotes: event && { status: event.status, asked: event.invites.length, received: event.invites.filter(i => i.status === "SUBMITTED").length, due: event.deadline } }, { orders: buyer, sourcing: buyer && hasModule(organization, "SOURCING") });
+
+  const at = (key: string) => `/dashboard/requisitions/${req.id}${key === "overview" ? "" : `?tab=${key}`}`;
+  const count: Record<string, number> = { documents: req._count.attachments + live.filter(p => p.status !== "DRAFT").length };
+  const names = [...new Set([...live.map(p => p.supplier?.name), award?.supplier, ...suppliers.map(s => s.name), newSupplier?.name].filter((n): n is string => !!n))];
+  const glance = ([
+    ["Asked for by", `${req.requestor.name}${req.requestor.department ? `, ${req.requestor.department}` : ""}`], ["Supplier", names.join(", ") || "Not chosen yet"], ["Category", req.category],
+    ["Needed by", req.requiredDate && day(req.requiredDate)], [kindOf(req.lineItems) === "services" ? "Where" : "Deliver to", req.deliveryLocation], ["Cost centre", req.costCenter],
+  ] as [string, string | null][]).filter(([, v]) => v);
+  const totalText = total > 0 ? money(total, price.currency) : "No price yet";
 
   return (
-    <div className="max-w-6xl px-4 py-8 md:px-8">
+    <div className="max-w-[92rem] px-4 py-8 md:px-8">
       <header className="flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
-        <div className="min-w-0 max-w-2xl">
+        <div className="min-w-0 max-w-3xl">
           <div className="flex flex-wrap items-center gap-2.5"><RequisitionStatusPill status={req.status} /><span className="text-sm text-gray-500">{req.requisitionNumber}</span></div>
           <h1 className="mt-2 break-words text-2xl font-semibold text-gray-900">{req.title}</h1>
           <p className="mt-1 text-sm text-gray-600">{headline({ ...req, award })}</p>
         </div>
         <div className="sm:text-right">
-          <p className="text-2xl font-semibold text-gray-900">{total > 0 ? money(total, price.currency) : "No price yet"}</p>
+          <p className="text-2xl font-semibold text-gray-900">{totalText}</p>
           {source && <p className="mt-1 text-sm text-gray-500">{source}</p>}
-          <p className="mt-1 text-sm text-gray-500">{req.requestor.name}{req.requestor.department ? `, ${req.requestor.department}` : ""}</p>
         </div>
       </header>
 
-      <div className="mt-8 grid gap-10 lg:grid-cols-[minmax(0,1fr)_19rem]">
-        <div className="min-w-0 space-y-10">
-          {deciding && (
-            <Panel title="Your decision">
-              {alone && <p className="mt-1 text-sm text-gray-600">This is your own request. You can decide it only because nobody else here can, and it&apos;s recorded as self-approved. <Link href="/dashboard/admin?tab=people" className="font-medium text-brand underline-offset-2 hover:underline">Add someone</Link> to have a second person approve.</p>}
-              {facts.length > 0 && <Facts facts={facts} />}
-              <DecisionForm url={`/api/requisitions/${req.id}/approve`} />
-            </Panel>
-          )}
-          {stuck && (
-            <Panel title="Nobody else can approve this yet">
-              <p className="mt-1 text-sm text-gray-600">You can&apos;t approve your own request, so it waits here until an Admin joins the workspace. They can approve it as soon as they sign in.</p>
-            </Panel>
-          )}
-          {!deciding && inApproval && buyer && req.policyException && <Panel title="Flagged when it was submitted"><Facts facts={[exceptionFact(req)]} /></Panel>}
-          {req.status === "DRAFT" && (own || buyer) && (
-            <Panel title={req.intakeSource === "PUNCHOUT" ? "Check this cart, then submit it" : "Ready to submit?"}>
-              <p className="mt-1 text-sm text-gray-600">Check the items below. Nobody is asked to approve anything until you submit.</p>
-              {newSupplier && <p className="mt-2 text-sm text-gray-600">{newSupplier.name} is a new supplier. Their onboarding starts when you submit.</p>}
-              <SubmitDraft requisitionId={req.id} />
-              {own && <Link href={`/dashboard/intake/form?draft=${req.id}`} className="mt-3 inline-block text-sm font-medium text-brand underline-offset-2 hover:underline">Change it first</Link>}
-            </Panel>
-          )}
-          {own && (req.status === "REJECTED" || (req.purchaseOrders.length > 0 && req.purchaseOrders.every(p => p.status === "CANCELLED"))) && (
-            <Panel title="Still need this?">
-              <p className="mt-1 text-sm text-gray-600">Raise it again and everything you entered is filled in, so you only change what was asked for.</p>
-              <Link href={`/dashboard/intake/form?clone=${req.id}`} className="mt-4 inline-flex h-10 items-center rounded-lg bg-brand px-5 text-sm font-semibold text-white transition-colors hover:bg-brand-hover">Raise it again</Link>
-            </Panel>
-          )}
+      <div className="mt-6"><Tabs label="Parts of this request" tabs={tabs.map(([k, label]) => ({ label, href: at(k), on: k === tab, count: count[k] }))} /></div>
 
-          {why.length > 0 && <section><Heading>Why it&apos;s needed</Heading>{why.map((w, i) => <p key={i} className="mt-2 max-w-[68ch] whitespace-pre-line break-words text-sm leading-relaxed text-gray-700">{w}</p>)}</section>}
+      {tab === "overview" && (
+        <>
+          <section aria-labelledby="progress" className={`mt-5 ${deciding || req.status === "DRAFT" ? "max-md:hidden" : ""}`}>
+            <h2 id="progress" className="sr-only">Progress</h2>
+            <div className="hidden md:block"><WorkflowCanvas items={items} /></div>
+            <div className="rounded-xl border border-gray-200 bg-white px-5 pb-5 pt-1 md:hidden"><Progress items={items} /></div>
+          </section>
 
+          <div className="mt-8 grid gap-10 lg:grid-cols-[minmax(0,1fr)_21rem]">
+            <div className="min-w-0 space-y-10">
+              {deciding && (
+                <Panel title={mine && branchesOf(currentStage(req.approvalSteps)).length > 1 ? `Your decision: ${mine.stepLabel || STAGE[mine.stepType]}` : "Your decision"}>
+                  {alone && <p className="mt-1 text-sm text-gray-600">This is your own request. You can decide it only because nobody else here can, and it&apos;s recorded as self-approved. <Link href="/dashboard/admin?tab=people" className="font-medium text-brand underline-offset-2 hover:underline">Add someone</Link> to have a second person approve.</p>}
+                  {facts.length > 0 && <Facts facts={facts} />}
+                  <DecisionForm key={mine?.id} stepId={mine?.id} url={`/api/requisitions/${req.id}/approve`} />
+                </Panel>
+              )}
+              {stuck && (
+                <Panel title="Nobody else can approve this yet">
+                  <p className="mt-1 text-sm text-gray-600">You can&apos;t approve your own request, so it waits here until an Admin joins the workspace. They can approve it as soon as they sign in.</p>
+                </Panel>
+              )}
+              {!deciding && inApproval && buyer && req.policyException && <Panel title="Flagged when it was submitted"><Facts facts={[exceptionFact(req)]} /></Panel>}
+              {req.status === "DRAFT" && (own || buyer) && (
+                <Panel title={req.intakeSource === "PUNCHOUT" ? "Check this cart, then submit it" : "Ready to submit?"}>
+                  <p className="mt-1 text-sm text-gray-600">Check the items below. Nobody is asked to approve anything until you submit.</p>
+                  {newSupplier && <p className="mt-2 text-sm text-gray-600">{newSupplier.name} is a new supplier. Their onboarding starts when you submit.</p>}
+                  <SubmitDraft requisitionId={req.id} />
+                  {own && <Link href={`/dashboard/intake/form?draft=${req.id}`} className="mt-3 inline-block text-sm font-medium text-brand underline-offset-2 hover:underline">Change it first</Link>}
+                </Panel>
+              )}
+              {own && (req.status === "REJECTED" || (req.purchaseOrders.length > 0 && req.purchaseOrders.every(p => p.status === "CANCELLED"))) && (
+                <Panel title="Still need this?">
+                  <p className="mt-1 text-sm text-gray-600">Raise it again and everything you entered is filled in, so you only change what was asked for.</p>
+                  <Link href={`/dashboard/intake/form?clone=${req.id}`} className="mt-4 inline-flex h-10 items-center rounded-lg bg-brand px-5 text-sm font-semibold text-white transition-colors hover:bg-brand-hover">Raise it again</Link>
+                </Panel>
+              )}
+              {why.length > 0 && <Why words={why} />}
+              <section>
+                <div className="flex flex-wrap items-baseline justify-between gap-x-6"><Heading>{req.lineItems.length === 1 ? "1 item" : `${req.lineItems.length} items`}</Heading><Link href={at("purchase")} className="text-sm font-medium text-brand underline-offset-2 hover:underline">Purchase details</Link></div>
+                <ul className="mt-3 divide-y divide-gray-200 border-y border-gray-200">
+                  {req.lineItems.slice(0, BRIEF).map((l, i) => { const b = bought[i] ?? l, cur = bought[i] ? price.currency : req.currency; return (
+                    <li key={l.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-6 py-3 text-sm">
+                      <div className="min-w-0"><p className="break-words font-medium text-gray-900">{l.description}</p><p className="mt-0.5 break-words text-gray-500">{bought[i]?.supplier ?? l.supplier?.name ?? newSupplier?.name ?? "No supplier chosen"}</p></div>
+                      <div className="text-right"><p className="font-medium text-gray-900">{Number(b.lineTotal) > 0 ? money(Number(b.lineTotal), cur) : "No price yet"}</p><p className="mt-0.5 text-gray-500">{l.pricingType === "AMOUNT" ? "Fixed price" : Number(b.unitPrice) > 0 ? `${howMuch(b)} × ${money(Number(b.unitPrice), cur)}` : howMuch(b)}</p></div>
+                    </li>
+                  ); })}
+                </ul>
+                {req.lineItems.length > BRIEF && <p className="mt-2 text-sm text-gray-500">And {req.lineItems.length - BRIEF} more.</p>}
+              </section>
+            </div>
+            <aside className="space-y-10">
+              {(deciding || req.status === "DRAFT") && <section className="md:hidden"><Heading>Progress</Heading><Progress items={items} /></section>}
+              <section><Heading>At a glance</Heading><dl className="mt-3 space-y-3">{glance.map(([k, v]) => <div key={k}><dt className="text-sm text-gray-500">{k}</dt><dd className="mt-0.5 break-words text-sm text-gray-900">{v}</dd></div>)}</dl></section>
+            </aside>
+          </div>
+        </>
+      )}
+
+      {tab === "form" && (
+        <div className="mt-8 max-w-4xl space-y-10">
+          {why.length > 0 && <Why words={why} />}
+          {details.length > 0 ? (
+            <section>
+              <Heading>Details</Heading>
+              <dl className="mt-3 grid gap-x-8 gap-y-4 sm:grid-cols-2">{details.map(([k, v]) => <div key={k} className="min-w-0"><dt className="text-sm text-gray-500">{k}</dt><dd className="mt-0.5 break-words text-sm text-gray-900">{v}</dd></div>)}</dl>
+            </section>
+          ) : why.length === 0 && <p className="text-sm text-gray-600">Nothing else was filled in.</p>}
+        </div>
+      )}
+
+      {tab === "purchase" && (
+        <div className="mt-8 max-w-4xl space-y-10">
           <section>
             <Heading>{req.lineItems.length === 1 ? "1 item" : `${req.lineItems.length} items`}</Heading>
             <ul className="mt-3 divide-y divide-gray-200 border-y border-gray-200">
@@ -141,28 +211,60 @@ export default async function RequisitionPage({ params }: { params: Promise<{ id
             </ul>
             <dl className="ml-auto mt-3 grid w-fit grid-cols-[auto_auto] gap-x-8 gap-y-1 text-right text-sm">
               {tax > 0 && <><dt className="text-gray-500">Before tax</dt><dd className="text-gray-700">{money(subtotal, price.currency)}</dd><dt className="text-gray-500">Tax</dt><dd className="text-gray-700">{money(tax, price.currency)}</dd></>}
-              <dt className="font-semibold text-gray-900">Total</dt><dd className="font-semibold text-gray-900">{total > 0 ? money(total, price.currency) : "No price yet"}</dd>
+              <dt className="font-semibold text-gray-900">Total</dt><dd className="font-semibold text-gray-900">{totalText}</dd>
             </dl>
           </section>
-
           <AccountCodeSection on="request" id={req.id} charts={charts} lines={req.lineItems} chartId={req.chartOfAccountId} canChange={buyer && req.status !== "REJECTED" && req.status !== "CANCELLED"} />
+          <section>
+            <Heading>Orders</Heading>
+            {req.purchaseOrders.length === 0 ? <p className="mt-1 text-sm text-gray-600">None yet.</p> : (
+              <ul className="mt-3 divide-y divide-gray-200 border-y border-gray-200">{req.purchaseOrders.map(p => (
+                <li key={p.id} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 py-3 text-sm">
+                  <span className="min-w-0"><span className="font-medium text-gray-900">{buyer ? <Link href={`/dashboard/purchase-orders/${p.id}`} className="text-brand underline-offset-2 hover:underline">{p.poNumber}</Link> : p.poNumber}</span><span className="ml-2 text-gray-500">{p.supplier?.name ?? "No supplier chosen"}</span></span>
+                  <span className="flex items-center gap-4"><OrderStatusPill status={p.status} order={{ ...p, requisition: req }} /><span className="font-medium text-gray-900">{Number(p.totalAmount) > 0 ? money(Number(p.totalAmount), p.currency) : "No price yet"}</span></span>
+                </li>
+              ))}</ul>
+            )}
+          </section>
+        </div>
+      )}
 
-          {details.length > 0 && (
+      {tab === "documents" && (
+        <div className="mt-8 max-w-4xl space-y-10">
+          <section>
+            <Heading>Files</Heading>
+            {files.length === 0 ? <p className="mt-1 text-sm text-gray-600">No files have been added.</p> : (
+              <ul className="mt-3 divide-y divide-gray-200 border-y border-gray-200">{files.map(f => (
+                <li key={f.id} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-3 text-sm"><span className="min-w-0"><a href={`/api/requisitions/${req.id}/attachments/${f.id}`} target="_blank" rel="noreferrer" className="break-words font-medium text-brand underline-offset-2 hover:underline">{f.fileName}</a><span className="ml-2 text-gray-500">Added {ago(f.uploadedAt)}</span></span>{mayRemove && <RemoveFile requestId={req.id} fileId={f.id} name={f.fileName} />}</li>
+              ))}</ul>
+            )}
+            {mayAdd && <AddFile requestId={req.id} />}
+            {mayAdd && <p className="mt-2 text-sm text-gray-500">Everyone who can open this request can read its files. {mayRemove ? "You can remove them until it's submitted." : "A file can't be taken back once it's added."}</p>}
+          </section>
+          {live.some(p => p.status !== "DRAFT") && (
             <section>
-              <Heading>Details</Heading>
-              <dl className="mt-3 grid gap-x-8 gap-y-4 sm:grid-cols-2">{details.map(([k, v]) => <div key={k} className="min-w-0"><dt className="text-sm text-gray-500">{k}</dt><dd className="mt-0.5 break-words text-sm text-gray-900">{v}</dd></div>)}</dl>
+              <Heading>Orders sent</Heading>
+              <ul className="mt-3 divide-y divide-gray-200 border-y border-gray-200">{live.filter(p => p.status !== "DRAFT").map(p => <li key={p.id} className="py-3 text-sm"><a href={`/api/purchase-orders/${p.id}/download`} target="_blank" rel="noreferrer" className="font-medium text-brand underline-offset-2 hover:underline">{p.poNumber}</a><span className="ml-2 text-gray-500">{p.supplier?.name}</span></li>)}</ul>
             </section>
           )}
         </div>
+      )}
 
-        <aside className={`space-y-10 lg:order-none ${deciding || req.status === "DRAFT" ? "" : "order-first"}`}>
-          <section><Heading>Progress</Heading><Progress items={items} /></section>
-          {buyer && <div className="hidden lg:block"><ActivityLog entity="REQUISITION" entityId={req.id} title="Activity" /></div>}
-        </aside>
-      </div>
+      {tab === "supplier" && (
+        <div className="mt-8">
+          {involved.length > 0 ? <SupplierTable rows={involved} sight={sight} onboarding={hasModule(organization, "SUPPLIER_RISK")} />
+            : <p className="text-sm text-gray-600">{newSupplier ? `${newSupplier.name} is a new supplier. They're added when this is submitted.` : award ? `${award.supplier} was chosen.` : req.requireSourcing || req.sourcingEventId ? "No supplier has been chosen yet. Suppliers quote first." : "No supplier has been chosen yet."}</p>}
+        </div>
+      )}
+
+      {tab === "activity" && buyer && <div className="mt-8 max-w-3xl"><ActivityLog entity="REQUISITION" entityId={req.id} title="Activity" /></div>}
+
       <p className="mt-10 text-xs text-gray-500">Raised {ago(req.createdAt)}{req.intakeSource === "CHATBOT" ? " with the assistant" : req.intakeSource === "PUNCHOUT" ? " from a supplier catalogue" : ""}.</p>
     </div>
   );
 }
 
+/** How many items the overview lists before pointing to the rest. */
+const BRIEF = 6;
+const Why = ({ words }: { words: (string | null)[] }) => <section><Heading>Why it&apos;s needed</Heading>{words.map((w, i) => <p key={i} className="mt-2 max-w-[68ch] whitespace-pre-line break-words text-sm leading-relaxed text-gray-700">{w}</p>)}</section>;
 const sentence = (key: string) => { const s = key.replace(/_/g, " ").toLowerCase(); return s.charAt(0).toUpperCase() + s.slice(1); };

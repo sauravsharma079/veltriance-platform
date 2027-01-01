@@ -104,11 +104,13 @@ export function UploadDocument({ supplierId, types }: { supplierId: string; type
   );
 }
 
-const TEXT = { name: "Name", category: "Category", contactName: "Contact name", contactEmail: "Contact email", contactPhone: "Contact phone", website: "Website", addressLine1: "Address", addressLine2: "Address, second line", city: "City", state: "State or region", postalCode: "Postal code", country: "Country", taxId: "Tax ID", tier: "Tier", paymentTerms: "Payment terms", currency: "Currency" } as const;
-export type SupplierForm = Record<keyof typeof TEXT | "cxmlEndpoint", string> & { poTransmissionMethod: string; assignedUserId: string; preferred: boolean };
+const TEXT = { name: "Name", category: "Category", contactName: "Contact name", contactEmail: "Contact email", contactPhone: "Contact phone", website: "Website", addressLine1: "Address", addressLine2: "Address, second line", city: "City", state: "State or region", postalCode: "Postal code", country: "Country", taxId: "Tax ID", paymentTerms: "Payment terms", currency: "Currency" } as const;
+const SORTING = { tier: "Tier", groupName: "Group (companies that belong together)", costCenter: "Cost centre", tags: "Tags, separated by commas" } as const;
+export type Suggested = Record<keyof typeof SORTING, string[]>;
+export type SupplierForm = Record<keyof typeof TEXT | keyof typeof SORTING | "cxmlEndpoint", string> & { poTransmissionMethod: string; assignedUserId: string; preferred: boolean };
 
 /** Sends only what was changed, so two people editing different things don't undo each other. */
-export function EditSupplier({ id, start, people }: { id: string; start: SupplierForm; people: { id: string; name: string }[] }) {
+export function EditSupplier({ id, start, people, suggested }: { id: string; start: SupplierForm; people: { id: string; name: string }[]; suggested: Suggested }) {
   const { run, error, busy } = useAction();
   const [open, setOpen] = useState(false);
   const [f, setF] = useState(start);
@@ -120,6 +122,7 @@ export function EditSupplier({ id, start, people }: { id: string; start: Supplie
       <h2 className="text-base font-semibold text-gray-900">Edit details</h2>
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
         {(Object.keys(TEXT) as (keyof typeof TEXT)[]).map(k => <Field key={k} label={TEXT[k]}><input type={k === "contactEmail" ? "email" : "text"} value={f[k]} onChange={set(k)} className={field} /></Field>)}
+        {(Object.keys(SORTING) as (keyof typeof SORTING)[]).map(k => <Field key={k} label={SORTING[k]}><input value={f[k]} list={k === "tags" ? undefined : `s-${k}`} onChange={set(k)} className={field} />{k === "tags" ? suggested.tags.length > 0 && <span className="mt-1 block text-xs text-gray-500">In use: {suggested.tags.slice(0, 12).join(", ")}</span> : <datalist id={`s-${k}`}>{suggested[k].map(v => <option key={v} value={v} />)}</datalist>}</Field>)}
         <Field label="How orders are sent to them"><select value={f.poTransmissionMethod} onChange={set("poTransmissionMethod")} className={field}><option value="EMAIL">Email</option><option value="CXML">cXML, straight to their system</option><option value="MANUAL">Outside the platform</option></select></Field>
         {f.poTransmissionMethod === "CXML" && <Field label="Their cXML address"><input type="url" placeholder="https://" value={f.cxmlEndpoint} onChange={set("cxmlEndpoint")} className={field} /></Field>}
         {people.length > 0 && <Field label="Looked after by (they can edit this supplier)"><select value={f.assignedUserId} onChange={set("assignedUserId")} className={field}><option value="">Nobody in particular</option>{people.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>}

@@ -3,12 +3,15 @@
 import { useState } from "react";
 import { Err, Field, field, primary, secondary, textButton } from "@/components/FormParts";
 import { Warn } from "@/components/IntakeAssistant";
-import { Confirm, Head, Several, card } from "@/components/settings/parts";
+import { Confirm, Head, Several, Tick, card } from "@/components/settings/parts";
 import { TonePill } from "@/components/StatusPill";
 import { useAction } from "@/components/useAction";
+import { StepFlow } from "@/components/StepFlow";
+import { inTurn } from "@/lib/approval-branches";
+import { stepRows } from "@/lib/approval-rule-schema";
 import { STEPS, STEP_KEYS, type StepKey } from "@/lib/settings-words";
 
-type Step = { stepType: StepKey; stepLabel: string | null; approverUserIds: string[]; approverMode: "ANY" | "ALL" };
+type Step = { stepType: StepKey; stepLabel: string | null; approverUserIds: string[]; approverMode: "ANY" | "ALL"; beside: boolean };
 export type Rule = { id: string; name: string; active: boolean; applies: boolean; minAmount: number | null; maxAmount: number | null; category: string | null; department: string | null; steps: Step[] };
 type Who = { id: string; name: string; here: boolean };
 type Shared = { people: Who[]; categories: string[]; departments: string[] };
@@ -20,9 +23,11 @@ function when(r: Pick<Rule, "minAmount" | "maxAmount" | "category" | "department
 }
 function who(s: Step, people: Who[]) {
   const names = s.approverUserIds.flatMap(id => { const p = people.find(x => x.id === id); return p?.here ? [p.name] : []; });
-  if (names.length === 0) return s.stepLabel && s.stepType !== "CUSTOM" ? `${STEPS[s.stepType].label} (${s.stepLabel})` : s.stepType === "CUSTOM" ? "Any Admin" : STEPS[s.stepType].label;
-  return names.length === 1 ? names[0] : `${s.approverMode === "ALL" ? "all of" : "any of"} ${names.join(", ")}`;
+  if (names.length === 0) return s.stepType === "CUSTOM" ? "Any Admin" : STEPS[s.stepType].label;
+  return names.length === 1 ? names[0] : `${s.approverMode === "ALL" ? "All of" : "Any of"} ${names.join(", ")}`;
 }
+/** The steps as they'd be asked, for drawing. */
+const turns = (steps: Step[], people: Who[]) => inTurn(stepRows(steps) as (Step & { sequence: number })[]).map(t => t.map(s => { const by = who(s, people); return s.stepLabel ? { title: s.stepLabel, who: by } : { title: by }; }));
 
 export function Rules({ rules, ...shared }: { rules: Rule[] } & Shared) {
   const { run, error, busy } = useAction();
@@ -44,7 +49,7 @@ export function Rules({ rules, ...shared }: { rules: Rule[] } & Shared) {
                 <div className="min-w-0 flex-1 basis-72">
                   <p className="flex flex-wrap items-center gap-2 text-sm font-medium text-gray-900"><span className="break-words">{r.name}</span>{!r.applies ? <TonePill label="Not used" tone="waiting" /> : !r.active && <TonePill label="Off" tone="quiet" />}</p>
                   <p className="mt-0.5 break-words text-sm text-gray-600">{when(r)}</p>
-                  <p className="mt-0.5 break-words text-sm text-gray-900">{r.steps.length ? r.steps.map(s => who(s, shared.people)).join(", then ").replace(/^./, c => c.toUpperCase()) : "No approval steps"}</p>
+                  {r.steps.length > 0 ? <div className="mt-3"><StepFlow turns={turns(r.steps, shared.people)} /></div> : <p className="mt-0.5 text-sm text-gray-900">No approval steps</p>}
                 </div>
                 <div className="flex items-center gap-4">
                   {rules.length > 1 && <><button disabled={busy || i === 0} onClick={() => move(i, -1)} aria-label={`Move ${r.name} up`} className={textButton}>Up</button><button disabled={busy || i === rules.length - 1} onClick={() => move(i, 1)} aria-label={`Move ${r.name} down`} className={textButton}>Down</button></>}
@@ -69,13 +74,15 @@ export function Rules({ rules, ...shared }: { rules: Rule[] } & Shared) {
   );
 }
 
-const blank = (): Step => ({ stepType: "MANAGER", stepLabel: null, approverUserIds: [], approverMode: "ANY" });
+const blank = (): Step => ({ stepType: "MANAGER", stepLabel: null, approverUserIds: [], approverMode: "ANY", beside: false });
 function RuleForm({ rule, people, categories, departments, onClose }: { rule?: Rule; onClose: () => void } & Shared) {
   const { run, error, setError, busy } = useAction();
   const [f, setF] = useState({ name: rule?.name ?? "", min: rule?.minAmount?.toString() ?? "", max: rule?.maxAmount?.toString() ?? "", category: rule?.category ?? "", department: rule?.department ?? "" });
   // People who have left are dropped on saving, so the rule says what it does.
   const [steps, setSteps] = useState<Step[]>(() => rule?.steps.length ? rule.steps.map(s => ({ ...s, approverUserIds: s.approverUserIds.filter(id => people.some(p => p.id === id && p.here)) })) : [blank()]);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value }), change = (i: number, s: Partial<Step>) => setSteps(steps.map((x, j) => (j === i ? { ...x, ...s } : x)));
+  // What ran beside a removed step doesn't move up beside the one before that.
+  const remove = (i: number) => setSteps(steps.filter((_, j) => j !== i).map((s, j) => (j === i && !steps[i].beside ? { ...s, beside: false } : s)));
   const amount = (s: string) => (s.trim() ? Number(s.replace(/[,\s]/g, "")) : null), pick = (all: string[], now: string) => [...new Set([...(now ? [now] : []), ...all])], here = people.filter(p => p.here);
   async function save(e: { preventDefault: () => void }) {
     e.preventDefault();
@@ -96,7 +103,9 @@ function RuleForm({ rule, people, categories, departments, onClose }: { rule?: R
       <ol className="mt-3 space-y-3">
         {steps.map((s, i) => (
           <li key={i} className="rounded-lg border border-gray-200 p-4">
-            <div className="flex items-end gap-4"><div className="flex-1"><Field label={`Step ${i + 1}`}><select value={s.stepType} onChange={e => change(i, { stepType: e.target.value as StepKey })} className={field}>{STEP_KEYS.map(k => <option key={k} value={k}>{STEPS[k].label}</option>)}</select></Field></div>{steps.length > 1 && <button type="button" aria-label={`Remove step ${i + 1}`} onClick={() => setSteps(steps.filter((_, j) => j !== i))} className={`${textButton} pb-2.5`}>Remove</button>}</div>
+            <div className="flex items-end gap-4"><div className="flex-1"><Field label={`Step ${i + 1}`}><select value={s.stepType} onChange={e => change(i, { stepType: e.target.value as StepKey })} className={field}>{STEP_KEYS.map(k => <option key={k} value={k}>{STEPS[k].label}</option>)}</select></Field></div>{steps.length > 1 && <button type="button" aria-label={`Remove step ${i + 1}`} onClick={() => remove(i)} className={`${textButton} pb-2.5`}>Remove</button>}</div>
+            {i > 0 && <div className="mt-3"><Tick checked={s.beside} onChange={v => change(i, { beside: v })}>Ask at the same time as step {i}, instead of after it</Tick></div>}
+            <div className="mt-3"><Field label="What this step is called (optional)"><input value={s.stepLabel ?? ""} maxLength={80} placeholder="Legal review" onChange={e => change(i, { stepLabel: e.target.value || null })} className={field} /></Field></div>
             {STEPS[s.stepType].note && s.approverUserIds.length === 0 && <p className="mt-1.5 text-sm text-gray-500">{STEPS[s.stepType].note}</p>}
             {s.stepType !== "MANAGER" && <div className="mt-3"><Several label={s.stepType === "CUSTOM" ? "People" : "Only these people (optional)"} add="Add a person" all={here} chosen={s.approverUserIds} onChange={v => change(i, { approverUserIds: v })} /></div>}
             {s.stepType !== "MANAGER" && s.approverUserIds.length > 1 && <fieldset className="mt-3 flex flex-wrap gap-x-6 gap-y-2 text-sm text-gray-900"><legend className="sr-only">How many have to approve</legend>{(["ANY", "ALL"] as const).map(m => <label key={m} className="flex cursor-pointer items-center gap-2"><input type="radio" checked={s.approverMode === m} onChange={() => change(i, { approverMode: m })} className="accent-brand" />{m === "ANY" ? "Any one of them is enough" : "All of them have to approve"}</label>)}</fieldset>}
@@ -104,6 +113,7 @@ function RuleForm({ rule, people, categories, departments, onClose }: { rule?: R
         ))}
       </ol>
       {steps.length < 10 && <button type="button" onClick={() => setSteps([...steps, { ...blank(), stepType: "FINANCE" }])} className={`${textButton} mt-3`}>Add a step</button>}
+      <div className="mt-5 rounded-lg bg-brand-soft p-4"><p className="mb-3 text-sm text-gray-600">How it will run</p><StepFlow turns={turns(steps, people)} /></div>
       <Err>{error}</Err>
       <div className="mt-4 flex flex-wrap gap-2.5"><button disabled={busy} className={primary}>{busy ? "Saving…" : rule ? "Save" : "Add rule"}</button><button type="button" disabled={busy} onClick={onClose} className={secondary}>Cancel</button></div>
     </form>

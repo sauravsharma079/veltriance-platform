@@ -11,6 +11,7 @@ export const KINDS: Record<string, string> = {
   AGENT: "Agents", USER: "People", APPROVAL_RULE: "Approval rules", POLICY: "Policies", BUDGET: "Budgets", CUSTOM_FIELD: "Questions", LOOKUP: "Lists", COA: "Account codes", CATALOG: "Catalogs", INTEGRATION: "Connections", API_CLIENT: "API access", WORKSPACE: "Workspace", LICENSE: "Licence",
 };
 export const ACTIONS: Record<string, string> = { CREATED: "Added", UPDATED: "Changed", DELETED: "Deleted", SUBMITTED: "Submitted", APPROVED: "Approved", REJECTED: "Turned down", SENT: "Sent", CANCELLED: "Cancelled", UPLOADED: "Uploaded" };
+const STEP: Record<string, string> = { MANAGER: "manager", DIRECTOR: "director", PROCUREMENT: "procurement", FINANCE: "finance" };
 const UPLOADS: Record<string, [string, string]> = { USER: ["person", "people"], LOOKUP: ["list value", "list values"], COA: ["account code", "account codes"], CATALOG: ["catalog item", "catalog items"], REQUISITION: ["request", "requests"] };
 
 /** Steps in getting quotes and agreeing a contract that "updated" would hide. */
@@ -49,6 +50,8 @@ export function describe(row: LogRow): string {
     case "AI_READ": return `${who} had AI read an invoice for${what}`;
     case "CREATED": return `${who} created${what}`;
     case "UPDATED": {
+      if (req.details?.fileAdded) return `${who} added the file "${req.details.fileAdded}" to${what}`;
+      if (req.details?.fileRemoved) return `${who} removed the file "${req.details.fileRemoved}" from${what}`;
       const code = req.details?.accountCode as { from?: string; to?: string } | undefined;
       if (code?.to) return `${who} changed the account code of${req.details?.item ? ` "${req.details.item}" on` : ""}${what} to ${code.to}${req.details?.changedOn ? `, by changing it on ${req.details.changedOn}` : ""}`;
       const fields = (req.details?.fields as string[] | undefined) ?? (req.details?.changeOrder ? ["change order"] : undefined);
@@ -59,7 +62,7 @@ export function describe(row: LogRow): string {
       const method = req.details?.method as string | undefined;
       return `${who} sent${what}${method ? ` via ${method}` : ""}${req.details?.isChangeOrder ? ` (change order #${req.details?.changeOrderNumber})` : ""}`;
     }
-    case "APPROVED": return `${who} approved${what}${req.details?.selfApproved ? " themselves, because nobody else could" : ""}${req.details?.step ? ` at ${req.details.step} step` : ""}${req.details?.bankDetailsEnteredBy ? `, including the bank details ${req.details.bankDetailsEnteredBy} entered` : ""}${req.details?.contactEmailChangedBy ? `${req.details?.bankDetailsEnteredBy ? " and" : ", including"} the contact email ${req.details.contactEmailChangedBy} changed` : ""}`;
+    case "APPROVED": return `${who} approved${what}${req.details?.selfApproved ? " themselves, because nobody else could" : ""}${req.details?.review ? ` at the "${req.details.review}" step` : STEP[req.details?.step as string] ? ` at the ${STEP[req.details?.step as string]} step` : ""}${req.details?.bankDetailsEnteredBy ? `, including the bank details ${req.details.bankDetailsEnteredBy} entered` : ""}${req.details?.contactEmailChangedBy ? `${req.details?.bankDetailsEnteredBy ? " and" : ", including"} the contact email ${req.details.contactEmailChangedBy} changed` : ""}`;
     case "REJECTED": return `${who} rejected${what}`;
     case "UPLOADED": return `${who} bulk-uploaded ${req.details?.total ?? ""} row(s) to ${entity.toLowerCase()}`;
     case "SUBMITTED": return `${who} submitted${what}`;
@@ -70,7 +73,7 @@ export function describe(row: LogRow): string {
 }
 
 
-const NAMES: Record<string, string> = { warnPct: "warning percentage", hardStop: "refuse requests over budget", startDate: "first day", endDate: "last day", active: "switched on",  managerId: "manager", costCenter: "cost centre", employeeId: "employee ID", approvalReminderHours: "days before a reminder", approvalEscalationHours: "days before telling someone else" };
+const NAMES: Record<string, string> = { warnPct: "warning percentage", hardStop: "refuse requests over budget", startDate: "first day", endDate: "last day", active: "switched on",  managerId: "manager", costCenter: "cost centre", groupName: "supplier group", employeeId: "employee ID", approvalReminderHours: "days before a reminder", approvalEscalationHours: "days before telling someone else" };
 const say = (v: unknown): string => (v === null || v === undefined || v === "" ? "nothing" : v === true ? "yes" : v === false ? "no" : typeof v === "object" ? "" : ROLES[v as RoleKey]?.label ?? String(v));
 /** What changed, from what to what, where that was recorded. People are kept by id there, so for a manager only the fact is given. */
 export function changes(row: { request: unknown }): string[] {

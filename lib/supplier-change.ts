@@ -26,10 +26,14 @@ const fail = (status: number, error: string) => ({ ok: false as const, status, e
 export const PRIVATE_FIELDS = { bankName: true, bankAccountNumber: true, bankRoutingNumber: true, bankChangedById: true, bankChangedByName: true, bankChangedAt: true, contactChangedById: true, contactChangedByName: true, contactChangedAt: true, contactChangedFrom: true, portalTokenHash: true, customFieldAnswers: true, riskBreakdown: true, onboardingRecommendation: true } satisfies Prisma.SupplierOmit;
 
 const text = (max = 200) => z.string().trim().max(max).nullable().transform(v => v || null).optional();
+/** A list, or words separated by commas as they'd come from a spreadsheet. The same tag in other capitals is the same tag. */
+const tagList = z.union([z.string().transform(t => t.split(/[,;]/)), z.array(z.string())])
+  .transform(all => { const seen = new Map<string, string>(); for (const t of all) { const v = t.trim().replace(/\s+/g, " "); if (v && !seen.has(v.toLowerCase())) seen.set(v.toLowerCase(), v); } return [...seen.values()]; })
+  .pipe(z.array(z.string().max(30, "Keep each tag to 30 characters or fewer")).max(10, "A supplier can have at most 10 tags"));
 export const editSchema = z.object({
   name: z.string().trim().min(1, "A supplier needs a name").max(200).optional(),
   contactEmail: z.union([z.literal(""), z.email("That email address isn't valid")]).nullable().transform(v => v?.toLowerCase() || null).optional(),
-  website: text(), code: text(50), taxId: text(50), dunsNumber: text(50), description: text(2000), tier: text(50), category: text(), subcategory: text(),
+  website: text(), code: text(50), taxId: text(50), dunsNumber: text(50), description: text(2000), tier: text(50), groupName: text(120), costCenter: text(120), tags: tagList.optional(), category: text(), subcategory: text(),
   addressLine1: text(), addressLine2: text(), city: text(), state: text(), postalCode: text(30), country: text(80),
   contactName: text(), contactPhone: text(50), paymentTerms: text(100), diversityStatus: text(), notes: text(4000),
   currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, "Currency is a three-letter code, like INR").optional(),
@@ -48,7 +52,7 @@ export async function editSupplier(opts: { organizationId: string; actor: Actor;
   const d = parsed.data;
   if (!opts.mayEditBank && BANK.some(k => d[k] !== undefined)) return fail(403, "Only Procurement or an Admin can change bank details");
   if (d.assignedUserId && !(await prisma.user.findFirst({ where: { id: d.assignedUserId, organizationId: opts.organizationId }, select: { id: true } }))) return fail(422, "That person isn't in this workspace");
-  const changed = (Object.keys(d) as (keyof typeof d)[]).filter(k => d[k] !== undefined && d[k] !== supplier[k]);
+  const changed = (Object.keys(d) as (keyof typeof d)[]).filter(k => d[k] !== undefined && (k === "tags" ? d.tags!.join("\n") !== supplier.tags.join("\n") : d[k] !== supplier[k]));
   const bank = BANK.some(k => changed.includes(k));
   if (bank && !opts.actor.id) return fail(403, "Only a person in Procurement or an Admin can change bank details");
   if (bank && supplier.status !== "PENDING_APPROVAL") return fail(422, "Bank details can only be changed while a supplier is in review, so that a second person approves them. Send this supplier back to review first");
@@ -80,7 +84,7 @@ export async function editSupplier(opts: { organizationId: string; actor: Actor;
   return { ok: true, supplier: updated };
 }
 
-const createSchema = editSchema.pick({ contactName: true, contactPhone: true, category: true, city: true, country: true, website: true, paymentTerms: true, tier: true, taxId: true, currency: true, contactEmail: true })
+const createSchema = editSchema.pick({ contactName: true, contactPhone: true, category: true, city: true, country: true, website: true, paymentTerms: true, tier: true, groupName: true, costCenter: true, tags: true, taxId: true, currency: true, contactEmail: true })
   .extend({ name: z.string({ error: "A supplier needs a name" }).trim().min(1, "A supplier needs a name").max(200), businessJustification: text(2000) });
 
 /** Adds a supplier who still has to be onboarded and approved. Refuses one that's already on file. */

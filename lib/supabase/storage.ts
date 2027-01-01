@@ -84,3 +84,26 @@ export async function openSupplierDocument(fileUrl: string, folder: string): Pro
   const { data } = await createAdminClient().storage.from(BUCKET).createSignedUrl(path, 60);
   return data?.signedUrl ?? null;
 }
+
+const requestFolder = (o: { organizationId: string; requestId: string }) => `${o.organizationId}/requests/${o.requestId}/`;
+
+export async function storeRequestFile(o: { organizationId: string; requestId: string; bytes: Uint8Array; type: string; ext: string }): Promise<string | null> {
+  await ensureBucket();
+  const path = `${requestFolder(o)}${crypto.randomUUID()}.${o.ext}`;
+  const { error } = await createAdminClient().storage.from(BUCKET).upload(path, o.bytes, { contentType: o.type, upsert: false });
+  if (error) console.error("[request file] not stored:", error.message);
+  return error ? null : path;
+}
+
+/** A one-minute link to a request's file, only if the path belongs to that request. */
+export async function openRequestFile(path: string, o: { organizationId: string; requestId: string }): Promise<string | null> {
+  if (!path.startsWith(requestFolder(o)) || path.includes("..")) return null;
+  const { data } = await createAdminClient().storage.from(BUCKET).createSignedUrl(path, 60);
+  return data?.signedUrl ?? null;
+}
+
+export async function removeRequestFile(path: string, o: { organizationId: string; requestId: string }): Promise<void> {
+  if (!path.startsWith(requestFolder(o)) || path.includes("..")) return;
+  const { error } = await createAdminClient().storage.from(BUCKET).remove([path]);
+  if (error) console.error("[request file] not removed:", error.message);
+}

@@ -15,7 +15,7 @@ import { editSchema } from "@/lib/supplier-change";
 // A list of suppliers from a spreadsheet. It's checked, then waits as a list: no supplier exists until a second person approves it.
 
 export const MAX_ROWS = 2000;
-const COLUMNS = { name: "name", code: "code", taxId: "taxId", category: "category", contactEmail: "contactEmail", contactName: "contactName", contactPhone: "contactPhone", website: "website", addressLine1: "addressLine1", city: "city", state: "state", postalCode: "postalCode", country: "country", tier: "tier", paymentTerms: "paymentTerms", currency: "currency" } as const;
+const COLUMNS = { name: "name", code: "code", taxId: "taxId", category: "category", contactEmail: "contactEmail", contactName: "contactName", contactPhone: "contactPhone", website: "website", addressLine1: "addressLine1", city: "city", state: "state", postalCode: "postalCode", country: "country", tier: "tier", groupName: "groupName", costCenter: "costCenter", tags: "tags", paymentTerms: "paymentTerms", currency: "currency" } as const;
 type Column = keyof typeof COLUMNS;
 export const TEMPLATE = Object.keys(COLUMNS);
 const key = (h: string) => h.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -23,11 +23,11 @@ const key = (h: string) => h.toLowerCase().replace(/[^a-z0-9]/g, "");
 const HEADINGS: Record<string, Column> = {
   ...Object.fromEntries(Object.keys(COLUMNS).map(c => [key(c), c as Column])),
   suppliername: "name", companyname: "name", company: "name", supplier: "name", vendor: "name", vendorname: "name", suppliercode: "code", vendorcode: "code", taxnumber: "taxId", gstin: "taxId", vatnumber: "taxId",
-  email: "contactEmail", contact: "contactName", phone: "contactPhone", address: "addressLine1", postcode: "postalCode", zip: "postalCode", pincode: "postalCode", terms: "paymentTerms",
+  email: "contactEmail", contact: "contactName", phone: "contactPhone", address: "addressLine1", postcode: "postalCode", zip: "postalCode", pincode: "postalCode", terms: "paymentTerms", group: "groupName", suppliergroup: "groupName", parentcompany: "groupName", costcentre: "costCenter", tag: "tags",
 };
 const COUNTRY: Record<string, string> = { uk: "United Kingdom", greatbritain: "United Kingdom", england: "United Kingdom", us: "United States", usa: "United States", unitedstatesofamerica: "United States", deutschland: "Germany", bharat: "India", ...Object.fromEntries(SUPPORTED_COUNTRIES.map(c => [key(c), c])) };
 
-const rowSchema = editSchema.pick({ code: true, taxId: true, category: true, contactEmail: true, contactName: true, contactPhone: true, website: true, addressLine1: true, city: true, state: true, postalCode: true, country: true, tier: true, paymentTerms: true, currency: true })
+const rowSchema = editSchema.pick({ code: true, taxId: true, category: true, contactEmail: true, contactName: true, contactPhone: true, website: true, addressLine1: true, city: true, state: true, postalCode: true, country: true, tier: true, groupName: true, costCenter: true, tags: true, paymentTerms: true, currency: true })
   .extend({ name: z.string({ error: "There's no name" }).trim().min(1, "There's no name").max(200) });
 export type SupplierRow = z.infer<typeof rowSchema> & { line: number };
 export type Checked = { line: number; name: string; result: "new" | "duplicate" | "mistake"; why?: string; row?: SupplierRow };

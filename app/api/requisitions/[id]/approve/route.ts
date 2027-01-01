@@ -10,6 +10,7 @@ import { problem } from "@/lib/errors";
 const actionSchema = z.object({
   decision: z.enum(["APPROVE", "REJECT"]),
   comment: z.string().trim().max(1000).optional(),
+  stepId: z.string().max(100).optional(),
 }).refine(d => d.decision === "APPROVE" || (d.comment ?? "").length >= 3, { message: "Please say why you're rejecting it" });
 
 /** The rules live in lib/requisition-approval.ts so the app, the email link and agents share them. */
@@ -31,7 +32,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
   const r = await decideStep({
     organizationId: organization.id, requisitionId: id, actor: { id: profile.id, name: profile.name, role: profile.role },
-    decision: parsed.data.decision, comment: parsed.data.comment, via: "app", origin: req.nextUrl.origin,
+    decision: parsed.data.decision, comment: parsed.data.comment, stepId: parsed.data.stepId, via: "app", origin: req.nextUrl.origin,
   });
   return NextResponse.json(r.json, { status: r.status });
 }

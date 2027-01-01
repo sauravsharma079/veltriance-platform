@@ -185,6 +185,10 @@ model Supplier {
   website         String?
   description     String?
   tier            String?
+  // How Procurement sorts its suppliers. Each supplier stays its own legal entity; the group is the family it belongs to.
+  groupName       String?
+  costCenter      String?
+  tags            String[]       @default([])
   addressLine1    String?
   addressLine2    String?
   city            String?

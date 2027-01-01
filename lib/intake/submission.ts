@@ -5,7 +5,7 @@ import { codeProblem, codesOf, fromText, workOut, type Codes } from "@/lib/accou
 import { chartsFor, codeColumns, usualCoding } from "@/lib/account-codes-server";
 import { wake } from "@/lib/agents/events";
 import { notifyCurrentApprovers } from "@/lib/approval-notify";
-import { approvalRows, currentManager, STATUS_FOR_STEP } from "@/lib/approval-matrix";
+import { approvalRows, currentManager, statusAt } from "@/lib/approval-matrix";
 import { logAudit } from "@/lib/audit";
 import { isPast, parseRequiredDate } from "@/lib/date-phrase";
 import { startSupplierOnboarding } from "@/lib/intake/onboarding";
@@ -187,7 +187,7 @@ export async function submitRequest(org: Organization, profile: Profile, r: Prep
   const save = (db: Prisma.TransactionClient, requisitionNumber: string) => db.requisition.create({
     data: {
       organizationId: org.id, requisitionNumber, title: d.title, description: d.description, category: d.category, commodity: d.commodity, priority: d.priority,
-      status: steps.length > 0 ? STATUS_FOR_STEP[steps[0].stepType] : RequisitionStatus.APPROVED, intakeSource: d.intakeSource, requestorId: profile.id,
+      status: statusAt(steps), intakeSource: d.intakeSource, requestorId: profile.id,
       businessUnit: d.businessUnit ?? profile.businessUnit, department: d.department ?? profile.department, project: d.project, budget: d.budget, costCenter: d.costCenter ?? profile.costCenter,
       deliveryLocation: d.deliveryLocation, requiredDate: r.requiredDate, currency: d.currency, totalAmount: r.total, taxAmount: r.tax, businessJustification: d.businessJustification,
       policyException: d.policyException || plan.policyException, policyExceptionNote: [d.policyExceptionNote, plan.policyExceptionNote].filter(Boolean).join(" ") || undefined,

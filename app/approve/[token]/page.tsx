@@ -5,7 +5,7 @@ import { request } from "@/lib/request";
 import { CouldntLoad } from "@/components/LoadProblem";
 
 type Data = {
-  organization: string; approver: string; canDecide: boolean; closedReason: string | null;
+  organization: string; approver: string; canDecide: boolean; closedReason: string | null; stepId: string | null; review: string | null;
   requisition: { number: string; title: string; requestor: string; amount: number; currency: string; status: string; category: string | null; department: string | null; justification: string | null; neededBy: string | null; deliveryLocation: string | null; policyException: boolean; policyExceptionNote: string | null; lines: { description: string; quantity: number; amount: string; terms: string[]; unitPrice: number; total: number; supplier: string | null }[] };
 };
 const btn = "text-sm px-5 py-2.5 rounded-lg disabled:opacity-50";
@@ -28,7 +28,7 @@ export default function ApprovePage() {
 
   async function decide(decision: "APPROVE" | "REJECT") {
     setBusy(true);
-    const res = await request(`/api/public/approve/${token}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decision, comment: comment || undefined }) });
+    const res = await request(`/api/public/approve/${token}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decision, comment: comment || undefined, stepId: d?.stepId ?? undefined }) });
     const r = await res.json().catch(() => null);
     setBusy(false);
     if (!res.ok) { setDone({ ok: false, text: r?.error ?? "That didn't work" }); return; }
@@ -66,6 +66,7 @@ export default function ApprovePage() {
 
       {d.canDecide && !done?.ok && (
         <div className="mt-5 space-y-3">
+          {d.review && <p className="text-sm text-gray-700">You&apos;re deciding the <span className="font-medium text-gray-900">{d.review}</span> step. Others are reviewing this request at the same time.</p>}
           {rejecting && <textarea value={comment} onChange={e => setComment(e.target.value)} rows={3} placeholder="Why are you rejecting this? (the requester will see it)" className="w-full text-sm border border-gray-300 rounded-lg px-3 py-2 bg-white" />}
           {!rejecting && <input value={comment} onChange={e => setComment(e.target.value)} placeholder="Optional comment" className="w-full text-sm border border-gray-300 rounded-lg px-3 py-2 bg-white" />}
           <div className="flex gap-3">

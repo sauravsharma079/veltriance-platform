@@ -9,11 +9,20 @@ export function canSeeRequisition(req: { requestorId: string; approvalSteps: Ste
     || req.approvalSteps.some(s => canActOnStep(s, user, req.requestorId) || (!!s.approverId && coveringFor.includes(s.approverId)));
 }
 
-/** The stage being decided now: every step still pending at the lowest sequence (parallel approvers share one). */
+/** The stage being decided now: every step still pending at the lowest sequence (reviews side by side share one). */
 export function currentStage<S extends { sequence: number; status: string }>(steps: S[]): S[] {
   const pending = steps.filter(s => s.status === "PENDING");
   const seq = Math.min(...pending.map(s => s.sequence));
   return pending.filter(s => s.sequence === seq);
+}
+
+/**
+ * The step this person would be deciding, when several reviews are open at once: their own first, then one they're covering,
+ * then one open to their role. An Admin stepping in for someone else comes last.
+ */
+export function stepFor<S extends Step>(stage: S[], user: Person, requestorId: string, coveringFor: string[]): S | undefined {
+  const can = stage.filter(s => canActOnStep(s, user, requestorId));
+  return can.find(s => s.approverId === user.id) ?? stage.find(s => s.approverId && coveringFor.includes(s.approverId)) ?? can.find(s => !s.approverId) ?? can[0];
 }
 
 /** Same rule the approval itself enforces (decideStep), so the buttons show exactly when they'll work. */

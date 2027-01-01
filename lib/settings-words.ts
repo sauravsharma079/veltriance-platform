@@ -35,7 +35,7 @@ export type QuestionType = keyof typeof QUESTION_TYPES;
 export const LISTS: Record<string, { label: string; use: string }> = {
   CATEGORY: { label: "Categories", use: "What people can buy. Used on requests, suppliers, approval rules, policies and budgets." },
   DEPARTMENT: { label: "Departments", use: "Offered when you add people and write approval rules." },
-  COST_CENTER: { label: "Cost centres", use: "Offered on requests." },
+  COST_CENTER: { label: "Cost centres", use: "Offered on requests and suppliers." },
   DELIVERY_ADDRESS: { label: "Delivery addresses", use: "Offered on requests." },
   UNIT_OF_MEASURE: { label: "Units", use: "Your own units, offered next to the standard ones such as each, hour and box." },
   COMMODITY: { label: "Commodity codes", use: "Up to three levels. Requests don't use these yet, but connected systems can read them." },

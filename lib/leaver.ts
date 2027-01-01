@@ -1,4 +1,5 @@
 import { notifyCurrentApprovers } from "@/lib/approval-notify";
+import { branchKey } from "@/lib/approval-branches";
 import { prisma } from "@/lib/prisma";
 import { NOT_DEACTIVATED } from "@/lib/user-status";
 
@@ -10,13 +11,13 @@ import { NOT_DEACTIVATED } from "@/lib/user-status";
 export async function handOverApprovals(opts: { organizationId: string; leaver: { id: string; managerId: string | null }; admin: { id: string } }): Promise<string[]> {
   const steps = await prisma.approvalStep.findMany({
     where: { approverId: opts.leaver.id, status: "PENDING", requisition: { organizationId: opts.organizationId, status: { notIn: ["DRAFT", "REJECTED", "CANCELLED"] } } },
-    select: { id: true, sequence: true, requisitionId: true, requisition: { select: { requestorId: true, approvalSteps: { where: { status: "PENDING" }, select: { id: true, sequence: true, approverId: true } } } } },
+    select: { id: true, sequence: true, stepType: true, stepLabel: true, requisitionId: true, requisition: { select: { requestorId: true, approvalSteps: { where: { status: "PENDING" }, select: { id: true, sequence: true, stepType: true, stepLabel: true, approverId: true } } } } },
   });
   if (steps.length === 0) return [];
   const manager = opts.leaver.managerId ? await prisma.user.findFirst({ where: { id: opts.leaver.managerId, organizationId: opts.organizationId, AND: [NOT_DEACTIVATED, { authId: { not: null } }, { NOT: { authId: { startsWith: "pending_" } } }] }, select: { id: true } }) : null;
   const tell = new Set<string>();
   for (const s of steps) {
-    const beside = s.requisition.approvalSteps.filter(x => x.id !== s.id && x.sequence === s.sequence);
+    const beside = s.requisition.approvalSteps.filter(x => x.id !== s.id && branchKey(x) === branchKey(s));
     const to = [manager?.id, opts.admin.id].find(id => id && id !== s.requisition.requestorId) ?? null;
     // They may already be deciding the same step, and one person is only asked once.
     const already = to !== null && beside.some(x => x.approverId === to);

@@ -1,4 +1,5 @@
 import type { Organization, User } from "@prisma/client";
+import { branchesOf, branchKey } from "@/lib/approval-branches";
 import { prisma } from "@/lib/prisma";
 import { approvalRows, currentManager, nobodyCanApprove, NOBODY_ELSE, SOLE_ADMIN } from "@/lib/approval-matrix";
 import { onboardingPromise, onboardingStart } from "@/lib/intake/onboarding";
@@ -14,15 +15,17 @@ export type Preview = {
   duplicate: { id: string; number: string } | null;
 };
 
+const nameOf = (x: { stepLabel: string | null; stepType: string }) => x.stepLabel || STAGE[x.stepType] || "Approval";
 /** The approvals a request will go through, in words. */
 export async function approvalWords(organizationId: string, rows: ReturnType<typeof approvalRows>): Promise<Preview["steps"]> {
   const people = await prisma.user.findMany({ where: { organizationId, id: { in: rows.flatMap(x => (x.approverId ? [x.approverId] : [])) } }, select: { id: true, name: true } });
   const name = new Map(people.map(p => [p.id, p.name] as const));
   const steps: Preview["steps"] = [];
-  for (const seq of [...new Set(rows.map(x => x.sequence))]) {
-    const group = rows.filter(x => x.sequence === seq), who = [...new Set(group.map(x => (x.approverId && name.get(x.approverId)) || OPEN_TO[x.stepType] || "an approver"))];
+  for (const group of branchesOf(rows)) {
+    const before = rows.find(x => x.sequence === group[0].sequence)!, beside = branchKey(before) !== branchKey(group[0]), who = [...new Set(group.map(x => (x.approverId && name.get(x.approverId)) || OPEN_TO[x.stepType] || "an approver"))];
     const all = group[0].approverMode === "ALL" && who.length > 1;
-    steps.push({ title: group[0].stepLabel || STAGE[group[0].stepType] || "Approval", detail: who.length < 2 ? who[0]?.replace(/^./, c => c.toUpperCase()) : `${who.slice(0, -1).join(", ")} ${all ? "and" : "or"} ${who[who.length - 1]}` });
+    const people = who.length < 2 ? who[0]?.replace(/^./, c => c.toUpperCase()) : `${who.slice(0, -1).join(", ")} ${all ? "and" : "or"} ${who[who.length - 1]}`;
+    steps.push({ title: nameOf(group[0]), detail: beside ? `${people}, at the same time as ${nameOf(before).replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase())}` : people });
   }
   return steps;
 }

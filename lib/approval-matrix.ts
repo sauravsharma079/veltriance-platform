@@ -1,16 +1,22 @@
 import { ApprovalStepType, RequisitionStatus } from "@prisma/client";
+import { arrange, branchesOf, inTurn } from "@/lib/approval-branches";
 import { RULE_MODULES } from "@/lib/approval-rule-schema";
 import { prisma } from "@/lib/prisma";
 import { NOT_DEACTIVATED } from "@/lib/user-status";
 
-/** Single source of truth for "which requisition status does landing on this step type put us in?" */
-export const STATUS_FOR_STEP: Record<ApprovalStepType, RequisitionStatus> = {
+const STATUS_FOR_STEP: Record<ApprovalStepType, RequisitionStatus> = {
   [ApprovalStepType.MANAGER]: RequisitionStatus.MANAGER_APPROVAL,
   [ApprovalStepType.DIRECTOR]: RequisitionStatus.DIRECTOR_APPROVAL,
   [ApprovalStepType.PROCUREMENT]: RequisitionStatus.PROCUREMENT_REVIEW,
   [ApprovalStepType.FINANCE]: RequisitionStatus.FINANCE_APPROVAL,
-  [ApprovalStepType.CUSTOM]: RequisitionStatus.PROCUREMENT_REVIEW,
+  [ApprovalStepType.CUSTOM]: RequisitionStatus.SUBMITTED,
 };
+/** Pure: the status of a request whose next open steps are these. People chosen by name, or several reviews at once, aren't "with" any one team. */
+export function statusAt(steps: { sequence: number; stepType: ApprovalStepType; stepLabel: string | null }[]): RequisitionStatus {
+  const next = inTurn(steps)[0];
+  if (!next) return RequisitionStatus.APPROVED;
+  return branchesOf(next).length > 1 ? RequisitionStatus.SUBMITTED : STATUS_FOR_STEP[next[0].stepType];
+}
 
 export type ApprovalStepDef = {
   stepType: ApprovalStepType;
@@ -42,7 +48,7 @@ export async function resolveApprovalSteps(
 ): Promise<ApprovalStepDef[]> {
   const rules = await prisma.approvalRule.findMany({
     where: { organizationId, active: true, module: { in: RULE_MODULES } },
-    include: { steps: { orderBy: { sequence: "asc" } } },
+    include: { steps: { orderBy: [{ sequence: "asc" }, { stepLabel: "asc" }] } },
     orderBy: [{ priority: "asc" }, { createdAt: "asc" }],
   });
 
@@ -60,14 +66,14 @@ export async function resolveApprovalSteps(
       // to whoever handles that kind of step.
       const named = rule.steps.flatMap(s => [...s.approverUserIds, ...(s.assignedUserId ? [s.assignedUserId] : [])]);
       const here = new Set(named.length ? (await prisma.user.findMany({ where: { organizationId, id: { in: named }, ...NOT_DEACTIVATED }, select: { id: true } })).map(u => u.id) : []);
-      return rule.steps.map((s, i) => ({
+      return arrange(rule.steps.map(s => ({
         stepType: s.stepType,
         stepLabel: s.stepLabel,
-        sequence: i + 1,
+        sequence: s.sequence,
         assignedUserId: s.assignedUserId && here.has(s.assignedUserId) ? s.assignedUserId : null,
         approverUserIds: s.approverUserIds.filter(id => here.has(id)),
         approverMode: (s.approverMode === "ALL" ? "ALL" : "ANY") as "ANY" | "ALL",
-      }));
+      })));
     }
   }
 
@@ -131,20 +137,21 @@ export async function currentManager(managerId: string | null): Promise<string |
 
 /**
  * The approvals to save for a request. A step with named approvers becomes one row for each of them sharing a sequence
- * number; approverMode says whether any one of them is enough. A manager step goes to the requester's own manager. Whoever
+ * number; approverMode says whether any one of them is enough. Steps that share a position keep sharing it. A manager step goes to the requester's own manager. Whoever
  * made the request is left out: if nobody else is named, the step goes to whoever handles that kind of step.
  */
 export function approvalRows(steps: ApprovalStepDef[], managerId: string | null, requestorId: string) {
   const other = (id: string | null) => (id === requestorId ? null : id);
-  return steps.flatMap((s, i) => {
-    const row = { stepType: s.stepType, stepLabel: s.stepLabel, sequence: i + 1, approverMode: s.approverMode };
+  const at = [...new Set(steps.map(s => s.sequence))].sort((a, b) => a - b);
+  return steps.flatMap(s => {
+    const row = { stepType: s.stepType, stepLabel: s.stepLabel, sequence: at.indexOf(s.sequence) + 1, approverMode: s.approverMode };
     const named = s.approverUserIds.filter(id => id !== requestorId);
     if (named.length > 0) return named.map(approverId => ({ ...row, approverId }));
     return [{ ...row, approverId: s.stepType === ApprovalStepType.MANAGER ? other(s.assignedUserId) ?? other(managerId) : other(s.assignedUserId) }];
   });
 }
 
-type OpenStep = { stepType: ApprovalStepType; approverId: string | null };
+type OpenStep = { stepType: ApprovalStepType; approverId: string | null; stepLabel?: string | null; sequence?: number };
 type Other = { id: string; role: string };
 /** Everyone but the requester who can sign in today. */
 const othersHere = (organizationId: string, requestorId: string): Promise<Other[]> =>
@@ -159,8 +166,10 @@ export async function nobodyCanApprove(organizationId: string, requestorId: stri
 
 /** Pure. The steps of the current stage that nobody else can decide. Where any one approver is enough, one other person who can is enough too. */
 export function leftToRequester<S extends OpenStep & { approverMode: string }>(stage: S[], others: Other[], requestorId: string): S[] {
-  const alone = stage.filter(s => !others.some(u => canActOnStep(s, u, requestorId)));
-  return stage[0]?.approverMode === "ALL" || alone.length === stage.length ? alone : [];
+  return branchesOf(stage).flatMap(review => {
+    const alone = review.filter(s => !others.some(u => canActOnStep(s, u, requestorId)));
+    return review[0].approverMode === "ALL" || alone.length === review.length ? alone : [];
+  });
 }
 
 /**

@@ -1,3 +1,4 @@
+import { branchesOf } from "@/lib/approval-branches";
 import { prisma } from "@/lib/prisma";
 import { hasModule } from "@/lib/licensing";
 import { requestBrief } from "@/lib/request-brief";
@@ -46,25 +47,28 @@ async function currentGroup(requisitionId: string) {
 }
 
 /** Everyone who can act on this group's steps and should hear about it — plus the delegate of anyone who's out of office. */
-export async function groupRecipients(req: { organizationId: string; requestor: { id: string; managerId: string | null } }, steps: { stepType: string; approverId: string | null }[]): Promise<Person[]> {
+export async function groupRecipients(req: { organizationId: string; requestor: { id: string; managerId: string | null } }, steps: { stepType: string; approverId: string | null; stepLabel?: string | null; sequence?: number }[]): Promise<Person[]> {
   const found = new Map<string, Person>();
-  const add = (u: (Person & { delegateId?: string | null; outOfOfficeUntil?: Date | null }) | null | undefined) => { if (u) found.set(u.id, { id: u.id, name: u.name, email: u.email }); };
+  const add = (u: Person | null | undefined) => { if (u) found.set(u.id, { id: u.id, name: u.name, email: u.email }); };
   const org = req.organizationId;
-  const byRole = (roles: string[], take = 5) => prisma.user.findMany({ where: { organizationId: org, id: { not: req.requestor.id }, role: { in: roles as never }, ...signedIn }, select: { id: true, name: true, email: true, delegateId: true, outOfOfficeUntil: true }, take, orderBy: { name: "asc" } });
+  const byRole = (roles: string[], take = 5) => prisma.user.findMany({ where: { organizationId: org, id: { not: req.requestor.id }, role: { in: roles as never }, ...signedIn }, select: { id: true, name: true, email: true }, take, orderBy: { name: "asc" } });
 
-  for (const s of steps) {
-    if (s.approverId) { add(await prisma.user.findFirst({ where: { id: s.approverId, organizationId: org, ...signedIn }, select: { id: true, name: true, email: true, delegateId: true, outOfOfficeUntil: true } })); continue; }
-    if (s.stepType === "MANAGER") {
-      const mgr = req.requestor.managerId ? await prisma.user.findFirst({ where: { id: req.requestor.managerId, organizationId: org, ...signedIn }, select: { id: true, name: true, email: true, delegateId: true, outOfOfficeUntil: true } }) : null;
-      if (mgr) add(mgr); else (await byRole(["APPROVER"])).forEach(add);
-      if (!mgr && found.size === 0) (await byRole(["PROCUREMENT", "ADMIN"])).forEach(add);
-    } else if (s.stepType === "DIRECTOR" || s.stepType === "PROCUREMENT") {
-      const ps = await byRole(["PROCUREMENT"]); (ps.length ? ps : await byRole(["ADMIN"])).forEach(add);
-    } else (await byRole(["ADMIN"])).forEach(add);
+  for (const review of branchesOf(steps)) {
+    const asked = new Map<string, Person>(), ask = (u: Person | null | undefined) => { if (u && u.id !== req.requestor.id) asked.set(u.id, u); };
+    for (const s of review) {
+      if (s.approverId) { ask(await prisma.user.findFirst({ where: { id: s.approverId, organizationId: org, ...signedIn }, select: { id: true, name: true, email: true } })); continue; }
+      if (s.stepType === "MANAGER") {
+        const mgr = req.requestor.managerId ? await prisma.user.findFirst({ where: { id: req.requestor.managerId, organizationId: org, ...signedIn }, select: { id: true, name: true, email: true } }) : null;
+        if (mgr) ask(mgr); else (await byRole(["APPROVER"])).forEach(ask);
+        if (!mgr && asked.size === 0) (await byRole(["PROCUREMENT", "ADMIN"])).forEach(ask);
+      } else if (s.stepType === "DIRECTOR" || s.stepType === "PROCUREMENT") {
+        const ps = await byRole(["PROCUREMENT"]); (ps.length ? ps : await byRole(["ADMIN"])).forEach(ask);
+      } else (await byRole(["ADMIN"])).forEach(ask);
+    }
+    // The person named may not have signed in yet. An Admin can decide any step, so they hear about it instead.
+    if (asked.size === 0) (await byRole(["ADMIN"])).forEach(ask);
+    asked.forEach(add);
   }
-  found.delete(req.requestor.id);
-  // The person named may not have signed in yet. An Admin can decide any step, so they hear about it instead.
-  if (found.size === 0) (await byRole(["ADMIN"])).forEach(add);
   // Out of office: the delegate hears about it too (and may decide it).
   const now = new Date();
   for (const id of [...found.keys()]) {

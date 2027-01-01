@@ -96,7 +96,7 @@ type FactInput = {
   endingContracts: { title: string; endDate: Date }[];
   links: { requests: string; orders: string };
 };
-const STEP: Record<string, string> = { SUBMITTED: "waiting to start approval", MANAGER_APPROVAL: "with managers", DIRECTOR_APPROVAL: "with directors", PROCUREMENT_REVIEW: "with Procurement", FINANCE_APPROVAL: "with Finance" };
+const STEP: Record<string, string> = { SUBMITTED: "with named reviewers", MANAGER_APPROVAL: "with managers", DIRECTOR_APPROVAL: "with directors", PROCUREMENT_REVIEW: "with Procurement", FINANCE_APPROVAL: "with Finance" };
 
 /** The few things worth saying out loud, most costly first. Empty when nothing stands out. */
 export function standsOut(f: FactInput): Fact[] {

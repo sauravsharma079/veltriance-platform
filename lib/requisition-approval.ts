@@ -2,7 +2,8 @@ import { Prisma, RequisitionStatus } from "@prisma/client";
 import { codeFromRequest } from "@/lib/account-codes-server";
 import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
-import { canActOnStep, soleAdminSteps, STATUS_FOR_STEP } from "@/lib/approval-matrix";
+import { canActOnStep, soleAdminSteps, statusAt } from "@/lib/approval-matrix";
+import { stepFor } from "@/lib/requisition-access";
 import { dueDate, inOrder, LINE_ORDER } from "@/lib/lines";
 import { withNumber } from "@/lib/numbering";
 import { sendPurchaseOrder } from "@/lib/po-send";
@@ -26,6 +27,8 @@ export async function decideStep(opts: {
   organizationId: string; requisitionId: string; actor: Actor;
   decision: "APPROVE" | "REJECT"; comment?: string; via?: "app" | "email";
   origin?: string;
+  /** The step being answered, when whoever asks knows. */
+  stepId?: string;
 }): Promise<Result> {
   const { organizationId, requisitionId: id, actor, decision } = opts;
   const requisition = await prisma.requisition.findUnique({
@@ -34,7 +37,7 @@ export async function decideStep(opts: {
   });
   if (!requisition || requisition.organizationId !== organizationId) return { status: 404, json: { error: "Not found" } };
 
-  // Steps sharing a sequence number are a parallel group; "current" is the lowest sequence with anything pending.
+  // Steps sharing a sequence number are open together; "current" is the lowest sequence with anything pending.
   const pending = requisition.approvalSteps.filter(s => s.status === "PENDING");
   if (pending.length === 0) return { status: 400, json: { error: "This request has already been decided. Reload the page to see the outcome." } };
   const currentSequence = Math.min(...pending.map(s => s.sequence));
@@ -45,49 +48,54 @@ export async function decideStep(opts: {
 
   // Someone may act on their own step — or on one belonging to a colleague who is out of office and named them.
   const delegators = await activeDelegators(actor.id);
-  const myStep = alone[0] ?? currentGroup.find(s => canActOnStep(s, actor, requisition.requestorId)) ?? currentGroup.find(s => s.approverId && delegators.includes(s.approverId));
+  // With reviews side by side, the page says which one it's for, so an answer never lands on a different one.
+  const choice = opts.stepId ? currentGroup.filter(s => s.id === opts.stepId) : currentGroup;
+  if (choice.length === 0) return { status: 409, json: { error: "This step has just been decided. Reload the page to see where the request is." } };
+  const myStep = alone.find(s => choice.includes(s)) ?? stepFor(choice, actor, requisition.requestorId, delegators);
   if (!myStep) return { status: 403, json: { error: "You're not authorized to act on this approval step" } };
   const onBehalfOf = !selfApproved && myStep.approverId && myStep.approverId !== actor.id && delegators.includes(myStep.approverId) && !canActOnStep(myStep, actor, requisition.requestorId) ? myStep.approverId : null;
   const note = [opts.comment?.trim(), onBehalfOf ? "(decided as delegate while the approver was out of office)" : "", opts.via === "email" ? "(via email link)" : ""].filter(Boolean).join(" ");
 
-  // Claim the decision first. If two people (or an email click and an app click) decide at the same
-  // instant, exactly one wins and the other is told, rather than both being applied.
-  const claimed = await prisma.approvalStep.updateMany({
-    where: { id: myStep.id, status: "PENDING" },
-    data: { status: decision === "REJECT" ? "REJECTED" : "APPROVED", comment: note || null, decidedAt: new Date(), approverId: actor.id },
+  // One decision on a request at a time. Two people can answer at the same instant: on the same step exactly one counts and
+  // the other is told, and on the last two reviews exactly one of them sees that nothing is left and moves the request on.
+  const outcome = await prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM "Requisition" WHERE id = ${id} FOR UPDATE`;
+    const claimed = await tx.approvalStep.updateMany({
+      where: { id: myStep.id, status: "PENDING" },
+      data: { status: decision === "REJECT" ? "REJECTED" : "APPROVED", comment: note || null, decidedAt: new Date(), approverId: actor.id },
+    });
+    if (claimed.count === 0) return null;
+    if (decision === "REJECT") {
+      // A single veto kills the requisition, whatever else is still open.
+      await tx.approvalStep.updateMany({ where: { requisitionId: id, status: "PENDING" }, data: { status: "SKIPPED" } });
+      await tx.requisition.update({ where: { id }, data: { status: "REJECTED" } });
+      return { status: RequisitionStatus.REJECTED, waitingOn: 0, left: 0 };
+    }
+    // Where one answer is enough, the others asked on this same review needn't answer. Reviews beside it still do.
+    if (myStep.approverMode !== "ALL") await tx.approvalStep.updateMany({ where: { requisitionId: id, status: "PENDING", sequence: myStep.sequence, stepType: myStep.stepType, stepLabel: myStep.stepLabel }, data: { status: "SKIPPED" } });
+    const left = await tx.approvalStep.findMany({ where: { requisitionId: id, status: "PENDING" }, orderBy: { sequence: "asc" }, select: { sequence: true, stepType: true, stepLabel: true } }), status = statusAt(left);
+    await tx.requisition.update({ where: { id }, data: { status } });
+    return { status, waitingOn: left.filter(s => s.sequence === myStep.sequence).length, left: left.length };
   });
-  if (claimed.count === 0) return { status: 409, json: { error: "This approval was just decided by someone else." } };
+  if (!outcome) return { status: 409, json: { error: "This approval was just decided by someone else." } };
 
   const audit = (action: "APPROVED" | "REJECTED", details: Record<string, unknown>) =>
     logAudit({ organizationId, userId: actor.id, userName: actor.name, action, entity: "REQUISITION", entityId: id, entityLabel: requisition.requisitionNumber, details: { ...details, via: opts.via ?? "app", ...(onBehalfOf && { onBehalfOf }), ...(selfApproved && { selfApproved: true }) } });
 
   if (decision === "REJECT") {
-    // A single veto kills the requisition regardless of ANY/ALL mode.
-    await prisma.$transaction([
-      prisma.approvalStep.updateMany({ where: { requisitionId: id, status: "PENDING" }, data: { status: "SKIPPED" } }),
-      prisma.requisition.update({ where: { id }, data: { status: "REJECTED" } }),
-    ]);
     await dropUnsentOrders(id, `Not approved by ${actor.name}${opts.comment ? `: ${opts.comment}` : ""}`);
     await audit("REJECTED", { comment: opts.comment });
     await tellRequester(requisition, "rejected", { by: actor.name, comment: opts.comment });
     return { status: 200, json: { status: "REJECTED" } };
   }
 
-  const others = currentGroup.filter(s => s.id !== myStep.id);
-  if (myStep.approverMode === "ALL" && others.length > 0) {
-    // ALL mode: wait for the rest of the group before the requisition moves on.
-    await audit("APPROVED", { comment: opts.comment, step: myStep.stepType, waitingOn: others.length });
-    return { status: 200, json: { status: requisition.status, waitingOn: others.length } };
+  const newStatus = outcome.status, fullyApproved = outcome.left === 0, step = { step: myStep.stepType, ...(myStep.stepLabel && { review: myStep.stepLabel }) };
+  if (outcome.waitingOn > 0) {
+    // Others at this position still have to answer. They were asked when it opened, so nobody is told again.
+    await audit("APPROVED", { comment: opts.comment, ...step, waitingOn: outcome.waitingOn });
+    return { status: 200, json: { status: newStatus, waitingOn: outcome.waitingOn } };
   }
-
-  const nextGroup = requisition.approvalSteps.filter(s => s.sequence === currentSequence + 1);
-  const fullyApproved = nextGroup.length === 0;
-  const newStatus = fullyApproved ? RequisitionStatus.APPROVED : STATUS_FOR_STEP[nextGroup[0].stepType];
-  await prisma.$transaction([
-    ...(others.length > 0 ? [prisma.approvalStep.updateMany({ where: { id: { in: others.map(s => s.id) } }, data: { status: "SKIPPED" } })] : []),
-    prisma.requisition.update({ where: { id }, data: { status: newStatus } }),
-  ]);
-  await audit("APPROVED", { comment: opts.comment, step: myStep.stepType, fullyApproved });
+  await audit("APPROVED", { comment: opts.comment, ...step, fullyApproved });
 
   if (!fullyApproved) {
     // Push the next approver(s) their request straight away.

@@ -17,6 +17,7 @@ import { canEditSupplier, orderScopeFor } from "@/lib/permissions";
 import { WITH_APPROVAL } from "@/lib/order-approval";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/supabase/server";
+import { sortingInUse } from "@/lib/supplier-table";
 import { supplierHeadline, supplierJourney } from "@/lib/supplier-journey";
 import { DOMAIN_WEIGHTS, type RiskBreakdown } from "@/lib/supplier-risk";
 import { otherApprovers } from "@/lib/supplier-approval";
@@ -67,13 +68,14 @@ export default async function SupplierPage({ params }: { params: Promise<{ id: s
   const open = findings.filter(f => f.status !== "CLOSED"), closed = findings.length - open.length;
   const account = bankAccount(s, s.onboardingProfile), shownAccount = account && `${account.name ?? "Account"}, ending ${account.number.slice(-4)}`;
   const details = ([
-    ["Category", [s.category, s.subcategory].filter(Boolean).join(", ")], ["Tier", s.tier], ["Address", [s.addressLine1, s.addressLine2, s.city, s.state, s.postalCode, s.country].filter(Boolean).join(", ")], ["Website", s.website],
+    ["Category", [s.category, s.subcategory].filter(Boolean).join(", ")], ["Tier", s.tier], ["Group", s.groupName], ["Cost centre", s.costCenter], ["Tags", s.tags.join(", ")], ["Address", [s.addressLine1, s.addressLine2, s.city, s.state, s.postalCode, s.country].filter(Boolean).join(", ")], ["Website", s.website],
     ["Payment terms", s.paymentTerms], ["Currency", s.currency], ["Orders are sent by", { EMAIL: "Email", CXML: "cXML", MANUAL: "Hand, outside the platform" }[s.poTransmissionMethod ?? "EMAIL"]], ["Looked after by", s.assignedUser?.name],
     ...(rights.insight ? [["Legal name", s.onboardingProfile?.legalName], ["Tax ID", s.taxId ?? s.onboardingProfile?.gstNumber ?? s.onboardingProfile?.taxIdValue ?? s.onboardingProfile?.panNumber]] : []),
     ...(manage ? [["Bank account", shownAccount], ["In the ERP", s.erpSyncStatus === "SYNCED" ? `Yes${s.erpSupplierId ? `, as ${s.erpSupplierId}` : ""}` : s.erpSyncStatus === "FAILED" ? "The last attempt failed" : null]] : []),
     ["On-time delivery", s.onTimeDelivery != null ? `${Math.round(s.onTimeDelivery)}%` : null], ["Why we need them", s.businessJustification],
   ] as [string, string | null | undefined][]).filter(([, v]) => v);
-  const form = Object.fromEntries(["name", "category", "contactName", "contactEmail", "contactPhone", "website", "addressLine1", "addressLine2", "city", "state", "postalCode", "country", "taxId", "tier", "paymentTerms", "currency", "cxmlEndpoint", "assignedUserId"].map(k => [k, (s[k as keyof typeof s] as string | null) ?? ""]));
+  const form = Object.fromEntries(["name", "category", "contactName", "contactEmail", "contactPhone", "website", "addressLine1", "addressLine2", "city", "state", "postalCode", "country", "taxId", "tier", "groupName", "costCenter", "paymentTerms", "currency", "cxmlEndpoint", "assignedUserId"].map(k => [k, (s[k as keyof typeof s] as string | null) ?? ""]).concat([["tags", s.tags.join(", ")]]));
+  const suggested = await sortingInUse(organization.id);
 
   return (
     <div className="max-w-6xl px-4 py-8 md:px-8">
@@ -196,7 +198,7 @@ export default async function SupplierPage({ params }: { params: Promise<{ id: s
 
           {rights.edit && (
             <div className="flex flex-wrap items-start gap-2.5">
-              <EditSupplier id={s.id} people={people} start={{ ...form, poTransmissionMethod: s.poTransmissionMethod ?? "EMAIL", preferred: s.preferred } as SupplierForm} />
+              <EditSupplier id={s.id} people={people} suggested={suggested} start={{ ...form, poTransmissionMethod: s.poTransmissionMethod ?? "EMAIL", preferred: s.preferred } as SupplierForm} />
               {erp > 0 && s.status === "ACTIVE" && <SyncSupplier id={s.id} synced={s.erpSyncStatus === "SYNCED"} />}
               {manage && !pending && <SupplierStanding id={s.id} name={s.name} status={s.status} approvedBefore={s.onboardingStage === "ACTIVE"} sanctions={s.sanctionsConfirmed} openOrders={openOrders} />}
             </div>

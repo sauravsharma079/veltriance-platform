@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { codesOf, fromText, workOut, type Coded } from "@/lib/account-codes";
 import { chartsFor, codeColumns, usualCoding } from "@/lib/account-codes-server";
 import { logAudit } from "@/lib/audit";
-import { approvalRows, currentManager, STATUS_FOR_STEP } from "@/lib/approval-matrix";
+import { approvalRows, currentManager, statusAt } from "@/lib/approval-matrix";
 import { NEW_SUPPLIER, newSupplierOn, unanswered, type Answers } from "@/lib/intake/answers";
 import { questionsFor } from "@/lib/intake/questions";
 import { newSupplierProblem, refusal } from "@/lib/intake/supplier";
@@ -50,7 +50,7 @@ export async function submitDraft(opts: {
   });
   if (plan.decision.blocked) return no(plan.decision.blocked, 422, "BUDGET_BLOCKED");
   const approvalSteps = plan.decision.steps;
-  const newStatus = approvalSteps.length > 0 ? STATUS_FOR_STEP[approvalSteps[0].stepType] : RequisitionStatus.APPROVED;
+  const newStatus = statusAt(approvalSteps);
 
   const managerId = await currentManager(requester.managerId);
   const claimed = await prisma.requisition.updateMany({ where: { id, status: "DRAFT" }, data: { status: newStatus, submittedAt: new Date() } });

@@ -84,13 +84,13 @@ async function PeopleTab({ org, me }: { org: Workspace; me: string }) {
 
 async function RulesTab({ org }: { org: Workspace }) {
   const [rules, users, categories, departments] = await Promise.all([
-    prisma.approvalRule.findMany({ where: { organizationId: org.id }, orderBy: [{ priority: "asc" }, { createdAt: "asc" }], include: { steps: { orderBy: { sequence: "asc" } } } }),
+    prisma.approvalRule.findMany({ where: { organizationId: org.id }, orderBy: [{ priority: "asc" }, { createdAt: "asc" }], include: { steps: { orderBy: [{ sequence: "asc" }, { stepLabel: "asc" }] } } }),
     prisma.user.findMany({ where: { organizationId: org.id }, orderBy: { name: "asc" }, select: { id: true, name: true, department: true, inviteStatus: true } }),
     labels(org.id, "CATEGORY"), labels(org.id, "DEPARTMENT"),
   ]);
   return <Rules people={users.map(u => ({ id: u.id, name: u.name, here: u.inviteStatus !== "INACTIVE" }))} categories={categories} departments={[...new Set([...departments, ...users.flatMap(u => (u.department ? [u.department] : []))])]}
     rules={rules.map(r => ({ id: r.id, name: r.name, active: r.active, applies: RULE_MODULES.includes(r.module), minAmount: r.minAmount === null ? null : Number(r.minAmount), maxAmount: r.maxAmount === null ? null : Number(r.maxAmount), category: r.category, department: r.department,
-      steps: r.steps.map(s => ({ stepType: s.stepType as StepKey, stepLabel: s.stepLabel, approverUserIds: s.approverUserIds.length ? s.approverUserIds : s.assignedUserId ? [s.assignedUserId] : [], approverMode: s.approverMode === "ALL" ? "ALL" as const : "ANY" as const })) }))} />;
+      steps: r.steps.map((s, i) => ({ beside: i > 0 && s.sequence === r.steps[i - 1].sequence, stepType: s.stepType as StepKey, stepLabel: s.stepLabel, approverUserIds: s.approverUserIds.length ? s.approverUserIds : s.assignedUserId ? [s.assignedUserId] : [], approverMode: s.approverMode === "ALL" ? "ALL" as const : "ANY" as const })) }))} />;
 }
 
 async function QuestionsTab({ org }: { org: Workspace }) {

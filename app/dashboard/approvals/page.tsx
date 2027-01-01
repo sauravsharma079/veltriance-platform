@@ -97,7 +97,7 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
                           </ul>
                           {opened.lineItems.length > 5 && <p className="mt-2 text-sm text-gray-500">And {opened.lineItems.length - 5} more.</p>}
                           {facts.length > 0 && <Facts facts={facts} />}
-                          <DecisionForm key={s.id} url={`/api/requisitions/${r.id}/approve`} />
+                          <DecisionForm key={s.id} stepId={s.id} url={`/api/requisitions/${r.id}/approve`} />
                           <Link href={`/dashboard/requisitions/${r.id}`} className="mt-4 inline-block text-sm font-medium text-brand underline-offset-2 hover:underline">Open the full request, {r.requisitionNumber}</Link>
                         </div>
                       )}

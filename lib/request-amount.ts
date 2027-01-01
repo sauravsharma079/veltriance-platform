@@ -5,7 +5,7 @@ import { fromRequest } from "@/lib/lines";
 
 type Bought = { description: string; quantity: unknown; unitPrice: unknown; lineTotal: unknown; unit?: string | null; pricingType?: string | null };
 type Order = { status: string; totalAmount: unknown; taxAmount?: unknown; currency: string; _count: { lineItems: number } };
-export type Award = { supplier: string; /** Not approved as a supplier yet, which is what the order is waiting for. */ onboarding: boolean; amount: number; currency: string; lines: Bought[] };
+export type Award = { supplierId?: string | null; supplier: string; /** Not approved as a supplier yet, which is what the order is waiting for. */ onboarding: boolean; amount: number; currency: string; lines: Bought[] };
 type Request = { totalAmount: unknown; taxAmount?: unknown; currency: string; sourcingEventId: string | null; purchaseOrders: Order[]; _count: { lineItems: number } };
 export type PriceNow = { amount: number; tax: number; currency: string; from: "request" | "quote" | "orders" };
 
