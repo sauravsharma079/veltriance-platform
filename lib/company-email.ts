@@ -19,3 +19,13 @@ export function nameFromDomain(domain: string): string {
   if (parts.length > 1 && /^(com?|org|net|ac|gov|edu|ltd|plc|nhs|gob|govt)$/.test(parts[parts.length - 1])) parts.pop();
   return parts[parts.length - 1].slice(0, 26);
 }
+
+/** The company a workspace belongs to, going by its people: the domain most of them share, or the earliest person's when it's a tie.
+ *  Personal mailboxes don't count, and a few guests from elsewhere don't make it theirs. Give the emails oldest first. */
+export function homeDomain(emails: string[]): string | null {
+  const count = new Map<string, number>();
+  for (const e of emails) { const c = companyDomain(e); if (c.ok) count.set(c.domain, (count.get(c.domain) ?? 0) + 1); }
+  let best: string | null = null;
+  for (const [domain, n] of count) if (best === null || n > count.get(best)!) best = domain;
+  return best;
+}

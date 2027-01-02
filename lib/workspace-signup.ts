@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "crypto";
 import { prisma } from "@/lib/prisma";
-import { companyDomain, nameFromDomain } from "@/lib/company-email";
+import { companyDomain, homeDomain, nameFromDomain } from "@/lib/company-email";
 import { sendEmail } from "@/lib/email";
 import { errorDetail } from "@/lib/errors";
 import { day } from "@/lib/format";
@@ -45,8 +45,14 @@ export async function askForWorkspace(o: { companyName: string; personName: stri
 
 async function alreadyHere(email: string, domain: string): Promise<"person" | { name: string; admins: string } | null> {
   if (await emailTaken(email)) return "person";
-  const org = await prisma.organization.findUnique({ where: { emailDomain: domain }, select: { name: true, users: { where: { role: "ADMIN", NOT: { inviteStatus: "INACTIVE" } }, select: { name: true }, take: 3, orderBy: { createdAt: "asc" } } } });
-  return org && { name: org.name, admins: org.users.map(u => u.name).join(" or ") };
+  const people = { where: { NOT: { inviteStatus: "INACTIVE" } }, select: { name: true, email: true, role: true }, orderBy: { createdAt: "asc" } } as const;
+  const org = await prisma.organization.findUnique({ where: { emailDomain: domain }, select: { name: true, users: people } })
+    // Workspaces from before sign-up asked for a company address have no domain on record, so their people show whose they are.
+    ?? (await prisma.organization.findMany({
+      where: { emailDomain: null, users: { some: { email: { endsWith: `@${domain}`, mode: "insensitive" }, NOT: { inviteStatus: "INACTIVE" } } } },
+      select: { name: true, users: people }, orderBy: { createdAt: "asc" },
+    })).find(o => homeDomain(o.users.map(u => u.email)) === domain);
+  return org ? { name: org.name, admins: org.users.filter(u => u.role === "ADMIN").slice(0, 3).map(u => u.name).join(" or ") } : null;
 }
 
 /** What the link is for, or null when it's wrong, used or too old. */

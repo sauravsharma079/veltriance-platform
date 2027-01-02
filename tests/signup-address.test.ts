@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { companyDomain, nameFromDomain } from "../lib/company-email";
+import { companyDomain, homeDomain, nameFromDomain } from "../lib/company-email";
 import { isAppPage, MENU } from "../lib/nav";
 import { isReservedSlug, isValidSlug } from "../lib/tenant";
 import { areaOfPage, recordOfPage } from "../lib/assistant/areas";
@@ -11,6 +11,15 @@ test("only a company's own email address can open a workspace", () => {
   for (const e of ["a@mailinator.com", "a@x.yopmail.com"]) { const r = companyDomain(e); assert.ok(r.ok === false && /temporary/.test(r.error), e); }
   for (const e of ["a@", "a", "a@acme", "a@-acme.com", "a@acme..com"]) assert.equal(companyDomain(e).ok, false, e);
   for (const [e, d] of [["Jane@Acme.com", "acme.com"], ["j@eu.acme.co.uk", "eu.acme.co.uk"], ["j@live.acme.com", "live.acme.com"], ["j@outlookadvisers.com", "outlookadvisers.com"], ["j@veltriance.com", "veltriance.com"]]) assert.deepEqual(companyDomain(e), { ok: true, domain: d });
+});
+
+test("an older workspace belongs to the company most of its people are from", () => {
+  assert.equal(homeDomain(["a@Acme.com"]), "acme.com");
+  assert.equal(homeDomain(["guest@adviser.com", "a@acme.com", "b@acme.com"]), "acme.com"); // a guest was first
+  assert.equal(homeDomain(["a@acme.com", "guest@adviser.com"]), "acme.com"); // a tie goes to the earliest
+  assert.equal(homeDomain(["x@gmail.com", "y@gmail.com", "a@acme.com"]), "acme.com"); // personal mailboxes don't count
+  assert.equal(homeDomain(["x@gmail.com"]), null);
+  assert.equal(homeDomain([]), null);
 });
 
 test("a workspace is named after its company's domain", () => {
