@@ -7,15 +7,16 @@ import { AskToAgree, CancelOrder, ChangeOrder, PriceOrder, ReceiveGoods, SendOrd
 import { AskForApproval } from "@/components/DirectOrder";
 import { DecisionForm } from "@/components/RequisitionActions";
 import { Facts, Heading, Panel, Progress } from "@/components/RecordPage";
-import { OrderStatusPill } from "@/components/StatusPill";
+import { OrderStatusPill, ReceiptStatusPill, TonePill } from "@/components/StatusPill";
 import { aboutOptions } from "@/lib/direct-order-options";
+import { changeSummary } from "@/lib/change-words";
 import { ago, day, money } from "@/lib/format";
 import { hasModule } from "@/lib/licensing";
 import { higherOrderFacts } from "@/lib/decision-facts";
 import { INCREASE_LIMIT_PCT, cancelBlocker, changeApprovers, unpack } from "@/lib/order-change";
 import { orderHeadline, orderJourney } from "@/lib/order-journey";
 import { howMuch, isService, kindOf, progressOf, termsOf } from "@/lib/lines";
-import { INVOICE_WORDS, LIVE_ORDER } from "@/lib/order-status";
+import { CHANGE_STATUS, INVOICE_WORDS, LIVE_ORDER } from "@/lib/order-status";
 import { approvalOf, canPrice, hasNoPrice, isDirect, isOver, WITH_APPROVAL } from "@/lib/order-approval";
 import { orderScopeFor } from "@/lib/permissions";
 import { greeting, placeText, type SiteChoice } from "@/lib/supplier-sites";
@@ -25,6 +26,7 @@ import { contractBlocker } from "@/lib/request-contract";
 import { mayReceive } from "@/lib/receiving";
 import { getCurrentUser } from "@/lib/supabase/server";
 
+const plain = "inline-flex h-10 items-center rounded-lg border border-gray-300 bg-white px-4 text-sm font-medium text-gray-700 transition-colors hover:border-gray-400";
 const isoDay = (d: Date | null) => d?.toISOString().slice(0, 10) ?? "";
 
 export default async function OrderPage({ params }: { params: Promise<{ id: string }> }) {
@@ -40,7 +42,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
       requisition: { select: { ...WITH_APPROVAL.requisition.select, department: true, costCenter: true, category: true, requestor: { select: { name: true } } } },
       lineItems: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
       receipts: { orderBy: { receivedAt: "desc" }, include: { receivedBy: { select: { name: true } }, lines: true } },
-      changes: { where: { status: "PENDING" }, take: 1, include: { requestedBy: { select: { name: true } } } },
+      changes: { where: { status: "PENDING" }, take: 1, include: { requestedBy: { select: { name: true } } } }, // only what's still to be decided: see earlier
       invoices: { orderBy: { createdAt: "desc" }, select: { id: true, invoiceNumber: true, status: true, totalAmount: true, currency: true, createdAt: true } },
     },
   });
@@ -49,29 +51,33 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   const draft = po.status === "DRAFT", live = LIVE_ORDER.includes(po.status);
   const change = po.changes[0] ?? null, approval = draft ? approvalOf(po) : "given", over = draft && isOver(po), fixed = isDirect(po.requisition?.customFieldAnswers) || over;
   const sendable = draft && buyer && approval === "given", unasked = draft && buyer && approval === "needed" && !over;
-  const [approvers, canReceive, suppliers, about, facts, charts, choices, unsigned] = await Promise.all([
+  const [approvers, theirs, suppliers, about, facts, charts, choices, unsigned, earlier] = await Promise.all([
     change ? changeApprovers(change).then(a => a.people) : [],
-    live ? mayReceive(profile, po) : false,
+    mayReceive(profile, po),
     sendable || unasked ? prisma.supplier.findMany({ where: { organizationId: organization.id, OR: [{ status: { in: ["ACTIVE", "PENDING_APPROVAL"] } }, { id: po.supplierId ?? "" }] }, orderBy: { name: "asc" }, select: { id: true, name: true, status: true, contactName: true, contactEmail: true, paymentTerms: true, poTransmissionMethod: true, cxmlEndpoint: true } }) : [],
     unasked ? aboutOptions(organization.id, profile) : null,
     over && change ? higherOrderFacts(po, organization.id) : [],
     chartsFor(organization.id, true),
     sendable || unasked ? siteChoices(organization.id, true, undefined, 1) : ({} as Record<string, SiteChoice>),
     draft ? contractBlocker(po) : null,
+    prisma.orderChange.findMany({ where: { purchaseOrderId: po.id, status: { not: "PENDING" } }, orderBy: { createdAt: "desc" }, include: { requestedBy: { select: { name: true } }, decidedBy: { select: { name: true } } } }),
   ]);
+  // An unsent order that cost more than its request was agreed to, which isn't a change to what the supplier has.
+  const past = earlier.filter(c => c.summary.length > 0 || unpack(c.revision).lineItems.length > 0), canReceive = live && theirs, counted = po.receipts.filter(r => !r.voidedAt);
   const contractOn = unsigned && po.requisition ? await prisma.contract.findFirst({ where: { organizationId: organization.id, requisitionId: po.requisition.id, supplierId: po.supplierId, status: { notIn: ["CANCELLED", "TERMINATED", "EXPIRED"] } }, orderBy: { createdAt: "desc" }, select: { id: true, contractNumber: true } }) : null;
   const lines = po.lineItems.map(l => ({ ...l, ordered: Number(l.quantity), received: Number(l.receivedQty), remaining: Math.max(0, Math.round((Number(l.quantity) - Number(l.receivedQty)) * 100) / 100) }));
   const started = lines.some(l => l.received > 0), open = lines.filter(l => l.remaining > 0), waiting = kindOf(open), all = kindOf(lines);
   const total = Number(po.totalAmount), tax = Number(po.taxAmount), subtotal = Number(po.subtotal);
-  const j = { ...po, receipts: po.receipts.map(r => ({ ...r, rejected: r.lines.reduce((s, l) => s + Number(l.quantityRejected), 0) })), unsigned: !!unsigned };
-  const problems = po.receipts.flatMap(r => r.lines.filter(l => Number(l.quantityRejected) > 0).map(l => ({ id: l.id, text: (x => `${x?.pricingType === "AMOUNT" ? `${Math.round(Number(l.quantityRejected) * 100)}% of` : `${Number(l.quantityRejected)}${x && isService(x) && x.unit ? ` ${x.unit} of` : " ×"}`} ${x?.description ?? "item"} ${x && isService(x) ? "not accepted" : "rejected"}: ${l.rejectionReason ?? "no reason given"}`)(lines.find(x => x.id === l.poLineId)), when: r.receivedAt })));
+  const j = { ...po, receipts: counted.map(r => ({ ...r, rejected: r.lines.reduce((s, l) => s + Number(l.quantityRejected), 0) })), unsigned: !!unsigned };
+  const problems = counted.flatMap(r => r.lines.filter(l => Number(l.quantityRejected) > 0).map(l => ({ id: l.id, text: (x => `${x?.pricingType === "AMOUNT" ? `${Math.round(Number(l.quantityRejected) * 100)}% of` : `${Number(l.quantityRejected)}${x && isService(x) && x.unit ? ` ${x.unit} of` : " ×"}`} ${x?.description ?? "item"} ${x && isService(x) ? "not accepted" : "rejected"}: ${l.rejectionReason ?? "no reason given"}`)(lines.find(x => x.id === l.poLineId)), when: r.receivedAt })));
   const details = ([
     ["Supplier contact", [greeting(po.supplier, po.site, ""), po.supplierEmail ?? po.site?.contactEmail ?? po.supplier?.contactEmail].filter(Boolean).join(", ")], ["Ordered from", po.site && [po.site.name, placeText(po.site)].filter(Boolean).join(", ")], ["Payment terms", po.paymentTerms], ["Due", po.expectedDelivery && day(po.expectedDelivery)],
     [all === "services" ? "Where" : "Deliver to", po.deliveryAddress], ["Sent by", po.issuedAt && { EMAIL: "Email", CXML: "cXML", MANUAL: "Outside the platform" }[po.routingMethod]],
   ] as [string, string | null | undefined][]).filter(([, v]) => v);
   const deciding = approvers.some(a => a.id === profile.id);
-  const changeText = change ? describeChange(po, unpack(change.revision)) : [];
-  const cancellable = buyer && !cancelBlocker({ status: po.status, received: started, liveInvoices: po.invoices.filter(i => i.status !== "REJECTED").length });
+  const changeText = change ? changeSummary(po, unpack(change.revision)) : [], bigger = !!change && Number(change.totalAfter) > Number(change.totalBefore);
+  const noCancel = cancelBlocker({ status: po.status, received: started, liveInvoices: po.invoices.filter(i => i.status !== "REJECTED").length });
+  const supplierEmail = po.supplierEmail ?? po.site?.contactEmail ?? po.supplier?.contactEmail;
   const unpriced = draft && buyer && !change && canPrice(po) ? lines.filter(l => Number(l.lineTotal) <= 0) : [], nothing = hasNoPrice(po);
   const actionFirst = sendable || unasked || canReceive || deciding;
 
@@ -88,6 +94,15 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
           {po.requisition && <p className="mt-1 text-sm text-gray-500">For {po.requisition.requestor.name}, <Link href={`/requisitions/${po.requisition.id}`} className="text-brand underline-offset-2 hover:underline">{po.requisition.requisitionNumber}</Link></p>}
         </div>
       </header>
+
+      <div className="mt-5 flex flex-wrap items-start gap-2.5">
+        {live && theirs && !change && <ChangeOrder asks={!buyer} po={{ id: po.id, currency: po.currency, subtotal, taxRate: subtotal > 0 ? tax / subtotal : 0, approvedTotal: Number(po.approvedTotal ?? po.totalAmount), limitPct: INCREASE_LIMIT_PCT, supplier: po.supplier?.name ?? "The supplier", paymentTerms: po.paymentTerms ?? "", deliveryAddress: po.deliveryAddress ?? "", notes: po.notes ?? "", expectedDelivery: isoDay(po.expectedDelivery) }}
+          lines={lines.map(l => ({ id: l.id, description: l.description, unit: l.unit, quantity: l.ordered, unitPrice: Number(l.unitPrice), received: l.received, fixed: l.pricingType === "AMOUNT", service: isService(l) }))} />}
+        {invoicing && !draft && po.status !== "CANCELLED" && <Link href={`/invoices/new?po=${po.id}`} className={plain}>Enter an invoice</Link>}
+        <a href={`/api/purchase-orders/${po.id}/download`} target="_blank" rel="noopener noreferrer" className={plain}>Open printable copy</a>
+        {theirs && !noCancel && <CancelOrder poId={po.id} tells={draft ? null : supplierEmail ? `${po.supplier?.name ?? "The supplier"} is told by email at ${supplierEmail}, with your reason.` : "There's no email address for this supplier, so you'll need to tell them yourself."} />}
+      </div>
+      {theirs && noCancel && po.status !== "CANCELLED" && po.status !== "CLOSED" && <p className="mt-2 text-sm text-gray-500">This order can&apos;t be cancelled now. {noCancel}.</p>}
 
       <div className="mt-8 grid gap-10 lg:grid-cols-[minmax(0,1fr)_19rem]">
         <div className="min-w-0 space-y-10">
@@ -107,9 +122,10 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
           )}
           {!draft && change && (
             <Panel title={deciding ? "Approve this change?" : "A change is waiting for approval"}>
-              <p className="mt-1 text-sm text-gray-600">{change.requestedBy.name} wants to raise this order from {money(Number(change.totalBefore), po.currency)} to <strong className="font-semibold text-gray-900">{money(Number(change.totalAfter), po.currency)}</strong>. {deciding ? "The supplier gets the new version if you approve." : `Waiting for ${approvers.map(a => a.name).join(" or ") || "an Admin"}. The order stays as it is until then.`}</p>
+              <p className="mt-1 text-sm text-gray-600">{change.requestedBy.name} wants to {bigger ? <>raise this order from {money(Number(change.totalBefore), po.currency)} to <strong className="font-semibold text-gray-900">{money(Number(change.totalAfter), po.currency)}</strong></> : "change this order"}. {deciding ? "The supplier gets the new version if you approve." : `Waiting for ${approvers.map(a => a.name).join(" or ") || "an Admin"}. The order stays as it is until then.`}</p>
               <ul className="mt-3 space-y-1.5">{changeText.map(t => <li key={t} className="break-words text-sm text-gray-900">{t}</li>)}</ul>
-              {deciding ? <DecisionForm url={`/api/purchase-orders/${po.id}/change`} /> : buyer && <WithdrawChange poId={po.id} />}
+              {change.reason && <p className="mt-3 break-words text-sm text-gray-600">Reason: {change.reason}</p>}
+              {deciding ? <DecisionForm url={`/api/purchase-orders/${po.id}/change`} /> : (buyer || change.requestedById === profile.id) && <WithdrawChange poId={po.id} />}
             </Panel>
           )}
           {draft && approval === "waiting" && !change && (
@@ -164,6 +180,40 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
           {/* An order nobody has asked about yet is coded in the form for its approvers. */}
           {!unasked && <AccountCodeSection on="order" id={po.id} charts={charts} lines={po.lineItems} chartId={po.chartOfAccountId} canChange={buyer && po.status !== "CANCELLED"} />}
 
+          {po.receipts.length > 0 && (
+            <section>
+              <Heading>Receipts</Heading>
+              <ul className="mt-3 divide-y divide-gray-200 border-y border-gray-200">
+                {po.receipts.map(r => (
+                  <li key={r.id}><Link href={`/inventory/${r.id}`} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 py-3 text-sm hover:text-brand">
+                    <span className="min-w-0"><span className="block font-medium text-gray-900">{r.receiptNumber}</span><span className="block truncate text-gray-500">{r.receivedBy.name}, {ago(r.receivedAt)}</span></span>
+                    <ReceiptStatusPill receipt={r} />
+                  </Link></li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {past.length > 0 && (
+            <section>
+              <Heading>Change orders</Heading>
+              <ul className="mt-3 divide-y divide-gray-200 border-y border-gray-200">
+                {past.map(c => (
+                  <li key={c.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-6 py-3.5 text-sm">
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="font-medium text-gray-900">{c.number ? `Change ${c.number}` : "Change"}{Number(c.totalAfter) !== Number(c.totalBefore) && <span className="font-normal text-gray-500">, {money(Number(c.totalBefore), po.currency)} to {money(Number(c.totalAfter), po.currency)}</span>}</p>
+                      {c.summary.map(t => <p key={t} className="break-words text-gray-700">{t}</p>)}
+                      {c.reason && <p className="break-words text-gray-500">Reason: {c.reason}</p>}
+                      {c.comment && <p className="break-words text-gray-500">{c.decidedBy?.name ?? "Comment"}: {c.comment}</p>}
+                      <p className="text-gray-500">{c.requestedBy.name}, {ago(c.createdAt)}</p>
+                    </div>
+                    <span><TonePill {...CHANGE_STATUS[c.status]} /></span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
           {problems.length > 0 && <section><Heading>{all === "goods" ? "Delivery problems" : "Problems"}</Heading><ul className="mt-2 space-y-1.5">{problems.map(p => <li key={p.id} className="break-words text-sm text-gray-700">{p.text} <span className="text-gray-500">({ago(p.when)})</span></li>)}</ul></section>}
 
           {invoicing && po.invoices.length > 0 && (
@@ -187,14 +237,6 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
               {po.notes && <div className="mt-4"><p className="text-sm text-gray-500">Note to the supplier</p><p className="mt-0.5 max-w-[68ch] whitespace-pre-line break-words text-sm text-gray-900">{po.notes}</p></div>}
             </section>
           )}
-
-          <div className="flex flex-wrap items-start gap-2.5">
-            <a href={`/api/purchase-orders/${po.id}/download`} target="_blank" rel="noopener noreferrer" className="inline-flex h-10 items-center rounded-lg border border-gray-300 bg-white px-4 text-sm font-medium text-gray-700 transition-colors hover:border-gray-400">Open printable copy</a>
-            {live && buyer && !change && <ChangeOrder po={{ id: po.id, currency: po.currency, subtotal, taxRate: subtotal > 0 ? tax / subtotal : 0, approvedTotal: Number(po.approvedTotal ?? po.totalAmount), limitPct: INCREASE_LIMIT_PCT, supplier: po.supplier?.name ?? "The supplier", paymentTerms: po.paymentTerms ?? "", deliveryAddress: po.deliveryAddress ?? "", notes: po.notes ?? "", expectedDelivery: isoDay(po.expectedDelivery) }}
-              lines={lines.map(l => ({ id: l.id, description: l.description, unit: l.unit, quantity: l.ordered, unitPrice: Number(l.unitPrice), received: l.received, fixed: l.pricingType === "AMOUNT", service: isService(l) }))} />}
-            {invoicing && !draft && po.status !== "CANCELLED" && <Link href={`/invoices/new?po=${po.id}`} className="inline-flex h-10 items-center rounded-lg border border-gray-300 bg-white px-4 text-sm font-medium text-gray-700 transition-colors hover:border-gray-400">Enter an invoice</Link>}
-            {cancellable && <CancelOrder poId={po.id} tells={draft ? null : po.supplierEmail ?? po.site?.contactEmail ?? po.supplier?.contactEmail ? `${po.supplier?.name ?? "The supplier"} is told by email, with your reason.` : "There's no email address for this supplier, so you'll need to tell them yourself."} />}
-          </div>
         </div>
 
         <aside className={`space-y-10 lg:order-none ${actionFirst ? "" : "order-first"}`}>
@@ -204,19 +246,4 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
       </div>
     </div>
   );
-}
-
-/** A proposed change in words, one line per thing that would be different. */
-function describeChange(po: { currency: string; paymentTerms: string | null; deliveryAddress: string | null; notes: string | null; expectedDelivery: Date | null; lineItems: { id: string; description: string; quantity: unknown; unitPrice: unknown }[] }, v: ReturnType<typeof unpack>): string[] {
-  const out: string[] = [];
-  for (const c of v.lineItems) {
-    const l = po.lineItems.find(x => x.id === c.id); if (!l) continue;
-    if (Number(l.quantity) !== c.quantity) out.push(`${l.description}: quantity ${Number(l.quantity)} to ${c.quantity}`);
-    if (Number(l.unitPrice) !== c.unitPrice) out.push(`${l.description}: price ${money(Number(l.unitPrice), po.currency)} to ${money(c.unitPrice, po.currency)}`);
-  }
-  if (v.paymentTerms !== undefined && v.paymentTerms !== (po.paymentTerms ?? "")) out.push(`Payment terms: ${v.paymentTerms || "none"}`);
-  if (v.deliveryAddress !== undefined && v.deliveryAddress !== (po.deliveryAddress ?? "")) out.push(`Deliver to: ${v.deliveryAddress || "not set"}`);
-  if (v.expectedDelivery !== undefined && v.expectedDelivery?.getTime() !== po.expectedDelivery?.getTime()) out.push(`Due: ${v.expectedDelivery ? day(v.expectedDelivery) : "no date"}`);
-  if (v.notes !== undefined && v.notes !== (po.notes ?? "")) out.push(`Note: ${v.notes || "removed"}`);
-  return out;
 }

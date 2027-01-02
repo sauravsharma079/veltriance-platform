@@ -9,7 +9,7 @@ import { getCurrentUser } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "Activity" };
 const PAGE = 50;
-const OPEN: Record<string, string> = { REQUISITION: "requisitions", PURCHASE_ORDER: "purchase-orders", SUPPLIER: "suppliers", CONTRACT: "contracts", SOURCING: "sourcing", INVOICE: "invoices" };
+const OPEN: Record<string, string> = { REQUISITION: "requisitions", PURCHASE_ORDER: "purchase-orders", GOODS_RECEIPT: "inventory", SUPPLIER: "suppliers", CONTRACT: "contracts", SOURCING: "sourcing", INVOICE: "invoices" };
 const when = (d: Date) => `${d.toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC" })} UTC`;
 
 export default async function ActivityPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {

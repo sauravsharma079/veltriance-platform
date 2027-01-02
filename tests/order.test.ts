@@ -51,7 +51,7 @@ test("increase limit: 10% above what was approved, to the paisa, and cumulative"
 test("cancelling: only before anything arrives or is billed", () => {
   const c = (status: string, received = false, liveInvoices = 0) => cancelBlocker({ status, received, liveInvoices });
   for (const s of ["DRAFT", "SENT", "ACKNOWLEDGED"]) assert.equal(c(s), null);
-  assert.match(c("PARTIALLY_RECEIVED", true)!, /already arrived/); assert.match(c("SENT", true)!, /already arrived/);
+  assert.match(c("PARTIALLY_RECEIVED", true)!, /already been received/); assert.match(c("SENT", true)!, /already been received/);
   assert.match(c("SENT", false, 1)!, /invoice/); assert.match(c("RECEIVED")!, /finished/); assert.match(c("CANCELLED")!, /already cancelled/);
 });
 

@@ -5,6 +5,7 @@ import { LIVE_ORDER } from "@/lib/order-status";
 import { sendPurchaseOrder } from "@/lib/po-send";
 import { errorDetail, errorMessage } from "@/lib/errors";
 import { LINE_ORDER } from "@/lib/lines";
+import { markReceipts } from "@/lib/receiving";
 
 export type Revision = { paymentTerms?: string; deliveryAddress?: string; notes?: string; expectedDelivery?: Date | null; lineItems: { id: string; quantity: number; unitPrice: number }[] };
 type Line = { id: string; description: string; pricingType: string; quantity: number; unitPrice: number; receivedQty: number };
@@ -32,7 +33,7 @@ export function planRevision(lines: Line[], tax: number, changes: Revision["line
  * Changes an order the supplier already has, and tells them. The two go together: if the supplier can't be
  * reached, the order is put back exactly as it was, so both sides always hold the same version.
  */
-export async function reviseOrder(opts: { organizationId: string; actor: { id: string; name: string }; poId: string; revision: Revision; /** Set when someone has just approved a bigger total. */ approvedTotal?: number }): Promise<{ status: number; json: unknown }> {
+export async function reviseOrder(opts: { organizationId: string; actor: { id: string; name: string }; poId: string; revision: Revision; /** Set when someone has just approved a bigger total. */ approvedTotal?: number; /** Said to the supplier with the new version. */ told?: { reason: string | null; summary: string[] } }): Promise<{ status: number; json: unknown }> {
   const { organizationId, actor, poId, revision: v } = opts;
   const po = await prisma.purchaseOrder.findFirst({ where: { id: poId, organizationId }, include: { lineItems: { orderBy: LINE_ORDER } } });
   if (!po) return { status: 404, json: { error: "Not found" } };
@@ -60,7 +61,7 @@ export async function reviseOrder(opts: { organizationId: string; actor: { id: s
   }).catch(e => { if (e instanceof Error && /MEANWHILE/.test(e.message)) return false; throw e; });
   if (!saved) return { status: 409, json: { error: "This order was updated by someone else just now. Reload the page and try again." } };
 
-  const sent = await sendPurchaseOrder({ poId: po.id, organizationId, actorName: actor.name, actorId: actor.id, isChangeOrder: true }).catch(e => { console.error("[po revise] send", errorDetail(e)); return { error: errorMessage(e, "The order couldn't be sent"), status: 502 }; });
+  const sent = await sendPurchaseOrder({ poId: po.id, organizationId, actorName: actor.name, actorId: actor.id, isChangeOrder: true, changed: opts.told }).catch(e => { console.error("[po revise] send", errorDetail(e)); return { error: errorMessage(e, "The order couldn't be sent"), status: 502 }; });
   if ("error" in sent) {
     await prisma.$transaction([
       ...po.lineItems.filter(l => plan.changed.some(c => c.id === l.id)).map(l => prisma.purchaseOrderLineItem.update({ where: { id: l.id }, data: { quantity: l.quantity, unitPrice: l.unitPrice, lineTotal: l.lineTotal } })),
@@ -71,7 +72,7 @@ export async function reviseOrder(opts: { organizationId: string; actor: { id: s
 
   // Cutting the quantity to what has arrived finishes the order.
   const lines = await prisma.purchaseOrderLineItem.findMany({ where: { purchaseOrderId: po.id }, select: { quantity: true, receivedQty: true } });
-  if (po.status === "PARTIALLY_RECEIVED" && lines.every(l => Number(l.receivedQty) >= Number(l.quantity))) await prisma.purchaseOrder.update({ where: { id: po.id }, data: { status: "RECEIVED" } });
+  if (po.status === "PARTIALLY_RECEIVED" && lines.every(l => Number(l.receivedQty) >= Number(l.quantity))) await prisma.$transaction(async tx => { await tx.purchaseOrder.update({ where: { id: po.id }, data: { status: "RECEIVED" } }); await markReceipts(tx, po.id, true); });
   await logAudit({ organizationId, userId: actor.id, userName: actor.name, action: "UPDATED", entity: "PURCHASE_ORDER", entityId: po.id, entityLabel: po.poNumber, details: { changeOrder: true, changeOrderNumber: sent.changeOrderNumber, fields: Object.keys(header), revisedLines: plan.changed.length, totalBefore: Number(po.totalAmount), totalAfter: plan.totalAmount } });
   if (plan.changed.length > 0) await rematchInvoicesForPo(po.id).catch(e => console.error("[revise] rematch failed:", e));
   return { status: 200, json: { success: true, changeOrderNumber: sent.changeOrderNumber, detail: sent.detail } };

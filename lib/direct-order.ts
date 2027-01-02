@@ -8,8 +8,8 @@ import { prepareRequest, requestSchema, submitRequest, type RequestInput } from 
 import { DIRECT_ORDER, hasNoPrice } from "@/lib/order-approval";
 import { prisma } from "@/lib/prisma";
 
-// An order Procurement writes without a request is approved like any other purchase: a request is made for it, goes through
-// the same rules, policies and budgets, and the order goes out when that's approved.
+// Every order starts from a request. The one exception is an award from quotes that nobody had made a request for: a request is
+// made for it here, goes through the same rules, policies and budgets, and the order goes out when that's approved.
 
 const text = (max: number) => z.string().trim().max(max).nullish().transform(v => v || undefined);
 /** What approvers need to know that an order doesn't say. */
@@ -39,13 +39,6 @@ async function ask(o: { org: Organization; profile: Profile; order: Wanted; abou
   const done = await submitRequest(org, profile, ready.request, o.origin, { keep: { [DIRECT_ORDER]: true }, link: o.link });
   if (done.ok === false) return { status: done.status, json: { error: done.error } };
   return { status: 201, json: { requisitionId: done.requisition.id, approved: decision.steps.length === 0 } };
-}
-
-/** A new order, written and put up for approval in one step. */
-export async function writeDirectOrder(o: { org: Organization; profile: Profile; order: Wanted; about: About; origin?: string; create: (tx: Prisma.TransactionClient, requisitionId: string, data: RequestInput) => Promise<void> }): Promise<Made> {
-  if (!o.order.supplierId) return { status: 422, json: { error: "Choose a supplier" } };
-  if (o.order.lines.some(l => Math.round(l.quantity * l.unitPrice * 100) <= 0)) return { status: 422, json: { error: "Every item needs a price, so approvers know what they're agreeing to" } };
-  return ask({ ...o, link: o.create });
 }
 
 const isoDay = (d: Date | null) => d?.toISOString().slice(0, 10) ?? null;

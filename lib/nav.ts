@@ -24,7 +24,8 @@ export const MENU: { label: string; pages: Page[] }[] = [
     { href: "/contracts", label: "Contracts", roles: BUYERS, module: "CONTRACTS" },
   ] },
   { label: "Orders", pages: [
-    { href: "/purchase-orders", label: "Purchase orders", roles: BUYERS, module: "INTAKE_TO_PO" },
+    { href: "/purchase-orders", label: "Purchase orders", roles: ALL, module: "INTAKE_TO_PO" }, // requesters see their own
+    { href: "/inventory", label: "Inventory", roles: ALL, module: "INTAKE_TO_PO" },
     { href: "/invoices", label: "Invoices", roles: BUYERS, module: "INVOICING" },
   ] },
   { label: "Analytics", pages: [{ href: "/analytics", label: "Analytics", roles: BUYERS, module: "INTAKE_TO_PO" }] },

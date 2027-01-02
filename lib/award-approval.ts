@@ -17,7 +17,7 @@ export async function askAboutHigherOrder(opts: { organizationId: string; actor:
   if (!po) return { status: 404, json: { error: "Not found" } };
   if (po.status !== "DRAFT" || !isOver(po) || approvalOf(po) === "given") return { status: 409, json: { error: "This order doesn't need approval any more. Reload the page" } };
   if (approvalOf(po) === "waiting") return { status: 409, json: { error: "Someone has already been asked" } };
-  const { people } = await changeApprovers({ organizationId, requestedById: actor.id, purchaseOrderId: po.id });
+  const { people } = await changeApprovers({ organizationId, requestedById: actor.id, purchaseOrderId: po.id, totalAfter: po.totalAmount });
   if (people.length === 0) return { status: 422, json: { error: "This order costs more than was approved, and there's nobody who can agree to it. Ask an Admin to join the workspace first" } };
 
   const r = po.requisition!, total = Number(po.totalAmount), agreed = agreedFor(po);

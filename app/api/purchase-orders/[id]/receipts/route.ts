@@ -7,6 +7,7 @@ import { orderScopeFor } from "@/lib/permissions";
 import { moduleGuard } from "@/lib/licensing";
 import { postReceipt, mayReceive, RECEIVABLE } from "@/lib/receiving";
 import { problem } from "@/lib/errors";
+import { RECEIPT_STATUS, stateOf } from "@/lib/receipts";
 
 async function ctx() {
   const sb = await createClient();
@@ -35,7 +36,7 @@ export async function GET(_req: NextRequest, c: { params: Promise<{ id: string }
   return NextResponse.json({
     poStatus: po.status, canReceive,
     lines: po.lineItems.map(l => ({ id: l.id, description: l.description, unit: l.unit, ordered: Number(l.quantity), received: Number(l.receivedQty), remaining: Math.max(0, Number(l.quantity) - Number(l.receivedQty)) })),
-    receipts: po.receipts.map(r => ({ id: r.id, receiptNumber: r.receiptNumber, receivedAt: r.receivedAt, receivedBy: r.receivedBy.name, deliveryNote: r.deliveryNote, notes: r.notes, lines: r.lines.map(l => ({ poLineId: l.poLineId, accepted: Number(l.quantityAccepted), rejected: Number(l.quantityRejected), reason: l.rejectionReason })) })),
+    receipts: po.receipts.map(r => ({ id: r.id, receiptNumber: r.receiptNumber, status: RECEIPT_STATUS[stateOf(r)].label, voided: !!r.voidedAt, voidReason: r.voidReason, receivedAt: r.receivedAt, receivedBy: r.receivedBy.name, deliveryNote: r.deliveryNote, notes: r.notes, lines: r.lines.map(l => ({ poLineId: l.poLineId, accepted: Number(l.quantityAccepted), rejected: Number(l.quantityRejected), reason: l.rejectionReason })) })),
   });
 }
 

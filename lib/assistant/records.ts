@@ -85,17 +85,17 @@ async function order(c: Ctx, where: Prisma.PurchaseOrderWhereInput): Promise<Fou
   const invoicing = c.buyer && has(c, "INVOICING");
   const o = await prisma.purchaseOrder.findFirst({ where: { AND: [where, orderScopeFor(c.me)], organizationId: c.org.id }, include: {
     supplier: { select: { name: true, status: true } }, site: { select: { name: true, city: true, state: true, postalCode: true, country: true } }, createdBy: { select: { name: true } }, requisition: { select: { ...WITH_APPROVAL.requisition.select, requestor: { select: { name: true } } } }, changes: WITH_APPROVAL.changes,
-    lineItems: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] }, receipts: { orderBy: { receivedAt: "desc" }, include: { receivedBy: { select: { name: true } }, lines: { select: { quantityRejected: true } } } }, invoices: { select: { status: true } },
+    lineItems: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] }, receipts: { where: { voidedAt: null }, orderBy: { receivedAt: "desc" }, include: { receivedBy: { select: { name: true } }, lines: { select: { quantityRejected: true } } } }, invoices: { select: { status: true } },
   } });
   if (!o) return null;
   const view = { ...o, receipts: o.receipts.map(r => ({ ...r, rejected: r.lines.reduce((s, l) => s + Number(l.quantityRejected), 0) })), unsigned: o.status === "DRAFT" && !!await contractBlocker(o) }, live = LIVE_ORDER.includes(o.status), receives = live && await mayReceive(c.me, o), late = daysLate(o, c.now);
   return {
-    text: `${o.poNumber}: ${say(lower(orderHeadline(view, c.now)))}${receives && !late && o.receipts.length === 0 ? " When it arrives, record it on the order." : ""}`,
+    text: `${o.poNumber}: ${say(lower(orderHeadline(view, c.now)))}${receives && !late && o.receipts.length === 0 ? " When it arrives, record it in Inventory." : ""}`,
     facts: facts([["Supplier", o.supplier?.name ?? "Not chosen yet"], ["Ordered from", o.site && [o.site.name, placeText(o.site)].filter(Boolean).join(", ")], ["Total", Number(o.totalAmount) > 0 ? money(Number(o.totalAmount), o.currency) : "No price yet"], ["Due", o.expectedDelivery && day(o.expectedDelivery)], ["For", o.requisition && `${o.requisition.requestor.name}, ${o.requisition.requisitionNumber}`], ["Deliver to", o.deliveryAddress], ["Payment terms", o.paymentTerms], ["Invoices", invoicing && o.invoices.length > 0 && `${some(o.invoices.length, "invoice")}, ${o.invoices.filter(i => i.status === "PAID").length} paid`]]),
     items: o.lineItems.slice(0, 4).map(l => { const n = Number(l.quantity), got = Number(l.receivedQty); return { label: l.description, detail: [l.pricingType === "AMOUNT" ? "Fixed price" : quantity(l), live || got > 0 ? (got >= n ? (isService(l) ? "done" : "delivered") : got > 0 ? "partly delivered" : "") : ""].filter(Boolean).join(", "), value: Number(l.lineTotal) > 0 ? money(Number(l.lineTotal), o.currency) : undefined }; }),
     journey: steps(orderJourney(view, invoicing, c.now)), note: o.lineItems.length > 4 ? `And ${some(o.lineItems.length - 4, "more item", "more items")}.` : undefined,
-    links: [{ label: `Open ${o.poNumber}`, href: `/purchase-orders/${o.id}` }],
-    next: [receives ? (c.buyer ? "How do I record a delivery?" : "How do I say something has arrived?") : "", c.buyer && o.status === "DRAFT" ? "How do I send an order?" : "", c.buyer && live ? "How do I change or cancel an order?" : "", c.buyer ? "Which orders are late?" : "Where are my requests?"].filter(Boolean).slice(0, 3),
+    links: [{ label: `Open ${o.poNumber}`, href: `/purchase-orders/${o.id}` }, ...(receives ? [{ label: "Say what arrived", href: `/inventory/orders/${o.id}` }] : [])],
+    next: [receives ? (c.buyer ? "How do I record a delivery?" : "How do I say something has arrived?") : "", c.buyer && o.status === "DRAFT" ? "How do I send an order?" : "", receives ? "How do I change or cancel an order?" : "", c.buyer ? "Which orders are late?" : "Where are my requests?"].filter(Boolean).slice(0, 3),
     about: { area: "orders", record: { kind: "order", id: o.id } },
   };
 }

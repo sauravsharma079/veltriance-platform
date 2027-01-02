@@ -35,6 +35,8 @@ export async function sendPurchaseOrder(opts: {
   actorName?: string;
   actorId?: string;
   isChangeOrder?: boolean;
+  /** What a change order changes, and why. */
+  changed?: { reason: string | null; summary: string[] };
   unsigned?: boolean; // sent by another system, so there is no person to sign it
 }): Promise<SendResult> {
   const { poId, organizationId, isChangeOrder } = opts;
@@ -85,11 +87,17 @@ export async function sendPurchaseOrder(opts: {
       .map((li) => [`  • ${li.description}: ${li.pricingType === "AMOUNT" ? "fixed price" : `${howMuch(li)} at ${money(Number(li.unitPrice), po.currency)}${li.unit ? "" : " each"}`}, total ${money(Number(li.lineTotal), po.currency)}`, ...termsOf(li).map(t => `    ${t.replace(/\n/g, "\n    ")}`)].join("\n"))
       .join("\n");
 
+    const changed = opts.changed?.summary.length ? `
+What changed:
+${opts.changed.summary.map(x => `  • ${x}`).join("\n")}
+${opts.changed.reason ? `
+Reason: ${opts.changed.reason}
+` : ""}` : "";
     const emailBody = `
 Dear ${greeting(po.supplier, po.site)},
 
 ${orderLabel} has been issued by ${po.organization.name}.
-
+${changed}
 PO Number: ${po.poNumber}${isChangeOrder ? `\nChange Order: #${po.changeOrderNumber + 1}` : ""}${po.site && po.site.name !== MAIN && po.supplier ? `\nFor:       ${withSite(po.supplier.name, po.site)}` : ""}
 Currency:  ${po.currency}
 Total:     ${money(Number(po.totalAmount), po.currency)}

@@ -78,7 +78,7 @@ export default async function SupplierPage({ params, searchParams }: { params: P
     prisma.purchaseOrder.count({ where: mine }),
     invoicing ? prisma.invoice.findMany({ where: theirs, orderBy: { invoiceDate: "desc" }, take: LONG, select: { id: true, invoiceNumber: true, invoiceDate: true, dueDate: true, status: true, totalAmount: true, currency: true, purchaseOrder: { select: { poNumber: true } } } }) : [],
     invoicing ? prisma.invoice.count({ where: theirs }) : 0,
-    sight.spend ? prisma.purchaseOrder.findMany({ where: { ...theirs, status: { notIn: ["DRAFT", "CANCELLED"] } }, orderBy: { createdAt: "desc" }, take: 3000, select: { createdAt: true, totalAmount: true, currency: true, status: true, expectedDelivery: true, requisition: { select: { category: true } }, receipts: { select: { receivedAt: true }, orderBy: { receivedAt: "desc" }, take: 1 } } }) : [],
+    sight.spend ? prisma.purchaseOrder.findMany({ where: { ...theirs, status: { notIn: ["DRAFT", "CANCELLED"] } }, orderBy: { createdAt: "desc" }, take: 3000, select: { createdAt: true, totalAmount: true, currency: true, status: true, expectedDelivery: true, requisition: { select: { category: true } }, receipts: { where: { voidedAt: null }, select: { receivedAt: true }, orderBy: { receivedAt: "desc" }, take: 1 } } }) : [],
     invoicing ? prisma.invoice.findMany({ where: theirs, take: 3000, orderBy: { invoiceDate: "desc" }, select: { totalAmount: true, currency: true, status: true, overridden: true, invoiceDate: true, dueDate: true, paidAt: true } }) : [],
     showIn(organization.id),
   ]);

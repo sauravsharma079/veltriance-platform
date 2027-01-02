@@ -209,8 +209,8 @@ export async function connections(c: Ctx, text: string): Promise<Found> {
   };
 }
 
-const OPEN: Record<string, string> = { REQUISITION: "requisitions", PURCHASE_ORDER: "purchase-orders", SUPPLIER: "suppliers", CONTRACT: "contracts", SOURCING: "sourcing", INVOICE: "invoices" };
-const SORT: [string, RegExp][] = [["REQUISITION", /\brequ(ests?|isitions?)\b/], ["PURCHASE_ORDER", /\borders?\b/], ["SUPPLIER", /\b(suppliers?|vendors?)\b/], ["CONTRACT", /\bcontracts?\b/], ["INVOICE", /\binvoices?\b/], ["APPROVAL_RULE", /\b(approval )?rules?\b/], ["POLICY", /\bpolic(y|ies)\b/], ["BUDGET", /\bbudgets?\b/], ["USER", /\b(people|users?|access)\b/], ["CATALOG", /\bcatalog/], ["AGENT", /\bagents?\b/], ["WORKSPACE", /\bworkspace\b/]];
+const OPEN: Record<string, string> = { REQUISITION: "requisitions", PURCHASE_ORDER: "purchase-orders", GOODS_RECEIPT: "inventory", SUPPLIER: "suppliers", CONTRACT: "contracts", SOURCING: "sourcing", INVOICE: "invoices" };
+const SORT: [string, RegExp][] = [["REQUISITION", /\brequ(ests?|isitions?)\b/], ["GOODS_RECEIPT", /\b(receipts?|inventory)\b/], ["PURCHASE_ORDER", /\borders?\b/], ["SUPPLIER", /\b(suppliers?|vendors?)\b/], ["CONTRACT", /\bcontracts?\b/], ["INVOICE", /\binvoices?\b/], ["APPROVAL_RULE", /\b(approval )?rules?\b/], ["POLICY", /\bpolic(y|ies)\b/], ["BUDGET", /\bbudgets?\b/], ["USER", /\b(people|users?|access)\b/], ["CATALOG", /\bcatalog/], ["AGENT", /\bagents?\b/], ["WORKSPACE", /\bworkspace\b/]];
 export async function activity(c: Ctx, a: Ask, text: string): Promise<Found> {
   const t = text.toLowerCase(), entity = SORT.find(([, r]) => r.test(t))?.[0], midnight = new Date(c.now); midnight.setHours(0, 0, 0, 0);
   const q = a.words.join(" ").slice(0, 100), today = /\btoday\b/.test(t), get = (o: object) => getAuditLogs(c.org.id, { limit: 60, ...o });

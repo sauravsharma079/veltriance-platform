@@ -111,7 +111,7 @@ export async function GET() {
   }
 
   const orderChanges: Notification[] = profile.role === "REQUESTOR" ? [] : (await orderChangesFor({ id: profile.id, organizationId: orgId })).map(c => ({
-    id: `change-${c.id}`, type: "approval_needed", title: c.purchaseOrder.status === "DRAFT" ? "Order above the approved amount" : "Bigger order needs approval", body: `${c.purchaseOrder.poNumber}, asked for by ${c.requestedBy.name}`, href: `/purchase-orders/${c.purchaseOrderId}`, urgent: true, createdAt: c.createdAt.toISOString(),
+    id: `change-${c.id}`, type: "approval_needed", title: c.purchaseOrder.status === "DRAFT" ? "Order above the approved amount" : Number(c.totalAfter) > Number(c.totalBefore) ? "Bigger order needs approval" : "Change order needs approval", body: `${c.purchaseOrder.poNumber}, asked for by ${c.requestedBy.name}`, href: `/purchase-orders/${c.purchaseOrderId}`, urgent: true, createdAt: c.createdAt.toISOString(),
   }));
 
   const notifications: Notification[] = [

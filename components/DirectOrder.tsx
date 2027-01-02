@@ -1,16 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
-import { CodeFields, ItemCode, sentCode, useAccountCode, type Chosen } from "@/components/AccountCode";
-import { Err, Field, field, primary, secondary, textButton } from "@/components/FormParts";
-import { Heading } from "@/components/RecordPage";
-import { blankLine, lineAmount, LineFields, lineProblem, sentLine, type LineText } from "@/components/LineFields";
+import { CodeFields, sentCode, useAccountCode } from "@/components/AccountCode";
+import { Err, Field, field, primary } from "@/components/FormParts";
 import { useAction } from "@/components/useAction";
 import { SitePick } from "@/components/SitePick";
-import { orderDetails, suggestSite, type Contactable, type SiteChoice } from "@/lib/supplier-sites";
+import { type SiteChoice } from "@/lib/supplier-sites";
 import { codeProblem } from "@/lib/account-codes";
-import { money } from "@/lib/format";
 import { unanswered, type Answers, type Question } from "@/lib/intake/answers";
 
 export type AboutOptions = { categories: string[]; departments: string[]; costCentres: string[]; questions: (Question & { categories: string[] })[]; department: string };
@@ -76,111 +72,5 @@ export function AskForApproval({ poId, options, suppliers, currency, choices, de
       <Err>{error}</Err>
       <button disabled={busy} onClick={send} className={`mt-4 ${primary}`}>{busy ? "Asking…" : "Ask for approval"}</button>
     </>
-  );
-}
-
-type Line = LineText & { key: number; code: Chosen | null; part: string };
-type Supplier = Contactable & { id: string; name: string };
-const blank = (key: number, service = false): Line => ({ ...blankLine(service), key, code: null, part: "" });
-
-export function NewOrder({ options, suppliers, choices, requests, currency, currencies, from }: { options: AboutOptions; suppliers: Supplier[]; choices: Record<string, SiteChoice>; requests: { id: string; number: string; title: string; currency: string; left: number }[]; currency: string; currencies: string[]; from: string }) {
-  const router = useRouter(), { run, error, setError, busy } = useAction();
-  const first = requests.find(r => r.id === from);
-  const [requestId, setRequest] = useState(first?.id ?? ""), [about, setAbout] = useState(() => start(options)), [leaving, setLeaving] = useState(false);
-  const [f, setF] = useState({ supplierId: "", siteId: "", address: "", date: "", notes: "" });
-  // Empty until someone types over them: until then they follow the supplier and the site.
-  const [own, setOwn] = useState<{ method?: string; to?: string; terms?: string; currency?: string }>({});
-  const [lines, setLines] = useState<Line[]>([blank(0)]);
-  const chosen = requests.find(r => r.id === requestId), supplier = suppliers.find(s => s.id === f.supplierId), choice = choices[f.supplierId];
-  const site = choice && (choice.sites.find(s => s.id === f.siteId) ?? suggestSite(choice.sites, { deliverTo: f.address, past: choice.past })?.site), usual = supplier && orderDetails(supplier, site as Contactable | undefined);
-  const method = own.method ?? usual?.routingMethod ?? "EMAIL", to = own.to ?? (method === "CXML" ? usual?.cxmlEndpoint : usual?.supplierEmail) ?? "", terms = own.terms ?? usual?.paymentTerms ?? "", cur = chosen?.currency ?? own.currency ?? site?.currency ?? currency;
-  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
-  const account = useOrderCode(about, cur);
-  const line = (key: number, x: Partial<Line>) => setLines(lines.map(l => (l.key === key ? { ...l, ...x } : l)));
-  const add = (service: boolean) => setLines([...lines, blank(Math.max(...lines.map(l => l.key)) + 1, service)]), services = lines.every(l => l.service);
-  const total = lines.reduce((s, l) => s + lineAmount(l), 0), waiting = busy || leaving;
-
-  const choose = (x: { supplierId?: string; siteId: string }) => { setF({ ...f, ...x }); setOwn({ currency: own.currency }); };
-  function problem(): string | null {
-    if (!f.supplierId) return "Choose a supplier";
-    if (method !== "MANUAL" && !to.trim()) return method === "CXML" ? "Add the supplier's cXML address" : "Add the supplier's email address";
-    const wrong = lines.map(lineProblem).find(Boolean);
-    if (wrong) return wrong;
-    if (lines.some(l => lineAmount(l) <= 0)) return "Every item needs a price";
-    if (chosen && Math.round(total * 100) > Math.round(chosen.left * 100)) return `That's more than ${chosen.number} has left, which is ${money(chosen.left, chosen.currency)}`;
-    return chosen ? null : missing(options, about) ?? codeProblem(account.charts, account.value);
-  }
-  async function submit() {
-    const no = problem();
-    if (no) return setError(no);
-    const made = await run("make", { url: "/api/purchase-orders", body: {
-      ...(chosen ? { requisitionId: chosen.id } : { about: { ...body(options, about), ...sentCode(account.value) } }), supplierId: f.supplierId, ...(site && { siteId: site.id }), routingMethod: method, currency: cur,
-      ...(method !== "MANUAL" && { supplierEmail: to.trim() }), paymentTerms: terms.trim() || undefined, deliveryAddress: f.address.trim() || undefined, notes: f.notes.trim() || undefined, expectedDelivery: f.date || undefined,
-      lineItems: lines.map(l => ({ ...sentLine(l), ...(!l.service && l.part.trim() && { partNumber: l.part.trim() }), ...(!chosen && l.code && (c => c && { glCoaId: c.chartOfAccountId, glCoding: c.glCoding })(sentCode(account.work(l.code)))) })),
-    } });
-    if (made) { setLeaving(true); router.push(`/purchase-orders/${(made.purchaseOrder as { id: string }).id}`); }
-  }
-
-  return (
-    <div className="mt-8 grid gap-10 lg:grid-cols-[minmax(0,1fr)_19rem]">
-      <div className="min-w-0 space-y-10">
-        {requests.length > 0 && (
-          <section>
-            <Heading>What is this order for?</Heading>
-            <select aria-label="What is this order for?" value={requestId} onChange={e => setRequest(e.target.value)} className={field}>
-              <option value="">A new purchase nobody has approved yet</option>
-              {requests.map(r => <option key={r.id} value={r.id}>{r.number}, {r.title} ({money(r.left, r.currency)} left)</option>)}
-            </select>
-          </section>
-        )}
-
-        <section>
-          <Heading>Items</Heading>
-          <ul className="mt-3 space-y-4">
-            {lines.map((l, i) => (
-              <li key={l.key} className="rounded-xl border border-gray-200 bg-white p-4">
-                <LineFields value={l} onChange={x => line(l.key, x)} priced />
-                {!l.service && <div className="mt-4 grid grid-cols-2 gap-4"><div className="col-span-2 sm:col-span-1"><Field label="Supplier's part number (optional)"><input value={l.part} maxLength={100} onChange={e => line(l.key, { part: e.target.value })} className={field} /></Field></div></div>}
-                {!chosen && lines.length > 1 && account.charts.length > 0 && <div className="mt-3"><ItemCode about={account.about} charts={account.charts} whole={account.value} work={account.work} chosen={l.code} onChange={code => line(l.key, { code })} /></div>}
-                {lines.length > 1 && <div className="mt-3 flex justify-between gap-4 text-sm"><button aria-label={`Remove item ${i + 1}`} onClick={() => setLines(lines.filter(x => x.key !== l.key))} className={textButton}>Remove</button><span className="text-gray-900">{money(lineAmount(l), cur)}</span></div>}
-              </li>
-            ))}
-          </ul>
-          <div className="mt-3 flex gap-5"><button onClick={() => add(false)} className={textButton}>Add goods</button><button onClick={() => add(true)} className={textButton}>Add a service</button></div>
-        </section>
-
-        <section>
-          <Heading>Supplier</Heading>
-          <div className="mt-4 grid gap-4 sm:grid-cols-2">
-            <Field label="Who is it from?"><select value={f.supplierId} onChange={e => choose({ supplierId: e.target.value, siteId: "" })} className={field}><option value="" disabled>Choose a supplier</option>{suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
-            {choice && <SitePick choice={choice} value={f.siteId} onChange={siteId => choose({ siteId })} deliverTo={f.address} />}
-            <Field label="Currency"><select value={cur} disabled={!!chosen} onChange={e => setOwn({ ...own, currency: e.target.value })} className={field}>{[...new Set([cur, ...currencies])].map(c => <option key={c}>{c}</option>)}</select></Field>
-            <Field label="How to send it"><select value={method} onChange={e => setOwn({ ...own, method: e.target.value, to: undefined })} className={field}><option value="EMAIL">Email</option><option value="CXML">cXML, straight to their system</option><option value="MANUAL">I&apos;ll send it myself</option></select></Field>
-            {method !== "MANUAL" && <Field label={method === "CXML" ? "Supplier's cXML address" : "Supplier's email"}><input type={method === "CXML" ? "url" : "email"} value={to} onChange={e => setOwn({ ...own, to: e.target.value })} className={field} /></Field>}
-            <Field label="Payment terms (optional)"><input value={terms} maxLength={120} onChange={e => setOwn({ ...own, terms: e.target.value })} className={field} /></Field>
-            <Field label={services ? "Finish by, if no dates above (optional)" : "Needed by (optional)"}><input type="date" value={f.date} onChange={set("date")} className={field} /></Field>
-            <Field label={services ? "Where the work happens (optional)" : "Deliver to (optional)"} wide><input value={f.address} maxLength={500} onChange={set("address")} className={field} /></Field>
-            <Field label="Note to the supplier (optional)" wide><textarea rows={2} value={f.notes} maxLength={1000} onChange={set("notes")} className={field} /></Field>
-          </div>
-          {suppliers.length === 0 && <p className="mt-3 text-sm text-gray-600">No suppliers are approved yet. An order can only go to one who is.</p>}
-        </section>
-
-        {!chosen && <section><Heading>For the approvers</Heading><AboutFields options={options} value={about} onChange={setAbout} account={account} /></section>}
-
-        <div>
-          <Err>{error}</Err>
-          <div className="mt-4 flex flex-wrap gap-2.5">
-            <button disabled={waiting} onClick={submit} className={primary}>{waiting ? "Saving…" : chosen ? "Create order" : "Submit for approval"}</button>
-            <button disabled={waiting} onClick={() => router.push("/purchase-orders")} className={secondary}>Cancel</button>
-          </div>
-        </div>
-      </div>
-
-      <aside className="space-y-3 lg:sticky lg:top-24 lg:self-start">
-        <Heading>Total</Heading>
-        <p className="text-2xl font-semibold text-gray-900">{money(total, cur)}</p>
-        <p className="text-sm text-gray-600">{chosen ? `${chosen.number} is already approved, so you can send this as soon as it's created.` : method === "MANUAL" ? "It's approved like any other purchase, within your policies and budgets. You can send it once that's done." : "It's approved like any other purchase, within your policies and budgets, then goes to the supplier by itself."}</p>
-      </aside>
-    </div>
   );
 }

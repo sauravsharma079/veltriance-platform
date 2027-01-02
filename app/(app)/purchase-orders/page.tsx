@@ -18,14 +18,14 @@ const VIEWS: { key: string; label: string; where?: Prisma.PurchaseOrderWhereInpu
   { key: "send", label: "To send", where: { status: "DRAFT", changes: { none: { status: "PENDING" } }, OR: [{ requisitionId: null }, { requisition: { status: { notIn: [...IN_APPROVAL] } } }] } },
   { key: "waiting", label: "Awaiting delivery", where: { status: { in: LIVE } } },
   { key: "late", label: "Late", where: { status: { in: LIVE } } },
-  { key: "done", label: "Delivered", where: { status: { in: ["RECEIVED", "CLOSED"] } } },
+  { key: "changed", label: "Change orders", where: { changes: { some: { OR: [{ number: { not: null } }, { summary: { isEmpty: false } }] } } } },
+  { key: "done", label: "Received", where: { status: { in: ["RECEIVED", "CLOSED"] } } },
 ];
 
 export default async function OrdersPage({ searchParams }: { searchParams: Promise<{ view?: string }> }) {
   const [q, result] = await Promise.all([searchParams, getCurrentUser()]);
   if (!result?.profile) redirect("/login");
   const { profile, organization } = result;
-  const buyer = profile.role === "PROCUREMENT" || profile.role === "ADMIN";
   const view = VIEWS.find(v => v.key === q.view) ?? VIEWS[0];
   const base: Prisma.PurchaseOrderWhereInput = { organizationId: organization.id, ...orderScopeFor(profile) };
   const overdue = new Date(new Date().getTime() - 86_400_000);
@@ -40,17 +40,15 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
 
   return (
     <div className="max-w-6xl px-4 py-8 md:px-8">
-      <header className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-2xl font-semibold text-gray-900">Purchase orders</h1>
-        {buyer && <Link href="/purchase-orders/new" className="inline-flex h-9 items-center rounded-lg border border-gray-300 bg-white px-3.5 text-sm font-medium text-gray-700 transition-colors hover:border-gray-400">New order</Link>}
-      </header>
+      <h1 className="text-2xl font-semibold text-gray-900">Purchase orders</h1>
+      <p className="mt-1 text-sm text-gray-600">Each order comes from an approved request. To buy something new, start with a request.</p>
 
       <nav aria-label="Filter by status" className="-mx-4 mt-5 flex gap-1 overflow-x-auto px-4 md:mx-0 md:px-0">
         {VIEWS.map(v => { const on = v === view; return <Link key={v.key} href={v.key === "all" ? "/purchase-orders" : `/purchase-orders?view=${v.key}`} aria-current={on ? "true" : undefined} className={`flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 text-sm transition-colors ${on ? "bg-brand-tint font-medium text-brand" : "text-gray-600 hover:bg-gray-200/60"}`}>{v.label}<span className={on ? "text-brand" : "text-gray-500"}>{count(v)}</span></Link>; })}
       </nav>
 
       {rows.length === 0 ? (
-        <p className="mt-4 rounded-xl border border-gray-200 bg-white px-6 py-12 text-center text-sm text-gray-600">{view.key === "all" ? "No orders yet. They're raised automatically once a request is approved." : late ? "Nothing is late." : "Nothing in this view."}</p>
+        <p className="mt-4 rounded-xl border border-gray-200 bg-white px-6 py-12 text-center text-sm text-gray-600">{view.key === "all" ? "No orders yet. An order is raised by itself once a request is approved." : late ? "Nothing is late." : "Nothing in this view."}</p>
       ) : (
         <ul className="mt-4 divide-y divide-gray-100 overflow-hidden rounded-xl border border-gray-200 bg-white">
           {rows.map(p => {

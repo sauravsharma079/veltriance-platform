@@ -6,6 +6,7 @@ import { activeDelegators } from "@/lib/approval-delegation";
 import { purchaseOrderScope } from "@/lib/permissions";
 import { statusOf } from "@/lib/before-approval";
 import { hasModule } from "@/lib/licensing";
+import { stateOf } from "@/lib/receipts";
 import { getCurrentOrganization } from "@/lib/tenant";
 
 export async function GET(req: NextRequest) {
@@ -34,7 +35,7 @@ export async function GET(req: NextRequest) {
   ] };
   const orderScope = (await purchaseOrderScope(user.id, orgId)) ?? { id: "" };
 
-  const [requisitions, suppliers, purchaseOrders, invoices, quotes, contracts] = await Promise.all([
+  const [requisitions, suppliers, purchaseOrders, receipts, invoices, quotes, contracts] = await Promise.all([
     prisma.requisition.findMany({
       where: {
         organizationId: orgId,
@@ -73,6 +74,10 @@ export async function GET(req: NextRequest) {
       select: { id: true, poNumber: true, status: true, totalAmount: true, currency: true, supplier: { select: { name: true } } },
       take: 3,
     }),
+    prisma.goodsReceipt.findMany({
+      where: { organizationId: orgId, purchaseOrder: { AND: [orderScope] }, OR: [{ receiptNumber: { contains: q, mode: "insensitive" } }, { deliveryNote: { contains: q, mode: "insensitive" } }, { purchaseOrder: { poNumber: { contains: q, mode: "insensitive" } } }] },
+      select: { id: true, receiptNumber: true, complete: true, voidedAt: true, purchaseOrder: { select: { poNumber: true, supplier: { select: { name: true } } } } }, orderBy: { receivedAt: "desc" }, take: 3,
+    }),
     buyer && hasModule(organization, "INVOICING") ? prisma.invoice.findMany({
       where: { organizationId: orgId, OR: [{ invoiceNumber: { contains: q, mode: "insensitive" } }, { internalNumber: { contains: q, mode: "insensitive" } }, { supplier: { name: { contains: q, mode: "insensitive" } } }] },
       select: { id: true, invoiceNumber: true, status: true, supplier: { select: { name: true } } }, orderBy: { createdAt: "desc" }, take: 3,
@@ -93,6 +98,7 @@ export async function GET(req: NextRequest) {
       ...requisitions.map(r => ({ type: "requisition", id: r.id, title: r.title, sub: r.requisitionNumber, status: statusOf(r), href: `/requisitions/${r.id}` })),
       ...suppliers.map(s => ({ type: "supplier", id: s.id, title: s.name, sub: s.category ?? "Supplier", status: s.status, href: `/suppliers/${s.id}` })),
       ...purchaseOrders.map(p => ({ type: "po", id: p.id, title: p.poNumber, sub: p.supplier?.name ?? "Purchase Order", status: p.status, href: `/purchase-orders/${p.id}` })),
+      ...receipts.map(r => ({ type: "receipt", id: r.id, title: r.receiptNumber, sub: [r.purchaseOrder.poNumber, r.purchaseOrder.supplier?.name].filter(Boolean).join(", "), status: stateOf(r), href: `/inventory/${r.id}` })),
       ...invoices.map(i => ({ type: "invoice", id: i.id, title: i.invoiceNumber, sub: i.supplier.name, status: i.status, href: `/invoices/${i.id}` })),
       ...quotes.map(e => ({ type: "sourcing", id: e.id, title: e.title, sub: e.eventNumber, status: e.status, href: `/sourcing/${e.id}` })),
       ...contracts.map(c => ({ type: "contract", id: c.id, title: c.title, sub: c.contractNumber, status: c.status, href: `/contracts/${c.id}` })),

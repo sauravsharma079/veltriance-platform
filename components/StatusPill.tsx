@@ -2,6 +2,7 @@ import { CONTRACT_STATUS } from "@/lib/contract-rules";
 import { approvalOf } from "@/lib/order-approval";
 import { INVOICE_STATUS } from "@/lib/invoice-rules";
 import { ORDER_STATUS } from "@/lib/order-status";
+import { ARRIVED, RECEIPT_STATUS, stateOf } from "@/lib/receipts";
 import { DOC_STATUS, RISK_WORDS, SUPPLIER_STATUS } from "@/lib/supplier-rules";
 import { REQUISITION_STATUS, type Tone } from "@/lib/requisition-status";
 import { SOURCING_STATUS } from "@/lib/sourcing-rules";
@@ -22,6 +23,10 @@ export function OrderStatusPill({ status, order }: { status: string; order?: Par
   const approval = status === "DRAFT" && order ? approvalOf(order) : "given";
   return approval === "waiting" ? <TonePill label="In approval" tone="waiting" /> : approval === "needed" ? <TonePill label="Needs approval" tone="waiting" /> : <Pill status={status} words={ORDER_STATUS} />;
 }
+/** Whether that receipt finished the order, left some to come, or was taken back. */
+export const ReceiptStatusPill = ({ receipt }: { receipt: Parameters<typeof stateOf>[0] }) => <TonePill {...RECEIPT_STATUS[stateOf(receipt)]} />;
+/** How much of an order has come, for the Inventory pages. */
+export const ArrivedPill = ({ status }: { status: string }) => <Pill status={status} words={ARRIVED} />;
 export const InvoiceStatusPill = ({ status }: { status: string }) => <Pill status={status} words={INVOICE_STATUS} />;
 export const ContractStatusPill = ({ status }: { status: string }) => <Pill status={status} words={CONTRACT_STATUS} />;
 export const SourcingStatusPill = ({ status }: { status: string }) => <Pill status={status} words={SOURCING_STATUS} />;

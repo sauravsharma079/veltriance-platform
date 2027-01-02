@@ -2,10 +2,11 @@
 
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { Search, FileText, Building2, FileSignature, Scale, ShoppingCart, Receipt, X } from "lucide-react";
+import { Search, FileText, Building2, FileSignature, PackageCheck, Scale, ShoppingCart, Receipt, X } from "lucide-react";
 import { CONTRACT_STATUS } from "@/lib/contract-rules";
 import { INVOICE_STATUS } from "@/lib/invoice-rules";
 import { ORDER_STATUS } from "@/lib/order-status";
+import { RECEIPT_STATUS } from "@/lib/receipts";
 import { request } from "@/lib/request";
 import { REQUISITION_STATUS } from "@/lib/requisition-status";
 import { SOURCING_STATUS } from "@/lib/sourcing-rules";
@@ -17,19 +18,21 @@ const TYPE_ICON: Record<string, React.ReactNode> = {
   requisition: <FileText className="size-4 text-brand" />,
   supplier: <Building2 className="size-4 text-brand" />,
   po: <ShoppingCart className="size-4 text-brand" />,
+  receipt: <PackageCheck className="size-4 text-brand" />,
   invoice: <Receipt className="size-4 text-brand" />,
   sourcing: <Scale className="size-4 text-brand" />,
   contract: <FileSignature className="size-4 text-brand" />,
 };
 
 const TYPE_LABEL: Record<string, string> = {
-  requisition: "Requisition", supplier: "Supplier", po: "Purchase Order", invoice: "Invoice", sourcing: "Request for quotes", contract: "Contract",
+  requisition: "Requisition", supplier: "Supplier", po: "Purchase Order", receipt: "Receipt", invoice: "Invoice", sourcing: "Request for quotes", contract: "Contract",
 };
 // The same words each record uses for itself.
-const WORDS: Record<string, Record<string, { label: string }>> = { requisition: REQUISITION_STATUS, supplier: SUPPLIER_STATUS, po: ORDER_STATUS, invoice: INVOICE_STATUS, sourcing: SOURCING_STATUS, contract: CONTRACT_STATUS };
+const WORDS: Record<string, Record<string, { label: string }>> = { requisition: REQUISITION_STATUS, supplier: SUPPLIER_STATUS, po: ORDER_STATUS, receipt: RECEIPT_STATUS, invoice: INVOICE_STATUS, sourcing: SOURCING_STATUS, contract: CONTRACT_STATUS };
 
 const STATUS_COLOR: Record<string, string> = {
   ACTIVE: "text-emerald-700", APPROVED: "text-emerald-700",
+  FULL: "text-emerald-700", PARTIAL: "text-amber-600", VOIDED: "text-red-500",
   PENDING_APPROVAL: "text-amber-600", SETTING_UP: "text-amber-600", MANAGER_APPROVAL: "text-amber-600",
   REJECTED: "text-red-500", DRAFT: "text-gray-400",
   SENT: "text-brand", BLOCKED: "text-red-500",

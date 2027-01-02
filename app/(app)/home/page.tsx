@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ArrowRight, Building2, Check, FileSignature, Gavel, type LucideIcon, PackagePlus, ReceiptText, ShoppingBasket, Sparkles, TrendingDown, TrendingUp } from "lucide-react";
+import { ArrowRight, Building2, Check, FileSignature, Gavel, type LucideIcon, PackageCheck, ReceiptText, ShoppingBasket, Sparkles, TrendingDown, TrendingUp } from "lucide-react";
 import { getCurrentUser } from "@/lib/supabase/server";
 import { activeModules } from "@/lib/licensing";
 import { age, ago, day as dayText, moneyShort as money } from "@/lib/format";
@@ -67,7 +67,7 @@ const STARTS: Start[] = [
   { icon: Gavel, title: "Ask for quotes", text: "Several suppliers, compared side by side", href: "/sourcing/new", roles: BUYERS, module: "SOURCING" },
   { icon: FileSignature, title: "Write a contract", text: "From your own clauses, signed online", href: "/contracts/new", roles: BUYERS, module: "CONTRACTS" },
   { icon: ReceiptText, title: "Record an invoice", text: "Checked against the order and delivery", href: "/invoices/new", roles: BUYERS, module: "INVOICING" },
-  { icon: PackagePlus, title: "Order directly", text: "You already know who, what and how much", href: "/purchase-orders/new", roles: BUYERS, module: "INTAKE_TO_PO" },
+  { icon: PackageCheck, title: "Receive an order", text: "Say what arrived and get its receipt", href: "/inventory", roles: ALL, module: "INTAKE_TO_PO" },
 ];
 
 function Starts({ starts }: { starts: Start[] }) {

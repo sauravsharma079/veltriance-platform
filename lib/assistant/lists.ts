@@ -16,6 +16,7 @@ import { daysOverdue, INVOICE_STATUS } from "@/lib/invoice-rules";
 import { approvalOf, hasNoPrice, WITH_APPROVAL } from "@/lib/order-approval";
 import { daysLate } from "@/lib/order-journey";
 import { LIVE_ORDER, ORDER_STATUS } from "@/lib/order-status";
+import { RECEIPT_STATUS, stateOf } from "@/lib/receipts";
 import { orderScopeFor } from "@/lib/permissions";
 import { riskRegister, toDo } from "@/lib/tprm/overview";
 import { priceNow } from "@/lib/request-amount";
@@ -135,7 +136,7 @@ export async function orders(c: Ctx, a: Ask): Promise<Found> {
     { key: "send", label: "To send", where: { status: "DRAFT", changes: { none: { status: "PENDING" } }, OR: [{ requisitionId: null }, { requisition: { status: { notIn: [...IN_APPROVAL] } } }] }, order: { createdAt: "asc" } },
     { key: "waiting", label: "Awaiting delivery", where: { status: { in: LIVE } }, order: { expectedDelivery: { sort: "asc", nulls: "last" } } },
     { key: "late", label: "Late", where: { status: { in: LIVE }, expectedDelivery: { lt: new Date(c.now.getTime() - DAY) } }, order: { expectedDelivery: "asc" } },
-    { key: "done", label: "Delivered", where: { status: { in: ["RECEIVED", "CLOSED"] } } },
+    { key: "done", label: "Received", where: { status: { in: ["RECEIVED", "CLOSED"] } } },
   ];
   const by = a.record?.kind === "supplier" ? { supplierId: a.record.id } : {};
   const { f, view } = await within(pick(views, a.view), a.words, view => narrow(a.words, ["poNumber", "supplier.name", "requisition.title", "requisition.category", "requisition.requestor.name"], n => prisma.purchaseOrder.count({ where: { AND: [base, n, view?.where ?? {}, by] } })));
@@ -162,6 +163,33 @@ export async function orders(c: Ctx, a: Ask): Promise<Found> {
     items: rows.map(o => { const late = daysLate(o, c.now), ap = o.status === "DRAFT" ? approvalOf(o) : "given"; return { label: `${o.poNumber}${o.supplier ? `, ${o.supplier.name}` : ""}`, href: `/purchase-orders/${o.id}`, detail: [o.requisition?.title, late ? `${some(late, "day")} late` : LIVE.includes(o.status) && o.expectedDelivery ? `due ${day(o.expectedDelivery)}` : o.status === "DRAFT" && ap === "given" ? (!o.supplier ? "no supplier chosen" : hasNoPrice(o) ? "needs a price" : "ready to send") : ""].filter(Boolean).join(", ") || undefined, value: Number(o.totalAmount) > 0 ? money(Number(o.totalAmount), o.currency) : undefined, status: late ? { label: "Late", tone: "bad" } : ap === "waiting" ? { label: "In approval", tone: "waiting" } : ap === "needed" ? { label: "Needs approval", tone: "waiting" } : ORDER_STATUS[o.status] }; }),
     links: c.buyer && !f && !who ? more(n, "orders", url("/purchase-orders", view?.key)) : c.buyer ? [] : [{ label: "Your requests", href: "/requisitions" }],
     next: c.buyer ? [view?.key === "late" ? "What still has to be sent?" : "Which orders are late?", "How do I record a delivery?", "How do I change or cancel an order?"] : ["How do I say something has arrived?", "Where are my requests?"], about: { area: "orders", ...(who && a.record && { record: a.record }) },
+  };
+}
+
+// ─── Receipts ────────────────────────────────────────────────────────────────
+
+/** What has been received, as the Inventory page lists it: everyone's for the buying team, their own for anyone else. */
+export async function receipts(c: Ctx, a: Ask, text: string): Promise<Found> {
+  if (a.view === "receive") return orders(c, { ...a, area: "orders", view: "waiting" });
+  const scope = orderScopeFor({ id: c.me.id, role: c.buyer && !a.mine ? c.me.role : "REQUESTOR" });
+  const base: Prisma.GoodsReceiptWhereInput = { organizationId: c.org.id, purchaseOrder: { AND: [scope, a.record?.kind === "supplier" ? { supplierId: a.record.id } : {}] } };
+  const views: View<Prisma.GoodsReceiptWhereInput>[] = [
+    { key: "full", label: "Fully received", where: { complete: true, voidedAt: null } }, { key: "part", label: "Partially received", where: { complete: false, voidedAt: null } }, { key: "voided", label: "Voided", where: { voidedAt: { not: null } } },
+  ];
+  const number = text.toUpperCase().match(/\bGR[-\s#]?(\d{5,})\b/)?.[1], words = number ? [`GR-${number}`] : a.words;
+  const { f, view } = await within(pick(views, a.view), words, view => narrow(words, ["receiptNumber", "deliveryNote", "purchaseOrder.poNumber", "purchaseOrder.supplier.name", "purchaseOrder.requisition.title"], n => prisma.goodsReceipt.count({ where: { AND: [base, n, view?.where ?? {}] } })));
+  if (number && !f) return { text: `I can't find GR-${number}, or you don't have access to it.`, links: [{ label: "Open Inventory", href: "/inventory?view=all" }], next: ["Show the latest receipts"] };
+  const where: Prisma.GoodsReceiptWhereInput = { AND: [base, f ?? {}, view?.where ?? {}, a.period ? { receivedAt: range(a.period, c.now) } : {}] };
+  const [n, rows, counts] = await Promise.all([
+    prisma.goodsReceipt.count({ where }), prisma.goodsReceipt.findMany({ where, orderBy: { receivedAt: "desc" }, take: SHOWN, include: { receivedBy: { select: { name: true } }, purchaseOrder: { select: { poNumber: true, supplier: { select: { name: true } } } } } }),
+    Promise.all(views.map(v => prisma.goodsReceipt.count({ where: { AND: [base, v.where] } }))),
+  ]);
+  const whose = c.buyer && !a.mine ? "" : " for your orders", kind = view ? `${lower(view.label)} ` : "", when = a.period ? ` ${WHEN[a.period]}` : "", one = rows[0];
+  return {
+    text: `${words.length && !f ? missed(words, whose ? "all of yours" : "everything") : ""}${number && one ? `${one.receiptNumber} is for ${one.purchaseOrder.poNumber}. ${one.receivedBy.name} recorded it ${ago(one.receivedAt, c.now)}${one.voidedAt ? `, and it was voided: "${one.voidReason}"` : ""}.` : n ? `There ${n === 1 ? "is" : "are"} ${some(n, `${kind}receipt`)}${whose}${when}. ${n > 1 ? "These are the latest:" : ""}`.trim() : `There are no ${kind}receipts${whose}${when}.`}`,
+    counts: view || f || a.period || !n ? undefined : views.map((v, i) => ({ label: v.label, n: counts[i], href: url("/inventory", v.key) })),
+    items: rows.map(r => ({ label: `${r.receiptNumber}${r.purchaseOrder.supplier ? `, ${r.purchaseOrder.supplier.name}` : ""}`, href: `/inventory/${r.id}`, detail: `${r.purchaseOrder.poNumber}, ${r.receivedBy.name}, ${ago(r.receivedAt, c.now)}`, status: RECEIPT_STATUS[stateOf(r)] })),
+    links: [{ label: "Open Inventory", href: url("/inventory", view?.key ?? "all") }], next: ["How do I void a receipt?", c.buyer ? "Which orders are late?" : "How do I say something has arrived?"], about: { area: "inventory" },
   };
 }
 

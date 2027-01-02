@@ -7,7 +7,7 @@ import { ALL, BUYERS, type Role } from "@/lib/nav";
 
 export type AreaKey =
   | "today" | "spending" | "analytics" | "intake" | "requests" | "approvals" | "catalogs"
-  | "suppliers" | "onboarding" | "risk" | "tprm" | "sourcing" | "contracts" | "orders" | "invoices"
+  | "suppliers" | "onboarding" | "risk" | "tprm" | "sourcing" | "contracts" | "orders" | "inventory" | "invoices"
   | "agents" | "policies" | "budgets"
   | "rules" | "people" | "questions" | "lists" | "codes" | "plan" | "connections" | "activity" | "developer";
 
@@ -26,7 +26,7 @@ export const AREAS: Record<AreaKey, Area> = {
   analytics: { label: "Analytics", href: "/analytics", roles: BUYERS, module: "INTAKE_TO_PO", owner: "Procurement", what: "Charts of spending, suppliers, requests, invoices and contracts for the last 3, 6 or 12 months, which you can download for Excel, PowerPoint or as a PDF." },
   intake: { label: "New request", href: "/intake", roles: ALL, module: "INTAKE_TO_PO", owner: "Procurement", what: "Where a purchase starts. You say what you need in your own words, answer what's missing, and see who approves it before you submit." },
   requests: { label: "Requisitions", href: "/requisitions", roles: ALL, module: "INTAKE_TO_PO", owner: "Procurement", what: "A request to buy something, also called a requisition. Quotes and the supplier are settled first, then it's approved and becomes an order." },
-  approvals: { label: "My approvals", href: "/approvals", roles: ALL, module: "INTAKE_TO_PO", owner: "Procurement", what: "Everything waiting for your decision: purchase requests, orders that grew beyond what was approved, and contracts." },
+  approvals: { label: "My approvals", href: "/approvals", roles: ALL, module: "INTAKE_TO_PO", owner: "Procurement", what: "Everything waiting for your decision: purchase requests, changes to orders, and contracts." },
   catalogs: { label: "Catalogs", href: "/catalogs", roles: ALL, module: "INTAKE_TO_PO", owner: "an Admin", what: "Things you can order without asking for a quote, because the price is already agreed. Some are kept here, and some are the supplier's own shop." },
   suppliers: { label: "Suppliers", href: "/suppliers", roles: ALL, owner: "Procurement", what: "The companies you buy from, what you order from each, how well they deliver and how risky they are. Each one is approved before an order can go to them." },
   onboarding: { label: "Supplier onboarding", href: "/suppliers", roles: ALL, module: "SUPPLIER_RISK", owner: "Procurement", what: "How a new supplier is set up. They fill in their company, tax and bank details and send their documents through a private link, and Procurement approves them." },
@@ -35,6 +35,7 @@ export const AREAS: Record<AreaKey, Area> = {
   sourcing: { label: "Sourcing", href: "/sourcing", roles: BUYERS, module: "SOURCING", owner: "Procurement", what: "Asking several suppliers to quote for the same thing, comparing what they send, and choosing one." },
   contracts: { label: "Contracts", href: "/contracts", roles: SIGNERS, module: "CONTRACTS", owner: "Procurement", what: "Agreements with suppliers, from the first draft through negotiation, approval and signing, to the day they end or renew." },
   orders: { label: "Purchase orders", href: "/purchase-orders", roles: ALL, module: "INTAKE_TO_PO", owner: "Procurement", what: "What is sent to a supplier once a request is approved. It says what you're buying, for how much, and when it's due." },
+  inventory: { label: "Inventory", href: "/inventory", roles: ALL, module: "INTAKE_TO_PO", owner: "Procurement", what: "Where you say what arrived. Each time you do, it gets a receipt with its own number, marked fully received, partially received or voided." },
   invoices: { label: "Invoices", href: "/invoices", roles: BUYERS, module: "INVOICING", owner: "Procurement", what: "Bills from suppliers. Each one is checked against its order and what was delivered before anyone is asked to pay it." },
   agents: { label: "Agents", href: "/agents", roles: BUYERS, module: "AGENTS", owner: "Procurement", what: "Assistants that do routine work on their own, such as inviting suppliers, chasing deliveries and comparing quotes. You decide how much they may do without asking." },
   policies: { label: "Policies", href: "/policies", roles: BUYERS, module: "INTAKE_TO_PO", owner: "an Admin", what: "Rules that apply to every request, such as approving small purchases straight away or sending large ones out for quotes." },
@@ -77,7 +78,7 @@ export function areaOfPage(path: string, tab?: string | null): AreaKey | null {
   if (path.startsWith("/settings")) return ({ people: "people", rules: "rules", groups: "rules", questions: "questions", lists: "lists", codes: "codes", catalogs: "catalogs" } as Record<string, AreaKey>)[tab ?? ""] ?? "plan";
   if (path === "/home") return "today";
   const at = path.split("/")[1] ?? "";
-  return ({ analytics: "analytics", intake: "intake", requisitions: "requests", approvals: "approvals", catalogs: "catalogs", suppliers: "suppliers", risk: "tprm", sourcing: "sourcing", contracts: "contracts", "purchase-orders": "orders", invoices: "invoices", agents: "agents", policies: "policies", budgets: "budgets", integrations: "connections", history: "activity", developer: "developer" } as Record<string, AreaKey>)[at] ?? null;
+  return ({ analytics: "analytics", intake: "intake", requisitions: "requests", approvals: "approvals", catalogs: "catalogs", suppliers: "suppliers", risk: "tprm", sourcing: "sourcing", contracts: "contracts", "purchase-orders": "orders", inventory: "inventory", invoices: "invoices", agents: "agents", policies: "policies", budgets: "budgets", integrations: "connections", history: "activity", developer: "developer" } as Record<string, AreaKey>)[at] ?? null;
 }
 const RECORD_PAGES = { requisitions: "request", "purchase-orders": "order", invoices: "invoice", suppliers: "supplier", risk: "supplier", sourcing: "sourcing", contracts: "contract" } as const;
 /** The record whose page someone is on. Pure. */
@@ -106,6 +107,7 @@ const ON_AREA: Partial<Record<AreaKey, string[]>> = {
   sourcing: ["What's out for quotes?", "Which quotes need a decision?", "How do I ask for quotes?"],
   contracts: ["Which contracts end soon?", "What's out for signature?", "How do I write a contract?"],
   orders: ["Which orders are late?", "What still has to be sent?", "How do I record a delivery?"],
+  inventory: ["Show the latest receipts", "Where do I find a receipt?", "How do I void a receipt?"],
   invoices: ["Which invoices are on hold?", "What do we have to pay?", "How does invoice matching work?"],
   agents: ["What are the agents waiting for?", "What can the agents do?", "How do I change what agents may do alone?"],
   policies: ["What policies do we have?", "How do I approve small purchases automatically?", "How do I test a policy?"],

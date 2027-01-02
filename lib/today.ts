@@ -167,14 +167,14 @@ export async function getToday(user: { id: string; role: string; organizationId:
 export const contractsFor = (user: { id: string; organizationId: string }) =>
   prisma.contract.findMany({ where: { organizationId: user.organizationId, status: "PENDING_APPROVAL", ownerId: { not: user.id }, OR: [{ approverId: user.id }, { approverId: null }] }, orderBy: { updatedAt: "asc" }, take: 50 });
 
-type Bigger = { requestedBy: { name: string }; purchaseOrder: { poNumber: string; status: string; supplier: { name: string } | null } };
-/** An order already placed that's growing, or one not sent yet that costs more than was approved. */
+type Bigger = { totalBefore: unknown; totalAfter: unknown; requestedBy: { name: string }; purchaseOrder: { poNumber: string; status: string; supplier: { name: string } | null } };
+/** A change to an order already placed, or one not sent yet that costs more than was approved. */
 export function changeWords(c: Bigger): { title: string; detail: string } {
   const order = `${c.purchaseOrder.poNumber}${c.purchaseOrder.supplier ? ` from ${c.purchaseOrder.supplier.name}` : ""}`;
-  return c.purchaseOrder.status === "DRAFT" ? { title: `Above the approved amount: ${order}`, detail: `${c.requestedBy.name} is ready to order it` } : { title: `Bigger order: ${order}`, detail: `${c.requestedBy.name} wants to raise the total` };
+  return c.purchaseOrder.status === "DRAFT" ? { title: `Above the approved amount: ${order}`, detail: `${c.requestedBy.name} is ready to order it` } : Number(c.totalAfter) > Number(c.totalBefore) ? { title: `Bigger order: ${order}`, detail: `${c.requestedBy.name} wants to raise the total` } : { title: `Change order: ${order}`, detail: `${c.requestedBy.name} wants to change it` };
 }
 
-/** Orders above what was approved that this person may agree to. */
+/** Changes to orders that this person may agree to. */
 export async function orderChangesFor(user: { id: string; organizationId: string }) {
   const pending = await prisma.orderChange.findMany({ where: { organizationId: user.organizationId, status: "PENDING" }, include: { purchaseOrder: { select: { poNumber: true, status: true, currency: true, supplier: { select: { name: true } } } }, requestedBy: { select: { name: true } } }, orderBy: { createdAt: "asc" }, take: 50 });
   const mine = await Promise.all(pending.map(async c => (await changeApprovers(c)).people.some(p => p.id === user.id)));

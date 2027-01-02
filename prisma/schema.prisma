@@ -174,6 +174,7 @@ model User {
   ownedContracts  Contract[]     @relation("ContractOwner")
   ownedSourcing   SourcingEvent[] @relation("SourcingOwner")
   goodsReceipts   GoodsReceipt[] @relation("GoodsReceiptBy")
+  receiptsVoided  GoodsReceipt[] @relation("GoodsReceiptVoidedBy")
   invoicesCreated Invoice[]      @relation("InvoiceCreatedBy")
 
   // Out of office: while set, approvals addressed to this person also go to (and may be decided by) the delegate.
@@ -975,7 +976,8 @@ model PurchaseOrder {
   receiptPromptedAt DateTime?  // when we asked the requester to confirm delivery
 }
 
-/// A change that raises an order too far above what was approved. It waits here, untouched, until someone else approves it.
+/// A change order. A small one by Procurement goes straight to the supplier. One that raises the order too far above what was
+/// approved, or that someone outside Procurement asks for, waits here, leaving the order as it is, until it's approved.
 model OrderChange {
   id              String        @id @default(uuid())
   organizationId  String
@@ -992,6 +994,12 @@ model OrderChange {
   decidedBy       User?         @relation("OrderChangeDecidedBy", fields: [decidedById], references: [id])
   decidedAt       DateTime?
   comment         String?
+  // Which change to the order it became, once the supplier had it.
+  number          Int?
+  // Why, in the words of whoever asked. The supplier is told.
+  reason          String?
+  // What's different, in words, as it was when it was asked for.
+  summary         String[]      @default([])
   createdAt       DateTime      @default(now())
 
   @@index([organizationId, status])
@@ -1804,11 +1812,19 @@ model GoodsReceipt {
   receivedAt      DateTime      @default(now())
   deliveryNote    String?
   notes           String?
+  // With this one, everything on the order had arrived.
+  complete        Boolean       @default(false)
+  // Recorded by mistake. It stays on record, but what it counted no longer does.
+  voidedAt        DateTime?
+  voidedById      String?
+  voidedBy        User?         @relation("GoodsReceiptVoidedBy", fields: [voidedById], references: [id])
+  voidReason      String?
   createdAt       DateTime      @default(now())
 
   lines           GoodsReceiptLine[]
 
   @@unique([organizationId, receiptNumber])
+  @@index([organizationId, receivedAt])
   @@index([purchaseOrderId])
 }
 

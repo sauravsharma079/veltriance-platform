@@ -7,7 +7,7 @@ export type LogRow = {
   request: { userName?: string; entity?: string; entityId?: string; entityLabel?: string; action?: string; details?: Record<string, unknown> };
 };
 export const KINDS: Record<string, string> = {
-  REQUISITION: "Requests", PURCHASE_ORDER: "Orders", SUPPLIER: "Suppliers", CONTRACT: "Contracts", CONTRACT_CLAUSE: "Contract clauses", SOURCING: "Sourcing", INVOICE: "Invoices", GOODS_RECEIPT: "Deliveries",
+  REQUISITION: "Requests", PURCHASE_ORDER: "Orders", SUPPLIER: "Suppliers", CONTRACT: "Contracts", CONTRACT_CLAUSE: "Contract clauses", SOURCING: "Sourcing", INVOICE: "Invoices", GOODS_RECEIPT: "Receipts",
   AGENT: "Agents", USER: "People", APPROVAL_RULE: "Approval rules", APPROVAL_GROUP: "Approval groups", POLICY: "Policies", BUDGET: "Budgets", CUSTOM_FIELD: "Questions", LOOKUP: "Lists", COA: "Chart of accounts", CATALOG: "Catalogs", INTEGRATION: "Connections", API_CLIENT: "API access", WORKSPACE: "Workspace", LICENSE: "Licence",
 };
 export const ACTIONS: Record<string, string> = { CREATED: "Added", UPDATED: "Changed", DELETED: "Deleted", SUBMITTED: "Submitted", APPROVED: "Approved", REJECTED: "Turned down", SENT: "Sent", CANCELLED: "Cancelled", UPLOADED: "Uploaded" };
@@ -84,7 +84,7 @@ export function describe(row: LogRow): string {
     case "REJECTED": return `${who} rejected${what}`;
     case "UPLOADED": return `${who} bulk-uploaded ${req.details?.total ?? ""} row(s) to ${entity.toLowerCase()}`;
     case "SUBMITTED": return `${who} submitted${what}`;
-    case "CANCELLED": return `${who} cancelled${what}`;
+    case "CANCELLED": return `${who} ${req.details?.voided ? "voided" : "cancelled"}${what}${req.details?.voided && req.details.reason ? `: "${req.details.reason}"` : ""}`;
     case "VIEWED": if (req.details?.bankDetails) return `${who} opened the bank details to pay${what}`;
       return `${who} opened ${req.entityLabel ?? "a record"}`;
     default: return `${who} ${action.toLowerCase()}${what}`;
