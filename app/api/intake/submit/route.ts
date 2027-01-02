@@ -16,6 +16,6 @@ export async function POST(req: NextRequest) {
     const done = await submitRequest(a.org, a.profile, ready.request, req.nextUrl.origin);
     if (done.ok === false) return NextResponse.json({ error: done.error }, { status: done.status });
     const { decision } = ready.request.plan;
-    return NextResponse.json({ requisition: done.requisition, policy: { autoApproved: decision.autoApproved, requireSourcing: decision.requireSourcing, flags: decision.flags, notes: decision.notes } }, { status: 201 });
+    return NextResponse.json({ requisition: done.requisition, policy: { first: done.first, autoApproved: decision.autoApproved, requireSourcing: decision.requireSourcing, flags: decision.flags, notes: decision.notes } }, { status: 201 });
   } catch (e) { return failed("intake/submit POST", e, "Your request couldn't be submitted. Please try again"); }
 }

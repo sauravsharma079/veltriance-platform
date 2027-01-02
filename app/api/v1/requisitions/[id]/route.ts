@@ -4,6 +4,8 @@ import { z } from "zod";
 import { dropUnsentOrders } from "@/lib/direct-order-drop";
 import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
+import { firstOf } from "@/lib/before-approval";
+import { closeQuotes } from "@/lib/request-quotes";
 import { submitDraft } from "@/lib/requisition-submit";
 import { IN_APPROVAL } from "@/lib/requisition-status";
 import { validateApiRequest, apiOk, apiErr } from "@/lib/api-auth";
@@ -32,7 +34,7 @@ export async function PATCH(req: NextRequest, { params }: P) {
   const { status, ...fields } = p.data, editing = Object.keys(fields).length > 0;
   if (!status && !editing) return apiErr("Nothing to update", 422);
   if (status === "CANCELLED" && editing) return apiErr("Change the fields and the status in separate requests", 422);
-  const e = await prisma.requisition.findFirst({ where: { id, organizationId }, include: { requestor: { select: { id: true, name: true, role: true, managerId: true } }, _count: { select: { lineItems: true } } } });
+  const e = await prisma.requisition.findFirst({ where: { id, organizationId }, include: { requestor: { select: { id: true, name: true, role: true, managerId: true } }, organization: { select: { name: true } }, _count: { select: { lineItems: true } } } });
   if (!e) return apiErr("Not found", 404);
   const log = (action: "UPDATED" | "CANCELLED", details: Record<string, unknown>) => logAudit({ organizationId, userName: clientName, action, entity: "REQUISITION", entityId: id, entityLabel: e.requisitionNumber, details });
 
@@ -51,6 +53,7 @@ export async function PATCH(req: NextRequest, { params }: P) {
     const done = await prisma.requisition.updateMany({ where: { id, status: { in: ["DRAFT", ...IN_APPROVAL] } }, data: { status: "CANCELLED" } });
     if (done.count === 0) return apiErr(`This request is ${e.status}, so it can't be cancelled here. If it has an order, cancel the order`, 422);
     await dropUnsentOrders(id, "The request for it was cancelled");
+    if (firstOf(e.customFieldAnswers)) await closeQuotes({ organizationId, eventId: e.sourcingEventId, orgName: e.organization.name });
     await log("CANCELLED", { from: e.status });
   }
   return apiOk(await prisma.requisition.findUnique({ where: { id }, select: { id: true, requisitionNumber: true, status: true, updatedAt: true } }));

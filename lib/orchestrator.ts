@@ -7,6 +7,7 @@ import { resolveApprovalSteps } from "@/lib/approval-matrix";
 import { contractByDefault } from "@/lib/default-route";
 import { needsQuote, partQuoted } from "@/lib/part-quotes";
 import { answerRules, factsOf, withCodeReviews, type Booked } from "@/lib/request-rules";
+import { settingUp } from "@/lib/before-approval";
 import { checkBudgets, type BudgetCheckResult } from "@/lib/budget";
 import { evaluatePolicies, type PolicyDecision, type PolicyFacts } from "@/lib/policy";
 import { hasModule } from "@/lib/licensing";
@@ -24,7 +25,7 @@ const ACTIVE_REQ = ["SUBMITTED", "MANAGER_APPROVAL", "DIRECTOR_APPROVAL", "PROCU
 const signedIn = { AND: [{ authId: { not: null } }, { NOT: { authId: { startsWith: "pending_" } } }] };
 const daysAgo = (d: Date) => Math.floor((Date.now() - d.getTime()) / 86_400_000);
 
-export type RequestPlan = { decision: PolicyDecision; budget: BudgetCheckResult; policyException: boolean; policyExceptionNote: string | null; /** A policy sends all of it out for quotes, not just what has no supplier or price yet. */ quoteAll: boolean; /** The contract is asked for because the services are large, not by a policy. */ contractForServices: boolean; /** Stopped by one of their own submission rules. */ ruled: boolean; /** From submission warnings, for the requester. */ warnings: string[]; /** Kept informed, without deciding. */ watchers: { userId: string; why: string }[] };
+export type RequestPlan = { decision: PolicyDecision; budget: BudgetCheckResult; policyException: boolean; policyExceptionNote: string | null; /** A policy sends all of it out for quotes, not just what has no supplier or price yet. */ quoteAll: boolean; /** The contract is asked for because the services are large, not by a policy. */ contractForServices: boolean; /** Stopped by one of their own submission rules. */ ruled: boolean; /** From submission warnings, for the requester. */ warnings: string[]; /** How its suppliers stand, as the rules saw it. */ choice: string[]; /** Kept informed, without deciding. */ watchers: { userId: string; why: string }[] };
 
 /**
  * How should this request travel? Combines the org's approval rules, its budgets and its policy rules
@@ -34,7 +35,7 @@ export async function planRequisition(r: {
   organizationId: string; requestorId: string; amount: number; currency: string;
   category: string | null; department: string | null; costCenter: string | null; supplierIds: string[]; requisitionId?: string; unpriced?: boolean; unsourced?: boolean; exception?: boolean; excludeOrderId?: string;
   /** Said outright: nobody has been chosen, and Procurement is to find someone. */ findSupplier?: boolean;
-  /** What the services on it come to. */ services?: number; costCenters?: (string | null | undefined)[]; kinds?: string[]; priority?: string | null; booked?: Booked[];
+  /** What the services on it come to. */ services?: number; costCenters?: (string | null | undefined)[]; kinds?: string[]; priority?: string | null; booked?: Booked[]; /** How its suppliers stood when it was submitted, when it's being looked at again. */ choice?: string[];
 }): Promise<RequestPlan> {
   const about = { ...r, costCenters: [r.costCenter, ...(r.costCenters ?? [])] }, seen = await factsOf(r.organizationId, about);
   const [org, own, ruled, saved, budget, suppliers, contracts, recent] = await Promise.all([
@@ -73,13 +74,13 @@ export async function planRequisition(r: {
   // The same goes for contracts.
   if (!hasModule(org, "CONTRACTS")) { if (decision.requireContract) decision.notes = decision.notes.filter(n => !n.startsWith("Needs a signed contract")); decision.requireContract = false; }
   const flagged = decision.flags.length > 0;
-  return { decision, budget, policyException: flagged, policyExceptionNote: flagged ? decision.flags.map(f => f.message).join(" ") : null, warnings: ruled.warnings, watchers: ruled.watchers, ruled: !!ruled.blocked, quoteAll, contractForServices };
+  return { decision, budget, policyException: flagged, policyExceptionNote: flagged ? decision.flags.map(f => f.message).join(" ") : null, warnings: ruled.warnings, watchers: ruled.watchers, ruled: !!ruled.blocked, quoteAll, contractForServices, choice: seen.supplierChoice };
 }
 
 // ─── Sourcing that starts by itself ──────────────────────────────────────────
 
 /**
- * An approved request that policy sends to competitive quotes becomes a sourcing event, pre-filled from the
+ * A request that needs quotes becomes a sourcing event before anyone approves it, pre-filled from the
  * request (the price the requester expected becomes the internal target), with a shortlist of suppliers chosen
  * by fit, preference, rating and risk. In "Ask me first" mode it waits as a draft for Procurement to publish;
  * in the autonomous modes it publishes itself.
@@ -90,6 +91,9 @@ export async function startSourcing(opts: { requisitionId: string; organizationI
     include: { lineItems: { orderBy: LINE_ORDER }, requestor: { select: { id: true, name: true, email: true } }, organization: { select: { name: true, agentAutonomy: true } } },
   });
   if (!req || req.organizationId !== opts.organizationId || req.sourcingEventId) return req?.sourcingEventId ? { id: req.sourcingEventId } : null;
+
+  const before = settingUp(req);
+  if (!before && req.status !== "APPROVED") return null; // taken back or stopped in the meantime
 
   const staff = await prisma.user.findMany({ where: { organizationId: opts.organizationId, role: { in: ["PROCUREMENT", "ADMIN"] }, ...signedIn }, select: { id: true, name: true, email: true, role: true }, orderBy: { role: "asc" } });
   const owner = staff.find(u => u.role === "PROCUREMENT") ?? staff[0] ?? req.requestor;
@@ -135,7 +139,7 @@ export async function startSourcing(opts: { requisitionId: string; organizationI
   }
   const link = `${publicBaseUrl()}/sourcing/${event.id}`;
   const why = shortlist.length < 2 ? "There aren't enough suitable suppliers to invite yet — add some." : published ? missed ? `${missed} of the ${shortlist.length} invitations couldn't be emailed. Open the request, check the addresses under Suppliers and send them again.` : "Invitations have been sent." : "Review it and publish when you're ready.";
-  await Promise.all(staff.map(u => sendEmail({ to: u.email, subject: `Sourcing started: ${req.title}`, text: `Hello ${u.name},\n\n${req.requisitionNumber} (${req.title}, ${req.currency} ${Number(req.totalAmount).toLocaleString()}) was approved, and ${part ? `${lines.length} of its ${req.lineItems.length} items still need` : "it still needs"} a supplier's quote. A request for quotes was created with ${shortlist.length} supplier${shortlist.length === 1 ? "" : "s"} shortlisted. ${why}\n\n${link}\n\n${req.organization.name}` }).catch(() => {})));
+  await Promise.all(staff.map(u => sendEmail({ to: u.email, subject: `Sourcing started: ${req.title}`, text: `Hello ${u.name},\n\n${req.requisitionNumber} (${req.title}, ${req.currency} ${Number(req.totalAmount).toLocaleString()}) ${before ? "has been submitted" : "was approved"}, and ${part ? `${lines.length} of its ${req.lineItems.length} items ${before ? "" : "still "}need` : `it ${before ? "" : "still "}needs`} a supplier's quote${before ? " before it goes to its approvers" : ""}. A request for quotes was created with ${shortlist.length} supplier${shortlist.length === 1 ? "" : "s"} shortlisted. ${why}\n\n${link}\n\n${req.organization.name}` }).catch(() => {})));
   return { id: event.id, published, invited: shortlist.length };
 }
 

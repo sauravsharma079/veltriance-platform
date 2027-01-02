@@ -6,6 +6,7 @@ import { Facts, Heading } from "@/components/RecordPage";
 import { DecisionForm } from "@/components/RequisitionActions";
 import { TonePill } from "@/components/StatusPill";
 import { approvalQueue } from "@/lib/approval-queue";
+import { askedAt } from "@/lib/before-approval";
 import { decisionFacts } from "@/lib/decision-facts";
 import { age, ago, day, money } from "@/lib/format";
 import { hasModule } from "@/lib/licensing";
@@ -43,7 +44,7 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
   const facts = opened ? await decisionFacts(opened, organization) : [];
   // Someone further down the chain has only been holding it since the approval before theirs.
   const reached = new Map(earlier.map(e => [e.requisitionId, e._max.decidedAt] as const));
-  const waiting = queue.map(s => ({ s, r: s.requisition, since: reached.get(s.requisitionId) ?? s.requisition.submittedAt ?? s.createdAt, away: s.approverId === me.id ? undefined : covering.find(c => c.id === s.approverId)?.name }))
+  const waiting = queue.map(s => ({ s, r: s.requisition, since: reached.get(s.requisitionId) ?? askedAt(s.requisition) ?? s.createdAt, away: s.approverId === me.id ? undefined : covering.find(c => c.id === s.approverId)?.name }))
     .sort((a, b) => a.since.getTime() - b.since.getTime());
   const others = [
     ...changes.map(c => ({ id: c.id, href: `/purchase-orders/${c.purchaseOrderId}`, ...changeWords(c), amount: money(Number(c.totalAfter), c.purchaseOrder.currency), since: c.createdAt })),

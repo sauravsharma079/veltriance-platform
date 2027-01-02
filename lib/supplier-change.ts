@@ -129,7 +129,9 @@ export async function moveSupplier(opts: { organizationId: string; actor: Actor;
   await rematchInvoicesForSupplier(s.id).catch(e => console.error("[supplier] invoices not re-checked:", e));
   // Whatever was only waiting for them to be approved goes ahead now.
   if (to === "ACTIVE" && s.status === "PENDING_APPROVAL") await releaseHeldOrders({ organizationId, supplierId: s.id, actor }).catch(e => console.error("[supplier] held orders not released:", e));
+  // Requests that waited for this decision go to their approvers, or back to whoever chose them. Loaded late: that also starts sourcing.
+  const decided = s.status === "PENDING_APPROVAL" || to === "BLOCKED" || to === "INACTIVE" ? await import("@/lib/request-ready").then(m => m.supplierDecided({ organizationId, supplierId: s.id, reason })).catch(e => { console.error("[supplier] waiting requests not moved on:", e); return null; }) : null;
   const asker = s.requestedBy;
-  if (asker && asker.id !== actor.id && s.status === "PENDING_APPROVAL" && TOLD[to]) await sendEmail({ to: asker.email, subject: `${s.name} was ${TOLD[to]}`, text: `Hello ${asker.name},\n\n${to === "ACTIVE" ? `${s.name}, the supplier you asked for, has been approved and can be ordered from.` : `${s.name}, the supplier you asked for, was ${TOLD[to]}.\n\nReason: ${reason}`}\n\n${s.organization.name}` }).catch(() => {});
+  if (asker && !decided?.told.includes(asker.id) && asker.id !== actor.id && s.status === "PENDING_APPROVAL" && TOLD[to]) await sendEmail({ to: asker.email, subject: `${s.name} was ${TOLD[to]}`, text: `Hello ${asker.name},\n\n${to === "ACTIVE" ? `${s.name}, the supplier you asked for, has been approved and can be ordered from.` : `${s.name}, the supplier you asked for, was ${TOLD[to]}.\n\nReason: ${reason}`}\n\n${s.organization.name}` }).catch(() => {});
   return { ok: true, supplier: { id: s.id, name: s.name, status: to } };
 }

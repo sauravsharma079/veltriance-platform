@@ -21,9 +21,10 @@ import { contractBlocker, contractNews } from "@/lib/request-contract";
 import { awardsFor } from "@/lib/request-awards";
 import { canDecide, canSeeRequisition } from "@/lib/requisition-access";
 import { headline, journey, type JourneyItem } from "@/lib/requisition-journey";
-import { IN_APPROVAL, REQUISITION_STATUS } from "@/lib/requisition-status";
+import { askedAt, settingUp, withApprovers } from "@/lib/before-approval";
+import { REQUISITION_STATUS } from "@/lib/requisition-status";
 import { suppliersOn } from "@/lib/decision-facts";
-import { EVENT_TYPE_OPTIONS, SOURCING_STATUS, sourcingHeadline, sourcingJourney } from "@/lib/sourcing-rules";
+import { EVENT_TYPE_OPTIONS, SOURCING_STATUS, requestStage, sourcingHeadline, sourcingJourney } from "@/lib/sourcing-rules";
 import { peopleHere, withAsked } from "@/lib/step-people";
 import { supplierHeadline, supplierJourney } from "@/lib/supplier-journey";
 import { payBook } from "@/lib/payee";
@@ -54,22 +55,23 @@ export async function requestScope(c: Ctx): Promise<Prisma.RequisitionWhereInput
 /** An Approver sees only the contracts they decide on or have decided. The same rule as approverMayView. */
 export const contractScope = (c: Ctx): Prisma.ContractWhereInput => ({ organizationId: c.org.id, ...(!c.buyer && { OR: [{ approverId: c.me.id }, { approvedById: c.me.id }, { status: "PENDING_APPROVAL" as const, approverId: null }] }) });
 
-export const REQUEST = { lineItems: { select: { itemType: true } }, watchers: { select: { userId: true } }, requestor: { select: { name: true } }, approvalSteps: { include: { approver: { select: { name: true } } }, orderBy: { sequence: "asc" } }, purchaseOrders: { select: { id: true, poNumber: true, status: true, expectedDelivery: true, ...ORDERED, changes: WITH_APPROVAL.changes, supplierId: true, supplier: { select: { name: true, status: true } }, lineItems: { orderBy: LINE_ORDER, select: { itemType: true, description: true, quantity: true, unit: true, pricingType: true, unitPrice: true, lineTotal: true } } }, orderBy: { createdAt: "asc" } }, _count: { select: { lineItems: true } } } as const satisfies Prisma.RequisitionInclude;
+export const REQUEST = { lineItems: { select: { itemType: true, supplier: { select: { id: true, name: true, status: true, portalInvitedAt: true, portalSubmittedAt: true } } } }, watchers: { select: { userId: true } }, requestor: { select: { name: true } }, approvalSteps: { include: { approver: { select: { name: true } } }, orderBy: { sequence: "asc" } }, purchaseOrders: { select: { id: true, poNumber: true, status: true, expectedDelivery: true, ...ORDERED, changes: WITH_APPROVAL.changes, supplierId: true, supplier: { select: { name: true, status: true } }, lineItems: { orderBy: LINE_ORDER, select: { itemType: true, description: true, quantity: true, unit: true, pricingType: true, unitPrice: true, lineTotal: true } } }, orderBy: { createdAt: "asc" } }, _count: { select: { lineItems: true } } } as const satisfies Prisma.RequisitionInclude;
 
 async function request(c: Ctx, where: Prisma.RequisitionWhereInput): Promise<Found | null> {
   if (access("requests", c.who) !== "yes") return null;
   const r = await prisma.requisition.findFirst({ where: { ...where, organizationId: c.org.id }, include: { ...REQUEST, lineItems: { orderBy: [{ createdAt: "asc" }, { id: "asc" }], include: { supplier: { select: { id: true, name: true, status: true, riskLevel: true, portalInvitedAt: true, portalSubmittedAt: true, approvedAt: true } } } } } });
   const covering = await activeDelegators(c.me.id);
   if (!r || !canSeeRequisition(r, c.me, covering)) return null;
-  const own = r.requestorId === c.me.id, waiting = (IN_APPROVAL as readonly string[]).includes(r.status), mine = waiting && canDecide(r, c.me, covering), suppliers = suppliersOn(r.lineItems);
-  const award = (await awardsFor(c.org.id, [r])).get(r.id), price = priceNow(r, award), told = { ...r, approvalSteps: withAsked(r.approvalSteps, await peopleHere(c.org.id), { id: r.requestorId, name: r.requestor.name }), suppliers, award, contract: await contractNews(c.org.id, r) };
+  const own = r.requestorId === c.me.id, waiting = withApprovers(r), mine = waiting && canDecide(r, c.me, covering), suppliers = suppliersOn(r.lineItems);
+  const event = r.sourcingEventId && settingUp(r) ? await prisma.sourcingEvent.findFirst({ where: { id: r.sourcingEventId, organizationId: c.org.id }, select: { status: true, deadline: true, invites: { select: { status: true } } } }) : null;
+  const award = (await awardsFor(c.org.id, [r])).get(r.id), price = priceNow(r, award), told = { ...r, approvalSteps: withAsked(r.approvalSteps, await peopleHere(c.org.id), { id: r.requestorId, name: r.requestor.name }), suppliers, award, contract: await contractNews(c.org.id, r), quotes: event && { status: event.status, asked: event.invites.length, received: event.invites.filter(i => i.status === "SUBMITTED").length, due: event.deadline } };
   const live = r.purchaseOrders.filter(p => p.status !== "CANCELLED"), chosen = [...new Set(price.from === "quote" ? [award!.supplier] : live.map(p => p.supplier?.name).filter((n): n is string => !!n))];
   const bought = boughtAs(r.lineItems, price.from === "orders" ? live.flatMap(p => p.lineItems) : price.from === "quote" ? award!.lines : []);
-  const j = journey(told, { orders: c.buyer, sourcing: c.buyer && has(c, "SOURCING") }), since = r.submittedAt ?? r.createdAt;
+  const j = journey(told, { orders: c.buyer, sourcing: c.buyer && has(c, "SOURCING") }), since = askedAt(r) ?? r.createdAt;
   const no = r.approvalSteps.find(s => s.status === "REJECTED" && s.comment)?.comment;
   return {
     text: `${say(`"${r.title}": ${lower(headline(told))}`)}${mine ? " It's your turn to decide." : waiting ? ` It has been waiting ${age(since, c.now) === "just now" ? "less than an hour" : age(since, c.now)}.` : ""}${no ? ` The reason given was: "${no}"` : ""}`,
-    facts: facts([["Asked for by", own ? "You" : r.requestor.name], ["Total", price.amount > 0 ? money(price.amount, price.currency) : "No price yet"], ["Approved for", price.from !== "request" && Number(r.totalAmount) > 0 && Number(r.totalAmount) !== price.amount && money(Number(r.totalAmount), r.currency)], ["Supplier", list(chosen.length ? chosen : suppliers.map(s => s.name)) || "Not chosen yet"], ["Needed by", r.requiredDate && day(r.requiredDate)], ["Category", r.category], ["Cost centre", r.costCenter]]),
+    facts: facts([["Asked for by", own ? "You" : r.requestor.name], ["Total", price.amount > 0 ? money(price.amount, price.currency) : "No price yet"], [settingUp(r) ? "Asked for" : "Approved for", price.from !== "request" && Number(r.totalAmount) > 0 && Number(r.totalAmount) !== price.amount && money(Number(r.totalAmount), r.currency)], ["Supplier", list(chosen.length ? chosen : suppliers.map(s => s.name)) || "Not chosen yet"], ["Needed by", r.requiredDate && day(r.requiredDate)], ["Category", r.category], ["Cost centre", r.costCenter]]),
     items: r.lineItems.slice(0, 4).map((l, i) => { const b = bought[i] ?? l; return { label: l.description, detail: l.pricingType === "AMOUNT" ? "Fixed price" : quantity(b), value: Number(b.lineTotal) > 0 ? money(Number(b.lineTotal), bought[i] ? price.currency : r.currency) : undefined }; }),
     journey: steps(j), note: r.lineItems.length > 4 ? `And ${some(r.lineItems.length - 4, "more item", "more items")}.` : undefined,
     links: [...(mine ? [{ label: "Decide now", href: `/approvals?open=${r.id}` }] : []), { label: `Open ${r.requisitionNumber}`, href: `/requisitions/${r.id}` }],
@@ -119,14 +121,14 @@ async function invoice(c: Ctx, where: Prisma.InvoiceWhereInput): Promise<Found |
 
 async function sourcing(c: Ctx, where: Prisma.SourcingEventWhereInput): Promise<Found | null> {
   if (access("sourcing", c.who) !== "yes") return null;
-  const e = await prisma.sourcingEvent.findFirst({ where: { AND: [where], organizationId: c.org.id }, include: { owner: { select: { name: true } }, items: { select: { id: true } }, invites: { orderBy: { createdAt: "asc" }, select: { id: true, name: true, status: true, invitedAt: true, bid: { select: { totalAmount: true, leadTimeDays: true } } } } } });
+  const e = await prisma.sourcingEvent.findFirst({ where: { AND: [where], organizationId: c.org.id }, include: { owner: { select: { name: true } }, items: { select: { id: true } }, invites: { orderBy: { createdAt: "asc" }, select: { id: true, name: true, status: true, invitedAt: true, supplier: { select: { status: true } }, bid: { select: { totalAmount: true, leadTimeDays: true } } } } } });
   if (!e) return null;
   const [req, contract, po] = await Promise.all([
-    e.requisitionId ? prisma.requisition.findFirst({ where: { id: e.requisitionId, organizationId: c.org.id }, select: { id: true, requisitionNumber: true } }) : null,
+    e.requisitionId ? prisma.requisition.findFirst({ where: { id: e.requisitionId, organizationId: c.org.id }, select: { id: true, requisitionNumber: true, status: true, customFieldAnswers: true } }).then(r => r && { id: r.id, requisitionNumber: r.requisitionNumber, stage: requestStage(r) }) : null,
     e.awardedContractId ? prisma.contract.findFirst({ where: { id: e.awardedContractId, organizationId: c.org.id }, select: { id: true, contractNumber: true } }) : null,
     e.awardedPoId ? prisma.purchaseOrder.findFirst({ where: { id: e.awardedPoId, organizationId: c.org.id }, select: { id: true, poNumber: true } }) : null,
   ]);
-  const v = { ...e, items: e.items.length, invites: e.invites.map(i => ({ ...i, quoted: !!i.bid })), request: req, contract, order: po }, passed = e.status === "OPEN" && !!e.deadline && e.deadline < c.now;
+  const v = { ...e, items: e.items.length, invites: e.invites.map(i => ({ ...i, quoted: !!i.bid })), request: req, contract, order: po, onboarding: e.invites.find(i => i.id === e.awardedInviteId)?.supplier?.status !== "ACTIVE" }, passed = e.status === "OPEN" && !!e.deadline && e.deadline < c.now;
   const bids = [...e.invites].sort((a, b) => Number(a.bid?.totalAmount ?? Infinity) - Number(b.bid?.totalAmount ?? Infinity));
   return {
     text: `"${e.title}": ${say(lower(sourcingHeadline(v)))}${passed ? " The due date has passed, so it's ready to compare." : ""}`,

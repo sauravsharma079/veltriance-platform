@@ -123,7 +123,7 @@ export function evaluatePolicies(rules: PolicyRuleRow[], req: RequestFacts, fact
     const covered = p.exemptIfContracted && req.supplierIds.length > 0 && req.supplierIds.every(id => facts.contractedSupplierIds.includes(id));
     if (covered) { d.notes.push(`Above the quote threshold, but the supplier is under an active contract (${rule.name}), so it goes straight to an order.`); continue; }
     d.requireSourcing = true;
-    d.notes.push(`Goes to competitive quotes after approval: ${money(req.amount, req.currency)} reaches the ${money(p.minAmount as number, req.currency)} limit (${rule.name}).`);
+    d.notes.push(`Goes to competitive quotes first: ${money(req.amount, req.currency)} reaches the ${money(p.minAmount as number, req.currency)} limit (${rule.name}).`);
     break;
   }
 

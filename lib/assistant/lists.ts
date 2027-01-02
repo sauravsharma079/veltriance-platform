@@ -21,6 +21,8 @@ import { riskRegister, toDo } from "@/lib/tprm/overview";
 import { priceNow } from "@/lib/request-amount";
 import { awardsFor } from "@/lib/request-awards";
 import { headline } from "@/lib/requisition-journey";
+import { suppliersOn } from "@/lib/decision-facts";
+import { askedAt, SETTING_UP, statusOf, WITH_APPROVERS } from "@/lib/before-approval";
 import { IN_APPROVAL, REQUISITION_STATUS } from "@/lib/requisition-status";
 import { SOURCING_STATUS, sourcingHeadline } from "@/lib/sourcing-rules";
 import { DOC_STATUS, RISK_WORDS, SUPPLIER_STATUS } from "@/lib/supplier-rules";
@@ -68,7 +70,8 @@ export async function requests(c: Ctx, a: Ask): Promise<Found> {
   // The list shows the buying team everyone's and anyone else their own. Looking for one by name reaches those they approve too.
   const mine = !c.buyer || a.mine, base: Prisma.RequisitionWhereInput = { organizationId: c.org.id, ...(mine && { requestorId: c.me.id }) };
   const views: View<Prisma.RequisitionWhereInput>[] = [
-    { key: "draft", label: "Drafts", where: { status: "DRAFT" } }, { key: "approval", label: "In approval", where: { status: { in: [...IN_APPROVAL] as RequisitionStatus[] } }, order: { submittedAt: "asc" } },
+    { key: "draft", label: "Drafts", where: { status: "DRAFT" } }, { key: "approval", label: "In approval", where: WITH_APPROVERS, order: { submittedAt: "asc" } },
+    { key: "before", label: "Before approval", where: SETTING_UP, order: { submittedAt: "asc" } },
     { key: "approved", label: "Approved and ordered", where: { status: { in: ["APPROVED", "PO_CREATED"] } } }, { key: "closed", label: "Not approved", where: { status: { in: ["REJECTED", "CANCELLED"] } } },
   ];
   const wide = a.words.length ? await requestScope(c) : base, by = a.record?.kind === "supplier" ? { lineItems: { some: { supplierId: a.record.id } } } : {}, span = a.period && range(a.period, c.now), dated: Prisma.RequisitionWhereInput = span ? { createdAt: span } : {};
@@ -81,12 +84,12 @@ export async function requests(c: Ctx, a: Ask): Promise<Found> {
   const one = await only(c, "request", n, rows[0], !!f);
   if (one) return one;
   const awards = await awardsFor(c.org.id, rows);
-  const asItem = (r: (typeof rows)[number]): Item => { const award = awards.get(r.id), price = priceNow(r, award); return { label: r.title, href: `/requisitions/${r.id}`, detail: [r.requisitionNumber, mine && !f ? "" : r.requestor.name, headline({ ...r, award })].filter(Boolean).join(". "), value: price.amount > 0 ? money(price.amount, price.currency) : undefined, status: REQUISITION_STATUS[r.status] }; };
+  const asItem = (r: (typeof rows)[number]): Item => { const award = awards.get(r.id), price = priceNow(r, award); return { label: r.title, href: `/requisitions/${r.id}`, detail: [r.requisitionNumber, mine && !f ? "" : r.requestor.name, headline({ ...r, award, suppliers: suppliersOn(r.lineItems) })].filter(Boolean).join(". "), value: price.amount > 0 ? money(price.amount, price.currency) : undefined, status: REQUISITION_STATUS[statusOf(r)] }; };
   const start = { label: "New request", href: "/intake" }, total = counts.reduce((s, x) => s + x, 0), you = mine ? "You have" : "There are";
   if (total === 0 && !f) return { text: mine ? "You haven't raised any requests yet." : "Nobody has raised a request yet.", links: [start], next: ["How do I raise a request?"], about: { area: "requests" } };
-  const oldest = open[0], wait = oldest && `The oldest, "${oldest.title}", has waited ${age(oldest.submittedAt ?? oldest.createdAt, c.now)} and is ${lower(headline(oldest)).replace(/ to approve$/, "")}.`;
+  const oldest = open[0], wait = oldest && `The oldest, "${oldest.title}", has waited ${age(askedAt(oldest) ?? oldest.createdAt, c.now)} and is ${lower(headline(oldest)).replace(/ to approve$/, "")}.`;
   if (span) return { text: `${n ? `${some(n, "request")} ${n === 1 ? "was" : "were"}` : "No requests were"} raised ${WHEN[a.period!]}${f ? ` for ${quoted(a.words)}` : mine ? " by you" : ""}${view && n ? `, counting only ${lower(view.label)}` : ""}.`, items: rows.map(asItem), links: [{ label: "Open requisitions", href: url("/requisitions", view?.key) }], next: ["Which requests are waiting for approval?"], about: { area: "requests" } };
-  const what = view ? ({ draft: "draft", approval: "request waiting for approval", approved: "request approved or ordered", closed: "request that wasn't approved" } as Record<string, string>)[view.key] : "", plural = view ? ({ draft: "drafts", approval: "requests waiting for approval", approved: "requests approved or ordered", closed: "requests that weren't approved" } as Record<string, string>)[view.key] : "";
+  const what = view ? ({ draft: "draft", before: "request still getting quotes or a supplier approved", approval: "request waiting for approval", approved: "request approved or ordered", closed: "request that wasn't approved" } as Record<string, string>)[view.key] : "", plural = view ? ({ draft: "drafts", before: "requests still getting quotes or a supplier approved", approval: "requests waiting for approval", approved: "requests approved or ordered", closed: "requests that weren't approved" } as Record<string, string>)[view.key] : "";
   const text = f ? `I found ${some(n, "request")} for ${quoted(a.words)}.`
     : view ? (n ? `${n === 1 ? you.replace("are", "is") : you} ${some(n, what, plural)}.${view.key === "approval" ? ` ${wait}` : ""}` : `${mine ? "You have" : "There are"} no ${plural}.`)
     : `${you.replace("are", total === 1 ? "is" : "are")} ${some(total, "request")}${counts[1] ? `, ${counts[1]} of them waiting for approval` : counts[0] ? `, ${counts[0]} not submitted yet` : ""}.${counts[1] ? ` ${wait}` : ""}${n > SHOWN ? " These are the latest:" : ""}`;
@@ -109,7 +112,7 @@ export async function approvals(c: Ctx, text: string): Promise<Found> {
   ]);
   const cover = self?.delegateId && self.outOfOfficeUntil && self.outOfOfficeUntil > c.now ? await prisma.user.findFirst({ where: { id: self.delegateId, organizationId: c.org.id }, select: { name: true } }) : null;
   const items = [
-    ...queue.map(s => ({ since: s.requisition.submittedAt ?? s.requisition.createdAt, item: { label: s.requisition.title, href: buys ? `/approvals?open=${s.requisition.id}` : undefined, detail: `Request from ${s.requisition.requestorId === c.me.id ? "you" : s.requisition.requestor.name}, waiting ${age(s.requisition.submittedAt ?? s.requisition.createdAt, c.now)}`, value: Number(s.requisition.totalAmount) > 0 ? money(Number(s.requisition.totalAmount), s.requisition.currency) : undefined, ...(s.requisition.policyException && { status: { label: "Exception to policy", tone: "waiting" as const } }) } satisfies Item })),
+    ...queue.map(s => ({ since: askedAt(s.requisition) ?? s.requisition.createdAt, item: { label: s.requisition.title, href: buys ? `/approvals?open=${s.requisition.id}` : undefined, detail: `Request from ${s.requisition.requestorId === c.me.id ? "you" : s.requisition.requestor.name}, waiting ${age(askedAt(s.requisition) ?? s.requisition.createdAt, c.now)}`, value: Number(s.requisition.totalAmount) > 0 ? money(Number(s.requisition.totalAmount), s.requisition.currency) : undefined, ...(s.requisition.policyException && { status: { label: "Exception to policy", tone: "waiting" as const } }) } satisfies Item })),
     ...changes.map(x => ({ since: x.createdAt, item: { label: changeWords(x).title, href: `/purchase-orders/${x.purchaseOrderId}`, detail: changeWords(x).detail, value: money(Number(x.totalAfter), x.purchaseOrder.currency) } satisfies Item })),
     ...contracts.map(k => ({ since: k.updatedAt, item: { label: k.title, href: `/contracts/${k.id}`, detail: `Contract ${k.contractNumber}`, value: k.value != null ? money(Number(k.value), k.currency) : undefined } satisfies Item })),
   ].sort((x, y) => x.since.getTime() - y.since.getTime());

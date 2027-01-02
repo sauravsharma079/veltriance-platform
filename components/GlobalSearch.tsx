@@ -30,7 +30,7 @@ const WORDS: Record<string, Record<string, { label: string }>> = { requisition: 
 
 const STATUS_COLOR: Record<string, string> = {
   ACTIVE: "text-emerald-700", APPROVED: "text-emerald-700",
-  PENDING_APPROVAL: "text-amber-600", MANAGER_APPROVAL: "text-amber-600",
+  PENDING_APPROVAL: "text-amber-600", SETTING_UP: "text-amber-600", MANAGER_APPROVAL: "text-amber-600",
   REJECTED: "text-red-500", DRAFT: "text-gray-400",
   SENT: "text-brand", BLOCKED: "text-red-500",
 };

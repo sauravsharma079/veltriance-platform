@@ -11,6 +11,7 @@ import { errorDetail } from "@/lib/errors";
 import { expireContracts } from "@/lib/contracts";
 import { closeOverdueEvents } from "@/lib/sourcing";
 import { runApprovalReminders } from "@/lib/approval-notify";
+import { moveWaiting } from "@/lib/request-ready";
 import { promptDeliveryConfirmations } from "@/lib/orchestrator";
 import { runRiskLifecycle } from "@/lib/risk-lifecycle";
 import { runTprm } from "@/lib/tprm/assess";
@@ -36,6 +37,7 @@ export async function GET(req: NextRequest) {
   const rates = (await refreshRates())?.asOf ?? null;
   const expired = await expireContracts();
   const closedEvents = await closeOverdueEvents();
+  const requests = await moveWaiting().catch(e => { console.error("[cron] waiting requests not moved on:", e); return null; });
   // Approval reminders and escalations are plain rules, so they run even when the AI is unavailable.
   const deliveries = await promptDeliveryConfirmations().catch(e => { console.error("[cron] delivery prompts failed:", e); return null; });
   const approvals = await runApprovalReminders().catch(e => { console.error("[cron] approval reminders failed:", e); return null; });
@@ -70,5 +72,5 @@ export async function GET(req: NextRequest) {
       }
     }
   }
-  return NextResponse.json({ ran: results.length, ...(!model && { note: "No AI configured, so only the agents that work by rule ran" }), digests, expiredContracts: expired, closedEvents, approvals, deliveries, risk, tprm, erp, systems, rates, results });
+  return NextResponse.json({ ran: results.length, ...(!model && { note: "No AI configured, so only the agents that work by rule ran" }), digests, expiredContracts: expired, closedEvents, requests, approvals, deliveries, risk, tprm, erp, systems, rates, results });
 }

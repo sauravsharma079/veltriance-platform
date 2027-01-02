@@ -3,6 +3,8 @@ import { prisma } from "@/lib/prisma";
 import { codesOf, fromText, workOut, type Coded, type Codes } from "@/lib/account-codes";
 import { chartsFor, codeColumns, usualCoding } from "@/lib/account-codes-server";
 import { logAudit } from "@/lib/audit";
+import { needsSettling } from "@/lib/before-approval";
+import { settleFirst } from "@/lib/request-ready";
 import { approvalRows, currentManager, statusAt } from "@/lib/approval-matrix";
 import { FIND_SUPPLIER, isPrivateKey, newSupplierOn, unanswered, type Answers } from "@/lib/intake/answers";
 import { questionsFor } from "@/lib/intake/questions";
@@ -33,7 +35,7 @@ export async function submitDraft(opts: {
   const [lines, requester, questions] = await Promise.all([
     prisma.requisitionLineItem.findMany({ where: { requisitionId: id }, select: { id: true, description: true, itemType: true, lineTotal: true, taxAmount: true, costCenter: true, glCoaId: true, glCoding: true, glAccount: true, supplier: { select: { id: true, name: true, status: true } } } }),
     // It may be Procurement pressing the button, but it's the requester's manager who approves.
-    prisma.user.findUniqueOrThrow({ where: { id: requisition.requestorId }, select: { managerId: true } }),
+    prisma.user.findUniqueOrThrow({ where: { id: requisition.requestorId }, select: { managerId: true, name: true } }),
     questionsFor(organizationId, requisition.category),
   ]);
   if (lines.length === 0) return no("There's nothing on this request yet");
@@ -58,9 +60,11 @@ export async function submitDraft(opts: {
   });
   if (plan.decision.blocked) return no(plan.decision.blocked, 422, plan.ruled ? "RULE_BLOCKED" : "BUDGET_BLOCKED");
   const approvalSteps = plan.decision.steps;
-  const newStatus = statusAt(approvalSteps);
+  const managerId = await currentManager(requester.managerId), rows = approvalRows(approvalSteps, managerId, requisition.requestorId);
+  // Quotes and an approved supplier come first. Until then there are no approvals on it, so nobody can be asked too early.
+  const first = needsSettling({ requireSourcing: plan.decision.requireSourcing, newSuppliers: (added ? 1 : 0) + lines.filter(l => l.supplier?.status === "PENDING_APPROVAL").length });
+  const newStatus = first ? "SUBMITTED" : statusAt(approvalSteps), settles = first ? await settleFirst({ organizationId, rows, choice: plan.choice, requester: { id: requisition.requestorId, name: requester.name } }) : {};
 
-  const managerId = await currentManager(requester.managerId);
   const claimed = await prisma.requisition.updateMany({ where: { id, status: "DRAFT" }, data: { status: newStatus, submittedAt: new Date() } });
   if (claimed.count === 0) return no("This request was just submitted", 409);
   if (added) {
@@ -69,13 +73,13 @@ export async function submitDraft(opts: {
   }
   // What was kept beside the answers was for getting it here. What matters from now on is worked out afresh.
   const given = Object.fromEntries(Object.entries((requisition.customFieldAnswers ?? {}) as Record<string, Prisma.InputJsonValue>).filter(([k]) => !isPrivateKey(k)));
-  const answers = { ...given, ...keptOn(plan, lines.map(l => ({ lineTotal: l.lineTotal, taxAmount: l.taxAmount, chosen: !!l.supplier || !!added }))), ...(plan.policyException && { [FLAGGED]: { own: requisition.policyException, said: requisition.policyExceptionNote } }) };
+  const answers = { ...given, ...keptOn(plan, lines.map(l => ({ lineTotal: l.lineTotal, taxAmount: l.taxAmount, chosen: !!l.supplier || !!added }))), ...(plan.policyException && { [FLAGGED]: { own: requisition.policyException, said: requisition.policyExceptionNote } }), ...settles } as Prisma.InputJsonObject;
   const updated = await prisma.requisition.update({
     where: { id },
     data: {
       requireSourcing: plan.decision.requireSourcing, requireContract: plan.decision.requireContract, customFieldAnswers: answers,
       ...(plan.policyException && { policyException: true, policyExceptionNote: [requisition.policyExceptionNote, requisition.policyExceptionNote?.includes(plan.policyExceptionNote ?? "") ? null : plan.policyExceptionNote].filter(Boolean).join(" ") }),
-      approvalSteps: { create: approvalRows(approvalSteps, managerId, requisition.requestorId) },
+      ...(!first && { approvalSteps: { create: rows } }),
       ...(plan.watchers.length && { watchers: { create: plan.watchers } }),
     },
     include: { lineItems: { orderBy: LINE_ORDER }, approvalSteps: true },
@@ -83,8 +87,8 @@ export async function submitDraft(opts: {
   await placeDraft(organizationId, requisition).catch(e => console.error("[submit] supplier's site not filled in:", e));
   await saveCodes(requisition.id, coded).catch(e => console.error("[submit] account code not filled in:", e));
   await logAudit({ organizationId, userId: actor.id, userName: actor.name, action: "SUBMITTED", entity: "REQUISITION", entityId: id, entityLabel: requisition.requisitionNumber, details: { status: updated.status, ...(opts.via && { via: opts.via }), ...(added && { newSuppliers: [added.name] }) } });
-  await afterSubmit({ requisitionId: id, number: requisition.requisitionNumber, organizationId, actor, plan, origin: opts.origin });
-  return { status: 200, json: { requisition: updated, policy: { autoApproved: plan.decision.autoApproved, requireSourcing: plan.decision.requireSourcing, flags: plan.decision.flags, notes: plan.decision.notes } } };
+  await afterSubmit({ requisitionId: id, number: requisition.requisitionNumber, organizationId, actor, plan, first, origin: opts.origin });
+  return { status: 200, json: { requisition: updated, policy: { first, autoApproved: plan.decision.autoApproved, requireSourcing: plan.decision.requireSourcing, flags: plan.decision.flags, notes: plan.decision.notes } } };
 }
 
 /** The same for which of a supplier's sites it goes to, when they have several. */

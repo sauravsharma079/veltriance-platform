@@ -7,6 +7,7 @@ import { approvalOf, hasNoPrice, WITH_APPROVAL } from "@/lib/order-approval";
 import { describeAction } from "@/lib/agents/describe";
 import { pendingActions } from "@/lib/agents/runtime";
 import { getAgent } from "@/lib/agents/registry";
+import { askedAt, firstOf, SETTING_UP, settingUp } from "@/lib/before-approval";
 import { budgetsWithUsage } from "@/lib/budget";
 import { ownAnswers } from "@/lib/tprm/assess";
 import { convert, ratesNote, roughly, showIn } from "@/lib/rates";
@@ -64,7 +65,7 @@ export async function getToday(user: { id: string; role: string; organizationId:
     when(buyer && has("AGENTS"), () => pendingActions(org, getAgent)),
     when(user.role !== "REQUESTOR" && has("CONTRACTS"), () => contractsFor(user)),
     when(buyer && has("INVOICING"), () => prisma.invoice.findMany({ where: { organizationId: org, OR: [{ status: "EXCEPTION" }, { status: "MATCHED", OR: [{ createdById: { not: user.id } }, { source: "SUPPLIER" }] }] }, include: { supplier: { select: { name: true } } }, orderBy: { createdAt: "asc" }, take: 50 })),
-    when(buyer, () => prisma.supplier.findMany({ where: { organizationId: org, status: "PENDING_APPROVAL", portalSubmittedAt: { not: null } }, orderBy: { portalSubmittedAt: "asc" }, take: 50 })),
+    when(buyer, () => prisma.supplier.findMany({ where: { organizationId: org, status: "PENDING_APPROVAL", OR: [{ portalSubmittedAt: { not: null } }, { portalInvitedAt: null, requisitionLines: { some: { requisition: SETTING_UP } } }] }, orderBy: { portalSubmittedAt: "asc" }, take: 50 })),
     when(buyer, () => prisma.supplierUpload.findMany({ where: { organizationId: org, status: "WAITING", uploadedById: { not: user.id } }, orderBy: { createdAt: "asc" }, take: 20, select: { id: true, count: true, uploadedByName: true, createdAt: true } })),
     when(buyer, () => prisma.purchaseOrder.findMany({ where: { organizationId: org, status: "DRAFT", changes: { none: { status: "PENDING" } }, OR: [{ requisitionId: null }, { requisition: { status: { notIn: [...IN_APPROVAL] } } }] }, select: { id: true, poNumber: true, createdAt: true, supplier: { select: { name: true } }, ...WITH_APPROVAL }, orderBy: { createdAt: "asc" }, take: 50 })),
     prisma.purchaseOrder.findMany({ where: { organizationId: org, ...ownPo, status: { in: ["SENT", "ACKNOWLEDGED", "PARTIALLY_RECEIVED"] }, expectedDelivery: { lt: new Date(now.getTime() - DAY) } }, include: { supplier: { select: { name: true } } }, orderBy: { expectedDelivery: "asc" }, take: 50 }),
@@ -77,7 +78,7 @@ export async function getToday(user: { id: string; role: string; organizationId:
     when(buyer && has("INVOICING"), () => prisma.invoice.findMany({ where: { organizationId: org, status: { in: ["RECEIVED", "MATCHED", "EXCEPTION", "APPROVED"] } }, select: { status: true, dueDate: true, totalAmount: true, currency: true, createdAt: true } })),
     prisma.purchaseOrder.findMany({ where: { ...poScope, status: { notIn: ["DRAFT", "CANCELLED"] }, createdAt: { gte: from } }, select: { totalAmount: true, currency: true, createdAt: true, requisition: { select: { category: true } }, supplier: { select: { id: true, name: true, category: true } } } }),
     prisma.requisition.findMany({ where: { ...reqScope, status: { notIn: ["DRAFT", "CANCELLED"] }, OR: [{ submittedAt: { gte: from } }, { submittedAt: null, createdAt: { gte: from } }] }, select: { ...WITH_PRICE, submittedAt: true, createdAt: true } }),
-    prisma.requisition.findMany({ where: { ...reqScope, status: { in: ["APPROVED", "PO_CREATED"] }, submittedAt: { not: null }, approvalSteps: { some: { status: "APPROVED", decidedAt: { gte: new Date(now.getTime() - 180 * DAY) } } } }, select: { submittedAt: true, approvalSteps: { where: { status: "APPROVED", decidedAt: { not: null } }, select: { decidedAt: true } } } }),
+    prisma.requisition.findMany({ where: { ...reqScope, status: { in: ["APPROVED", "PO_CREATED"] }, submittedAt: { not: null }, approvalSteps: { some: { status: "APPROVED", decidedAt: { gte: new Date(now.getTime() - 180 * DAY) } } } }, select: { submittedAt: true, customFieldAnswers: true, approvalSteps: { where: { status: "APPROVED", decidedAt: { not: null } }, select: { decidedAt: true } } } }),
     when(buyer, () => budgetsWithUsage(org)),
     when(buyer && has("CONTRACTS"), () => prisma.contract.findMany({ where: { organizationId: org, status: "ACTIVE", endDate: { gte: now, lte: new Date(now.getTime() + 60 * DAY) } }, select: { title: true, endDate: true }, orderBy: { endDate: "asc" } })),
     when(buyer && tprm, () => prisma.riskAssessment.findMany({ where: { organizationId: org, status: "SUBMITTED" }, orderBy: { submittedAt: "asc" }, take: 50, select: { id: true, supplierId: true, exposure: true, answeredById: true, submittedAt: true, createdAt: true, supplier: { select: { name: true } } } })),
@@ -88,12 +89,12 @@ export async function getToday(user: { id: string; role: string; organizationId:
   // Where an agent has the decision ready, that one entry is enough.
   const proposed = new Set(agentActions.flatMap(a => { const i = a.input as { eventId?: string; invoiceId?: string }; return a.tool === "award_bid" ? [i.eventId] : a.tool === "return_invoice" ? [i.invoiceId] : []; }));
   const needs: NeedsYou[] = [
-    ...approvals.map(s => ({ id: `ap-${s.id}`, action: "Approve", title: s.requisition.title, detail: `${s.requisition.requisitionNumber} from ${s.requisition.requestor.name}${s.requisition.policyException ? ", flagged as an exception" : ""}`, href: `/requisitions/${s.requisitionId}`, since: s.requisition.submittedAt ?? s.createdAt, amount: Number(s.requisition.totalAmount), currency: s.requisition.currency })),
+    ...approvals.map(s => ({ id: `ap-${s.id}`, action: "Approve", title: s.requisition.title, detail: `${s.requisition.requisitionNumber} from ${s.requisition.requestor.name}${s.requisition.policyException ? ", flagged as an exception" : ""}`, href: `/requisitions/${s.requisitionId}`, since: askedAt(s.requisition) ?? s.createdAt, amount: Number(s.requisition.totalAmount), currency: s.requisition.currency })),
     ...drafts.map(r => ({ id: `dr-${r.id}`, action: "Submit", title: r.title, detail: `${r.requisitionNumber} is still a draft`, href: `/requisitions/${r.id}`, since: r.createdAt, amount: Number(r.totalAmount), currency: r.currency })),
     ...agentActions.map(a => ({ id: `ag-${a.id}`, action: "Decide", title: describeAction(a).title, detail: `Proposed by ${getAgent(a.agentKey)?.title ?? "an agent"}`, href: "/agents", since: a.createdAt })),
     ...contracts.map(c => ({ id: `co-${c.id}`, action: "Approve", title: c.title, detail: `Contract ${c.contractNumber}`, href: `/contracts/${c.id}`, since: c.updatedAt })),
     ...invoices.filter(i => !proposed.has(i.id)).map(i => ({ id: `in-${i.id}`, action: i.status === "EXCEPTION" ? "Resolve" : "Approve", title: `Invoice ${i.invoiceNumber} from ${i.supplier.name}`, detail: i.status === "EXCEPTION" ? "Doesn't match the order or the delivery" : "Matches the order and the delivery", href: `/invoices/${i.id}`, since: i.createdAt, amount: Number(i.totalAmount), currency: i.currency })),
-    ...vendors.map(v => ({ id: `ve-${v.id}`, action: "Review", title: v.name, detail: "New supplier has finished onboarding", href: `/suppliers/${v.id}`, since: v.portalSubmittedAt ?? v.createdAt })),
+    ...vendors.map(v => ({ id: `ve-${v.id}`, action: v.portalSubmittedAt ? "Review" : "Invite", title: v.name, detail: v.portalSubmittedAt ? "New supplier has finished onboarding" : "A request waits for this new supplier to be onboarded", href: `/suppliers/${v.id}`, since: v.portalSubmittedAt ?? v.createdAt })),
     ...lists.map(u => ({ id: `su-${u.id}`, action: "Approve", title: `${u.count} supplier${u.count === 1 ? "" : "s"} from ${u.uploadedByName}`, detail: "An uploaded list of suppliers you already work with", href: `/suppliers/upload/${u.id}`, since: u.createdAt })),
     ...noSupplier.map(p => ({ id: `po-${p.id}`, action: !p.supplier ? "Assign" : approvalOf(p) !== "given" ? "Submit" : hasNoPrice(p) ? "Add price" : "Send", title: p.supplier ? `${p.poNumber} to ${p.supplier.name}` : `${p.poNumber} has no supplier`, detail: p.supplier ? (approvalOf(p) !== "given" ? "Needs approval before it can be sent" : hasNoPrice(p) ? "Needs a price before it can be sent" : "Order is ready but hasn't been sent") : "Choose who to buy from", href: `/purchase-orders/${p.id}`, since: p.createdAt, amount: Number(p.totalAmount), currency: p.currency })),
     ...late.map(p => ({ id: `la-${p.id}`, action: "Chase", title: `${p.poNumber}${p.supplier ? ` from ${p.supplier.name}` : ""}`, detail: "Delivery is overdue", href: `/purchase-orders/${p.id}`, since: p.expectedDelivery!, amount: Number(p.totalAmount), currency: p.currency })),
@@ -116,12 +117,13 @@ export async function getToday(user: { id: string; role: string; organizationId:
     oldest: rows.length ? new Date(Math.min(...rows.map(r => r.at.getTime()))) : null,
   });
   // What was settled on a part-quoted request is an order already, and counted as one.
-  const reqAt = openReqs.map(r => ({ ...r, totalAmount: r.status === "APPROVED" && r._count.purchaseOrders > 0 ? partQuoted(r.customFieldAnswers) ?? r.totalAmount : r.totalAmount, at: r.submittedAt ?? r.createdAt }));
+  const reqAt = openReqs.map(r => ({ ...r, totalAmount: r.status === "APPROVED" && r._count.purchaseOrders > 0 ? partQuoted(r.customFieldAnswers) ?? r.totalAmount : r.totalAmount, at: (settingUp(r) ? r.submittedAt : askedAt(r)) ?? r.createdAt }));
   const poAt = openPos.map(p => ({ ...p, at: p.issuedAt ?? p.createdAt }));
-  const quoting = (r: { requireSourcing: boolean; sourcingEventId: string | null }) => r.requireSourcing || !!r.sourcingEventId;
+  // Older requests were approved first and went out for quotes afterwards.
+  const quoting = (r: (typeof reqAt)[number]) => !firstOf(r.customFieldAnswers) && (r.requireSourcing || !!r.sourcingEventId), deciding = reqAt.filter(r => r.status !== "APPROVED" && !settingUp(r));
   const stages = [
-    stage("approval", "In approval", "/requisitions", [...reqAt.filter(r => r.status !== "APPROVED"), ...poAt.filter(p => p.status === "DRAFT" && p.changes.length > 0)]),
-    stage("quotes", "Out for quotes", buyer && has("SOURCING") ? "/sourcing" : "/requisitions", reqAt.filter(r => r.status === "APPROVED" && quoting(r))),
+    stage("quotes", "Quotes and onboarding", "/requisitions?view=before", reqAt.filter(r => settingUp(r) || (r.status === "APPROVED" && quoting(r)))),
+    stage("approval", "In approval", "/requisitions?view=approval", [...deciding, ...poAt.filter(p => p.status === "DRAFT" && p.changes.length > 0)]),
     stage("order", "Ready to order", buyer ? "/purchase-orders" : "/requisitions", [...reqAt.filter(r => r.status === "APPROVED" && !quoting(r)), ...poAt.filter(p => p.status === "DRAFT" && approvalOf(p) !== "waiting")]),
     stage("delivery", "Awaiting delivery", buyer ? "/purchase-orders" : "/requisitions", poAt.filter(p => p.status !== "DRAFT")),
     ...(buyer && has("INVOICING") ? [stage("invoice", "Invoices to pay", "/invoices", openInvoices.map(i => ({ ...i, at: i.createdAt })))] : []),
@@ -148,7 +150,7 @@ export async function getToday(user: { id: string; role: string; organizationId:
     figures: {
       waiting: { value: by("approval").value, count: by("approval").count, oldest: by("approval").oldest },
       ordered: monthToDate(placed, now),
-      approval: approvalTime(decided.map(r => ({ sent: r.submittedAt!, decided: new Date(Math.max(...r.approvalSteps.map(s => s.decidedAt!.getTime()))) })), now),
+      approval: approvalTime(decided.map(r => ({ sent: askedAt(r)!, decided: new Date(Math.max(...r.approvalSteps.map(s => s.decidedAt!.getTime()))) })), now),
       toPay: buyer && has("INVOICING") ? { value: payable.reduce((s, i) => s + i.amount, 0), count: payable.length, overdue: overdue.length } : null,
       arriving: { value: by("delivery").value, count: by("delivery").count, late: lateOrders.length },
     },
@@ -157,7 +159,7 @@ export async function getToday(user: { id: string; role: string; organizationId:
     categories: shares(inPeriod.map(o => ({ name: o.requisition?.category || o.supplier?.category || "No category", amount: o.amount }))),
     suppliers: shares(inPeriod.map(o => ({ name: o.supplier?.name ?? "No supplier yet", amount: o.amount, ...(o.supplier && buyer && { href: `/suppliers/${o.supplier.id}` }) }))),
     budgets: live.map(b => { const c = convert(b.committed, b.currency, currency, rates), a = convert(b.amount, b.currency, currency, rates), ok = c !== null && a !== null; return { id: b.id, name: b.name, pct: b.pct, committed: ok ? c : b.committed, amount: ok ? a : b.amount, currency: ok ? currency : b.currency, warnPct: b.warnPct }; }),
-    facts: standsOut({ now, currency, links, waiting: reqAt.filter(r => r.status !== "APPROVED").map(r => ({ amount: inMain(r), at: r.at, status: r.status })), late: lateOrders, overdueInvoices: overdue, budgets: live, endingContracts: ending.map(c => ({ title: c.title, endDate: c.endDate! })) }),
+    facts: standsOut({ now, currency, links, waiting: deciding.map(r => ({ amount: inMain(r), at: r.at, status: r.status })), late: lateOrders, overdueInvoices: overdue, budgets: live, endingContracts: ending.map(c => ({ title: c.title, endDate: c.endDate! })) }),
   };
 }
 

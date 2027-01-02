@@ -7,6 +7,7 @@ import { wake } from "@/lib/agents/events";
 import { notifyCurrentApprovers } from "@/lib/approval-notify";
 import { approvalRows, currentManager, statusAt } from "@/lib/approval-matrix";
 import { logAudit } from "@/lib/audit";
+import { needsSettling } from "@/lib/before-approval";
 import { isPast, parseRequiredDate } from "@/lib/date-phrase";
 import { startSupplierOnboarding } from "@/lib/intake/onboarding";
 import { isPrivateKey, unanswered, type Answers } from "@/lib/intake/answers";
@@ -16,7 +17,8 @@ import { nameKey } from "@/lib/intake/supplier-match";
 import { endFrom, inOrder, LINE_ORDER } from "@/lib/lines";
 import { withNumber } from "@/lib/numbering";
 import { FLAGGED, keptOn } from "@/lib/part-quotes";
-import { planRequisition, type RequestPlan } from "@/lib/orchestrator";
+import { planRequisition, startSourcing, type RequestPlan } from "@/lib/orchestrator";
+import { moveOn, settleFirst } from "@/lib/request-ready";
 import { routeApproved } from "@/lib/requisition-approval";
 import { siteProblem } from "@/lib/supplier-sites";
 import { settle, sitesOf } from "@/lib/supplier-sites-server";
@@ -209,17 +211,20 @@ export async function submitRequest(org: Organization, profile: Profile, r: Prep
     ids.set(nameKey(s.name), v.supplier.id);
   }
 
-  const managerId = await currentManager(profile.managerId), kept = { ...keptOn(plan, r.lines.map(l => ({ lineTotal: l.lineTotal, taxAmount: l.taxAmount, chosen: !!(l.supplierId || l.newSupplier) }))), ...(plan.policyException && { [FLAGGED]: { own: d.policyException, said: d.policyExceptionNote ?? null } }), ...order?.keep };
+  const managerId = await currentManager(profile.managerId), kept: Record<string, unknown> = { ...keptOn(plan, r.lines.map(l => ({ lineTotal: l.lineTotal, taxAmount: l.taxAmount, chosen: !!(l.supplierId || l.newSupplier) }))), ...(plan.policyException && { [FLAGGED]: { own: d.policyException, said: d.policyExceptionNote ?? null } }), ...order?.keep };
+  // Quotes and an approved supplier come first. Until then there are no approvals on it, so nobody can be asked too early.
+  const rows = approvalRows(steps, managerId, profile.id), first = needsSettling({ requireSourcing: plan.decision.requireSourcing, newSuppliers: r.newSuppliers.length + r.pending.length });
+  if (first) Object.assign(kept, await settleFirst({ organizationId: org.id, rows, choice: plan.choice, requester: profile }));
   const save = (db: Prisma.TransactionClient, requisitionNumber: string) => db.requisition.create({
     data: {
       organizationId: org.id, requisitionNumber, title: d.title, description: d.description, category: d.category, commodity: d.commodity, priority: d.priority,
-      status: statusAt(steps), intakeSource: d.intakeSource, requestorId: profile.id,
+      status: first ? "SUBMITTED" : statusAt(steps), intakeSource: d.intakeSource, requestorId: profile.id,
       businessUnit: d.businessUnit ?? profile.businessUnit, department: d.department ?? profile.department, project: d.project, budget: d.budget, costCenter: d.costCenter,
       deliveryLocation: d.deliveryLocation, requiredDate: r.requiredDate, currency: d.currency, totalAmount: r.total, taxAmount: r.tax, businessJustification: d.businessJustification,
       policyException: d.policyException || plan.policyException, policyExceptionNote: [d.policyExceptionNote, plan.policyExceptionNote].filter(Boolean).join(" ") || undefined,
       requireSourcing: plan.decision.requireSourcing, requireContract: plan.decision.requireContract, chartOfAccountId: d.chartOfAccountId, glCoding: d.glCoding, customFieldAnswers: (Object.keys(kept).length || r.answers ? { ...r.answers, ...kept } : undefined) as Prisma.InputJsonValue | undefined, submittedAt: new Date(),
       lineItems: { create: inOrder(r.lines).map(({ newSupplier, findSupplier: _find, ...l }) => ({ ...l, category: l.category ?? d.category, costCenter: l.costCenter ?? d.costCenter, supplierId: l.supplierId ?? (newSupplier ? ids.get(nameKey(newSupplier.name)) : undefined) })) },
-      approvalSteps: { create: approvalRows(steps, managerId, profile.id) },
+      ...(!first && { approvalSteps: { create: rows } }),
       ...(plan.watchers.length && { watchers: { create: plan.watchers } }),
     },
     include: { lineItems: { orderBy: LINE_ORDER }, approvalSteps: true },
@@ -238,15 +243,21 @@ export async function submitRequest(org: Organization, profile: Profile, r: Prep
     if (replaced.count) await prisma.attachment.updateMany({ where: { requisitionId: d.draftId }, data: { requisitionId: requisition.id } });
   }
 
-  await afterSubmit({ requisitionId: requisition.id, number: requisition.requisitionNumber, organizationId: org.id, actor: profile, plan, origin });
-  return { ok: true as const, requisition };
+  await afterSubmit({ requisitionId: requisition.id, number: requisition.requisitionNumber, organizationId: org.id, actor: profile, plan, first, origin });
+  return { ok: true as const, requisition, first };
 }
 
 /** Everything that starts by itself once a request is in, whether it was written just now or had been waiting as a draft. */
-export async function afterSubmit(o: { requisitionId: string; number: string; organizationId: string; actor: { id: string; name: string; role: string }; plan: RequestPlan; origin?: string }) {
+export async function afterSubmit(o: { requisitionId: string; number: string; organizationId: string; actor: { id: string; name: string; role: string }; plan: RequestPlan; /** Something has to be settled before anyone approves it. */ first: boolean; origin?: string }) {
   const { requisitionId, organizationId, plan } = o;
   await startSupplierOnboarding({ requisitionId, organizationId, origin: o.origin }).catch(e => console.error("[submit] supplier onboarding not started:", e));
   if (plan.watchers.length) await tellWatchers(requisitionId, "submitted").catch(e => console.error("[submit] watchers not told:", e));
+  if (o.first) {
+    if (plan.decision.requireSourcing) await startSourcing({ requisitionId, organizationId }).catch(e => console.error("[submit] quotes not started:", e));
+    // A supplier may have been approved while it was being submitted.
+    await moveOn({ requisitionId, organizationId, origin: o.origin }).catch(e => console.error("[submit] not moved on:", e));
+    return;
+  }
   if (plan.decision.steps.length > 0) {
     wake(organizationId, "request-reviewer", { requisitionId });
     await notifyCurrentApprovers({ requisitionId, origin: o.origin }).catch(e => console.error("[submit] approver notification failed:", e));

@@ -1,6 +1,7 @@
 import { after } from "next/server";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { firstOf, settingUp } from "@/lib/before-approval";
 import { CODED_REQUEST, codeFromRequest } from "@/lib/account-codes-server";
 import { wake } from "@/lib/agents/events";
 import { logAudit } from "@/lib/audit";
@@ -24,6 +25,14 @@ import { type Held, tellRequester } from "@/lib/requester-notify";
 
 export type Actor = { org: { id: string; name: string }; profile: { id: string; name: string } };
 export type Result = { status: number; json: unknown };
+
+/** Nothing is ordered or signed from a quote before the request behind it has been approved. */
+async function notYet(organizationId: string, event: { id: string; requisitionId: string | null }): Promise<string | null> {
+  const r = event.requisitionId ? await prisma.requisition.findFirst({ where: { id: event.requisitionId, organizationId }, select: { requisitionNumber: true, status: true, sourcingEventId: true } }) : null;
+  if (!r) return null;
+  if (r.status === "REJECTED" || r.status === "CANCELLED" || r.status === "DRAFT" || (r.sourcingEventId && r.sourcingEventId !== event.id)) return `${r.requisitionNumber} isn't going ahead with this quote any more, so there's nothing to order`;
+  return r.status === "APPROVED" || r.status === "PO_CREATED" ? null : `${r.requisitionNumber} has to be approved first. The order is raised by itself as soon as it is`;
+}
 
 /** After the answer has gone out, or right away when nothing is being answered (a script or a test). */
 function later(work: () => Promise<void>) { try { after(work); } catch { void work(); } }
@@ -51,12 +60,16 @@ export async function transitionEvent(opts: Actor & { id: string; action: "publi
   if (action === "award") {
     const chosen = event.invites.find(i => i.id === inviteId);
     if (!chosen?.bid) return { status: 422, json: { error: "Pick a supplier that submitted a bid" } };
+    if (chosen.supplier?.status === "BLOCKED" || chosen.supplier?.status === "INACTIVE") return { status: 422, json: { error: `${chosen.supplier.name} isn't someone you can buy from, so choose another quote` } };
     const lowest = Math.min(...event.invites.filter(i => i.bid).map(i => Number(i.bid!.totalAmount)));
     // Awarding above the lowest price is legitimate (quality, risk, lead time) but must be explained — it's what an auditor asks.
     if (Number(chosen.bid.totalAmount) > lowest && (reason ?? "").length < MIN_AWARD_REASON)
       return { status: 422, json: { error: "This isn't the lowest quote, so say why you're choosing it, in at least a few words" } };
     awardData = { awardedInviteId: chosen.id, awardedAt: new Date(), awardReason: reason ?? null };
   }
+
+  // Quotes that come before approval: the request goes on to its approvers once one is chosen, or once they're called off.
+  const request = event.requisitionId ? await prisma.requisition.findFirst({ where: { id: event.requisitionId, organizationId: org.id }, select: { id: true, requisitionNumber: true, status: true, customFieldAnswers: true } }) : null, before = !!request && settingUp(request);
 
   // Only one request can win the move; a double-click or race gets a 409.
   const moved = await prisma.sourcingEvent.updateMany({ where: { id, status: { in: rule.from } }, data: { status: rule.to, ...awardData } });
@@ -83,7 +96,8 @@ export async function transitionEvent(opts: Actor & { id: string; action: "publi
     action: action === "award" ? "APPROVED" : action === "cancel" ? "CANCELLED" : action === "publish" ? "SENT" : "UPDATED",
     entity: "SOURCING", entityId: id, entityLabel: `${event.eventNumber} ${event.title}`, details: { transition: action, to: rule.to, inviteId, reason },
   });
-  if (action === "cancel" || action === "award") later(() => tellBidders({ eventId: id, news: action === "cancel" ? "cancelled" : "not-chosen", orgName: org.name }));
+  // While someone can still turn the choice down, the others aren't told they lost. They hear once it's ordered.
+  if (action === "cancel" || (action === "award" && !before)) later(() => tellBidders({ eventId: id, news: action === "cancel" ? "cancelled" : "not-chosen", orgName: org.name }));
 
   // Awarding a vendor who hasn't finished onboarding is allowed (they may finish while you negotiate),
   // but the buyer is told plainly that nothing can be signed or ordered until they have.
@@ -97,11 +111,19 @@ export async function transitionEvent(opts: Actor & { id: string; action: "publi
       supplier = v.supplier;
     }
     const ready = vendorReadiness(supplier);
-    if (ready.ready === false) warnings.push(ready.reason);
+    if (ready.ready === false) warnings.push(before ? `${supplier!.name} has to be approved as a supplier first. Then ${request!.requisitionNumber} goes to its approvers by itself.` : ready.reason);
+    // Their onboarding is what the request waits for now, so it starts at once.
+    if (before && ready.ready === false) { const s = await prisma.supplier.findFirst({ where: { organizationId: org.id, sourcingInvites: { some: { id: awardData.awardedInviteId } } }, select: { id: true, portalInvitedAt: true, contactEmail: true } }); if (s?.contactEmail && !s.portalInvitedAt) wake(org.id, "supplier-invitations", { supplierId: s.id }); }
+  }
+  if (before && (action === "award" || action === "cancel")) {
+    // Loaded late: that also starts sourcing.
+    const { moveOn } = await import("@/lib/request-ready"), m = await moveOn({ requisitionId: request!.id, organizationId: org.id, origin: opts.origin }).catch(e => { console.error("[sourcing] request not moved on:", e); return null; });
+    if (m?.moved) warnings.push(m.approved ? `${request!.requisitionNumber} didn't need anyone's approval, so it's being ordered.` : `${request!.requisitionNumber} has gone to its approvers.`);
+    return { status: 200, json: { status: rule.to, invites, warnings, purchaseOrderId: null } };
   }
   // The award is the human decision. For an event that came from a requisition, everything after it is automatic.
   let purchaseOrderId: string | null = null;
-  if (action === "award" && event.requisitionId) {
+  if (action === "award" && request) {
     const po = await createPoFromAward({ org, profile, id });
     if (po.status === 201) {
       const made = po.json as { purchaseOrder: { id: string }; note?: string };
@@ -123,6 +145,8 @@ export async function createContractFromAward(opts: Actor & { id: string }): Pro
   if (!event) return { status: 404, json: { error: "Not found" } };
   if (event.status !== "AWARDED" || !event.awardedInviteId) return { status: 422, json: { error: "Award the event first" } };
   if (event.awardedContractId) return { status: 409, json: { error: "A contract was already created from this award", contractId: event.awardedContractId } };
+  const early = await notYet(a.org.id, event);
+  if (early) return { status: 422, json: { error: early.replace("The order is raised", "The contract can start") } };
   const winner = event.invites.find(i => i.id === event.awardedInviteId);
   if (!winner?.bid) return { status: 422, json: { error: "The winning bid is missing" } };
   // A contract always needs a supplier on file. Register a new vendor now if they aren't yet.
@@ -165,7 +189,7 @@ export async function createContractFromAward(opts: Actor & { id: string }): Pro
   }
 }
 
-export async function createPoFromAward(opts: Actor & { id: string }): Promise<Result> {
+export async function createPoFromAward(opts: Actor & { id: string; /** Whoever asked is told by the caller, along with the rest of it. */ quiet?: boolean }): Promise<Result> {
   const { org, profile, id } = opts;
   const a = { org, profile };
 
@@ -176,6 +200,8 @@ export async function createPoFromAward(opts: Actor & { id: string }): Promise<R
   if (!event) return { status: 404, json: { error: "Not found" } };
   if (event.status !== "AWARDED" || !event.awardedInviteId) return { status: 422, json: { error: "Award the event first" } };
   if (event.awardedPoId) return { status: 409, json: { error: "A purchase order was already created from this award", poId: event.awardedPoId } };
+  const early = await notYet(org.id, event);
+  if (early) return { status: 422, json: { error: early } };
   const winner = event.invites.find(i => i.id === event.awardedInviteId);
   if (!winner?.bid) return { status: 422, json: { error: "The winning bid is missing" } };
   // No PO to a vendor who hasn't been through onboarding. A vendor not yet on file is registered now,
@@ -230,12 +256,12 @@ export async function createPoFromAward(opts: Actor & { id: string }): Promise<R
     }));
     await logAudit({ organizationId: org.id, userId: profile.id, userName: profile.name, action: "CREATED", entity: "PURCHASE_ORDER", entityId: po.id, entityLabel: po.poNumber, details: { fromSourcing: event.eventNumber } });
     let note: string | undefined;
+    const held: Held[] = [];
     if (linkReq) {
       const req = await prisma.requisition.findUnique({ where: { id: linkReq }, select: { id: true, requisitionNumber: true, title: true, totalAmount: true, customFieldAnswers: true, requestor: { select: { name: true, email: true } } } });
       await prisma.requisition.update({ where: { id: linkReq }, data: { status: "PO_CREATED" } }).catch(() => {});
       // Choosing the winner was the decision. Within what was approved, the order goes straight out; above it, someone looks first.
       const lineItems = await prisma.purchaseOrderLineItem.findMany({ where: { purchaseOrderId: po.id }, select: { lineTotal: true } });
-      const held: Held[] = [];
       const status = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: po.id }, select: WITH_APPROVAL });
       if (approvalOf(status) !== "given") {
         // Dearer than what was approved: choosing the winner doesn't settle that, someone else does.
@@ -247,9 +273,11 @@ export async function createPoFromAward(opts: Actor & { id: string }): Promise<R
         if ("error" in sent) { if (sent.waits) { held.push({ why: "contract", supplier: winner.name }); note = `${sent.error}.`; } else console.error("[award] order not sent, left as DRAFT:", sent.error); }
         else po.status = "SENT";
       }
-      if (req) await tellRequester(req, "ordered", { poNumber: po.poNumber, held });
+      if (req && !opts.quiet) await tellRequester(req, "ordered", { poNumber: po.poNumber, held });
+      // Quotes that came before approval: the others hear only now that it has really been ordered.
+      if (req && firstOf(req.customFieldAnswers)) later(() => tellBidders({ eventId: id, news: "not-chosen", orgName: org.name }));
     }
-    return { status: 201, json: { purchaseOrder: po, note } };
+    return { status: 201, json: { purchaseOrder: po, note, held } };
   } catch (e) {
     if (e instanceof Error && e.message === "ALREADY_CREATED") return { status: 409, json: { error: "A purchase order was already created from this award" } };
     throw e;

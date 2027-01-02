@@ -24,6 +24,6 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ token: str
   if (!r) return NextResponse.json({ error: "This link isn't valid any more" }, { status: 404 });
   if (r.status !== "DRAFT") return NextResponse.json({ error: "This request has already been submitted" }, { status: 409 });
   const out = await submitDraft({ requisition: r, organizationId: r.organizationId, origin: req.nextUrl.origin, actor: { id: r.requestor.id, name: r.requestor.name, role: r.requestor.role, managerId: r.requestor.managerId } });
-  const j = out.json as { policy?: { autoApproved: boolean; requireSourcing: boolean }; error?: string };
-  return NextResponse.json(out.status === 200 ? { ok: true, autoApproved: !!j.policy?.autoApproved, requireSourcing: !!j.policy?.requireSourcing } : j, { status: out.status });
+  const j = out.json as { policy?: { first?: boolean; autoApproved: boolean; requireSourcing: boolean }; error?: string };
+  return NextResponse.json(out.status === 200 ? { ok: true, first: !!j.policy?.first, autoApproved: !!j.policy?.autoApproved, requireSourcing: !!j.policy?.requireSourcing } : j, { status: out.status });
 }

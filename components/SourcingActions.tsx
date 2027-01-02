@@ -44,7 +44,7 @@ export const CloseNow = ({ id, waiting }: { id: string; waiting: number }) => <C
 export const CancelEvent = ({ id, sent }: { id: string; sent: boolean }) => <Confirm label="Cancel this request" yes="Cancel it" question={sent ? "The suppliers you asked are told by email that it's no longer needed. This can't be undone." : "Nobody has been asked yet, so nobody is told. This can't be undone."} call={move(id, { action: "cancel" })} />;
 
 /** One quote to take. Anything but the lowest has to be explained, which is what an auditor asks. */
-export function ChooseQuote({ id, currency, quotes, suggested, raisesOrder }: { id: string; currency: string; quotes: { id: string; name: string; total: number; note: string }[]; suggested: string | null; raisesOrder: boolean }) {
+export function ChooseQuote({ id, currency, quotes, suggested, then }: { id: string; currency: string; quotes: { id: string; name: string; total: number; note: string }[]; suggested: string | null; /** What choosing one sets going. */ then: string }) {
   const { run, error, setError, busy } = useAction();
   const lowest = Math.min(...quotes.map(q => q.total));
   const [pick, setPick] = useState(suggested ?? (quotes.length === 1 ? quotes[0].id : "")), [reason, setReason] = useState("");
@@ -71,7 +71,7 @@ export function ChooseQuote({ id, currency, quotes, suggested, raisesOrder }: { 
       {q && <div className="mt-4"><Field label={dearer ? `This is ${money(q.total - lowest, currency)} more than the lowest quote. Why is it worth it?` : "Why this one? (optional)"}><textarea rows={2} maxLength={1000} value={reason} onChange={e => { setReason(e.target.value); setError(null); }} className={field} /></Field><p className="mt-1.5 text-sm text-gray-500">Kept for your records. Suppliers don&apos;t see it.</p></div>}
       <Err>{error}</Err>
       <button disabled={busy} className={`mt-4 ${primary}`}>{busy ? "Saving…" : q ? `Choose ${q.name}` : "Choose this supplier"}</button>
-      <p className="mt-3 text-sm text-gray-600">{raisesOrder ? "The order is raised straight away. " : ""}The others are thanked by email and told you chose someone else.</p>
+      <p className="mt-3 text-sm text-gray-600">{then}</p>
     </form>
   );
 }

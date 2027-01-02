@@ -20,7 +20,9 @@ const PARTS: [string, string, (i: JourneyItem) => boolean][] = [
 
 /** The steps of one request as a few stretches, in order. Only the parts it really goes through. Pure. */
 export function stretchesOf(items: JourneyItem[]): Stretch[] {
-  return PARTS.flatMap(([key, label, is]) => {
+  const at = (is: (i: JourneyItem) => boolean) => items.findIndex(is);
+  // In the order they happen on this request. Older ones were approved before they went out for quotes.
+  return [...PARTS].sort((a, b) => at(a[2]) - at(b[2])).flatMap(([key, label, is]) => {
     const mine = items.filter(is);
     if (!mine.length) return [];
     const state = mine.some(i => i.state === "stopped") ? "stopped" : mine.every(i => i.state === "done") ? "done" : mine.some(i => i.state === "now" || i.state === "done") ? "now" : "next";
@@ -35,7 +37,7 @@ export async function homeRequests(organizationId: string, me: string, buyer: bo
   const load = (requestorId?: string) => prisma.requisition.findMany({
     where: { organizationId, ...(requestorId && { requestorId }) }, orderBy: { createdAt: "desc" }, take,
     include: {
-      requestor: { select: { name: true } }, lineItems: { select: { itemType: true, supplierId: true, supplier: SUPPLIER } }, approvalSteps: { include: { approver: { select: { name: true } } }, orderBy: { sequence: "asc" } },
+      requestor: { select: { name: true } }, lineItems: { select: { id: true, itemType: true, supplierId: true, supplier: SUPPLIER } }, approvalSteps: { include: { approver: { select: { name: true } } }, orderBy: { sequence: "asc" } },
       purchaseOrders: { select: { id: true, poNumber: true, expectedDelivery: true, supplierId: true, lineItems: { select: { itemType: true } }, ...ORDERED, changes: WITH_APPROVAL.changes, supplier: SUPPLIER }, orderBy: { createdAt: "asc" } }, _count: { select: { lineItems: true } },
     },
   });

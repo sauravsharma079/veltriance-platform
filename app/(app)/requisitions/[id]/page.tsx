@@ -14,7 +14,8 @@ import { branchesOf } from "@/lib/approval-branches";
 import { activeDelegators } from "@/lib/approval-delegation";
 import { nobodyCanApprove, soleAdminSteps } from "@/lib/approval-matrix";
 import { decisionFacts, exceptionFact, suppliersOn } from "@/lib/decision-facts";
-import { ago, day, money } from "@/lib/format";
+import { askedAt, firstOf, settingUp, statusOf, withApprovers } from "@/lib/before-approval";
+import { ago, day, money, whose } from "@/lib/format";
 import { isPrivateKey, newSupplierOn } from "@/lib/intake/answers";
 import { hasModule } from "@/lib/licensing";
 import { howMuch, kindOf, LINE_ORDER, termsOf } from "@/lib/lines";
@@ -30,7 +31,6 @@ import { contractOnlyForServices } from "@/lib/part-quotes";
 import { fileRights } from "@/lib/request-files";
 import { canDecide, canSeeRequisition, currentStage, stepFor } from "@/lib/requisition-access";
 import { headline, journey, STAGE } from "@/lib/requisition-journey";
-import { IN_APPROVAL } from "@/lib/requisition-status";
 import { peopleHere, withAsked } from "@/lib/step-people";
 import { spell, timing, usualTimes } from "@/lib/step-times";
 import { RequestSite } from "@/components/SitePick";
@@ -62,7 +62,7 @@ export default async function RequisitionPage({ params, searchParams }: { params
 
   const buyer = profile.role === "PROCUREMENT" || profile.role === "ADMIN";
   const own = req.requestorId === profile.id;
-  const inApproval = (IN_APPROVAL as readonly string[]).includes(req.status);
+  const inApproval = withApprovers(req), waits = settingUp(req), first = firstOf(req.customFieldAnswers);
   const alone = inApproval && (await soleAdminSteps(organization.id, profile, req.requestorId, currentStage(req.approvalSteps))).length > 0;
   const deciding = inApproval && (alone || canDecide(req, profile, covering));
   const stuck = own && inApproval && profile.role !== "ADMIN" && await nobodyCanApprove(organization.id, req.requestorId, req.approvalSteps.filter(s => s.status === "PENDING"));
@@ -77,21 +77,23 @@ export default async function RequisitionPage({ params, searchParams }: { params
     deciding ? decisionFacts(req, organization) : [],
     awardsFor(organization.id, [req]),
     contractNews(organization.id, req),
-    req.sourcingEventId && req.status === "APPROVED" ? prisma.sourcingEvent.findFirst({ where: { id: req.sourcingEventId, organizationId: organization.id }, select: { status: true, deadline: true, invites: { select: { status: true } } } }) : null,
+    req.sourcingEventId && (waits || req.status === "APPROVED") ? prisma.sourcingEvent.findFirst({ where: { id: req.sourcingEventId, organizationId: organization.id }, select: { status: true, deadline: true, invites: { select: { status: true } } } }) : null,
   ]);
   // What was ordered, or the quote that was chosen, once there is one. Until then, what was asked for.
   const award = awards.get(req.id) ?? null, price = priceNow(req, award), approved = Number(req.totalAmount);
   const live = req.purchaseOrders.filter(p => p.status !== "CANCELLED");
   const sold = price.from === "orders" ? live.flatMap(p => p.lineItems.map(l => ({ ...l, supplier: p.supplier ? withSite(p.supplier.name, p.site) : null }))) : price.from === "quote" ? award!.lines.map(l => ({ ...l, supplier: award!.supplier })) : [];
   const bought = boughtAs(req.lineItems, sold);
-  const source = price.from === "request" || (price.amount === approved && price.currency === req.currency) ? null
-    : [price.from === "orders" ? `Price from ${live.map(p => p.poNumber).join(" and ")}` : `${award!.supplier}'s quote`, approved > 0 ? `${money(approved, req.currency)} was approved` : null].filter(Boolean).join(". ");
+  const settled = price.from === "request" && first?.asked !== undefined && (first.asked !== approved || first.askedIn !== req.currency), won = settled ? suppliersOn(req.lineItems.filter(l => first.quoted?.includes(l.id)))[0]?.name : null;
+  const source = settled ? [won ? `Price from ${whose(won)} quote` : "", first.asked! > 0 ? `${money(first.asked!, first.askedIn ?? req.currency)} was asked for` : ""].filter(Boolean).join(". ") || null
+    : price.from === "request" || (price.amount === approved && price.currency === req.currency) ? null
+    : [price.from === "orders" ? `Price from ${live.map(p => p.poNumber).join(" and ")}` : `${whose(award!.supplier)} quote`, approved > 0 ? `${money(approved, req.currency)} was ${waits ? "asked for" : "approved"}` : null].filter(Boolean).join(". ");
 
   const suppliers = suppliersOn(req.lineItems);
 
   const supplierIds = [...new Set([...suppliers.map(s => s.id), ...req.purchaseOrders.map(p => p.supplierId), award?.supplierId].filter((x): x is string => !!x))], sight = supplierSight(organization, profile.role);
   // Until there's an order, it can still be moved to another of the supplier's sites.
-  const movable = tab === "purchase" && (buyer || own) && (inApproval || req.status === "DRAFT") && !req.requireSourcing && req.purchaseOrders.length === 0;
+  const movable = tab === "purchase" && (buyer || own) && (inApproval || waits || req.status === "DRAFT") && !req.requireSourcing && req.purchaseOrders.length === 0;
   const [files, involved, choices] = await Promise.all([
     tab === "documents" ? prisma.attachment.findMany({ where: { requisitionId: req.id }, orderBy: { uploadedAt: "desc" } }) : [],
     tab === "supplier" && supplierIds.length ? supplierRows(organization.id, sight, { where: { id: { in: supplierIds } }, orderBy: [{ name: "asc" }] }) : [],
@@ -107,21 +109,23 @@ export default async function RequisitionPage({ params, searchParams }: { params
     ["Priority", req.priority === "HIGH" || req.priority === "CRITICAL" ? req.priority[0] + req.priority.slice(1).toLowerCase() : null],
     ...Object.entries((req.customFieldAnswers as Record<string, unknown> | null) ?? {}).filter(([k]) => !isPrivateKey(k)).map(([k, v]) => [sentence(k), v === true ? "Yes" : v === false ? "No" : v == null ? null : String(v)] as const),
   ] as [string, string | null][]).filter(([, v]) => v);
+  // A supplier who was turned down or stopped can't be ordered from, so there's no point in submitting it as it is.
+  const barred = req.status === "DRAFT" ? suppliers.find(s => s.status === "BLOCKED" || s.status === "INACTIVE") : undefined;
   const newSupplier = req.status === "DRAFT" ? newSupplierOn(req.customFieldAnswers) : null;
   const why = [req.businessJustification, req.description].filter((x, i, a) => x && a.indexOf(x) === i);
   const total = price.amount, tax = price.tax, subtotal = total - tax;
   const quotes = event && { status: event.status, asked: event.invites.length, received: event.invites.filter(i => i.status === "SUBMITTED").length, due: event.deadline };
-  const told = { ...req, approvalSteps: withAsked(req.approvalSteps, here, { id: req.requestorId, name: req.requestor.name }), award, contract, quotes };
-  const items = journey({ ...told, suppliers: suppliersOn([...req.lineItems, ...req.purchaseOrders]) }, { orders: buyer, sourcing: buyer && hasModule(organization, "SOURCING") });
+  const told = { ...req, approvalSteps: withAsked(req.approvalSteps, here, { id: req.requestorId, name: req.requestor.name }), award, contract, quotes, suppliers: suppliersOn([...req.lineItems, ...req.purchaseOrders]) };
+  const items = journey(told, { orders: buyer, sourcing: buyer && hasModule(organization, "SOURCING") });
 
   // Only while it's being approved: how long these steps take here, from the last half year.
-  const past = tab === "overview" && inApproval ? await prisma.requisition.findMany({
+  const past = tab === "overview" && (inApproval || waits) ? await prisma.requisition.findMany({
     where: { organizationId: organization.id, id: { not: req.id }, submittedAt: { gte: new Date(new Date().getTime() - 183 * 864e5) }, approvalSteps: { some: { status: "APPROVED" } } }, orderBy: { submittedAt: "desc" }, take: 300,
-    select: { submittedAt: true, approvalSteps: { select: { sequence: true, stepType: true, stepLabel: true, status: true, decidedAt: true } } },
+    select: { submittedAt: true, customFieldAnswers: true, approvalSteps: { select: { sequence: true, stepType: true, stepLabel: true, status: true, decidedAt: true } } },
   }) : [];
   const times = timing(items, usualTimes(past)), decided = req.approvalSteps.filter(s => s.status === "APPROVED" && s.decidedAt).map(s => s.decidedAt!.getTime()), late = items.filter(i => times.notes[i.key]?.slow).map(i => i.title);
-  const summary = !req.submittedAt ? null : inApproval ? (late.length ? `${late.join(" and ")} ${late.length > 1 ? "are" : "is"} taking longer than usual` : times.likely ? `Likely approved around ${day(times.likely)}` : `Submitted ${ago(req.submittedAt)}`)
-    : (req.status === "APPROVED" || req.status === "PO_CREATED") && decided.length ? `Approved in ${spell(Math.max(0, Math.max(...decided) - req.submittedAt.getTime()))}` : null;
+  const summary = !req.submittedAt ? null : waits ? `Submitted ${ago(req.submittedAt)}` : inApproval ? (late.length ? `${late.join(" and ")} ${late.length > 1 ? "are" : "is"} taking longer than usual` : times.likely ? `Likely approved around ${day(times.likely)}` : `${first ? "Sent to its approvers" : "Submitted"} ${ago(askedAt(req)!)}`)
+    : (req.status === "APPROVED" || req.status === "PO_CREATED") && decided.length ? `Approved in ${spell(Math.max(0, Math.max(...decided) - askedAt(req)!.getTime()))}` : null;
   const small = inApproval && times.likely ? "Going by how long these steps usually take here" : undefined;
   const at = (key: string) => `/requisitions/${req.id}${key === "overview" ? "" : `?tab=${key}`}`;
   const count: Record<string, number> = { documents: req._count.attachments + live.filter(p => p.status !== "DRAFT").length };
@@ -137,7 +141,7 @@ export default async function RequisitionPage({ params, searchParams }: { params
     <div className="max-w-[92rem] px-4 py-8 md:px-8">
       <header className="flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
         <div className="min-w-0 max-w-3xl">
-          <div className="flex flex-wrap items-center gap-2.5"><RequisitionStatusPill status={req.status} /><span className="text-sm text-gray-500">{req.requisitionNumber}</span></div>
+          <div className="flex flex-wrap items-center gap-2.5"><RequisitionStatusPill status={statusOf(req)} /><span className="text-sm text-gray-500">{req.requisitionNumber}</span></div>
           <h1 className="mt-2 break-words text-2xl font-semibold text-gray-900">{req.title}</h1>
           <p className="mt-1 text-sm text-gray-600">{headline(told)}</p>
         </div>
@@ -171,14 +175,14 @@ export default async function RequisitionPage({ params, searchParams }: { params
                   <p className="mt-1 text-sm text-gray-600">You can&apos;t approve your own request, so it waits here until an Admin joins the workspace. They can approve it as soon as they sign in.</p>
                 </Panel>
               )}
-              {!deciding && inApproval && buyer && req.policyException && <Panel title="Flagged when it was submitted"><Facts facts={[exceptionFact(req)]} /></Panel>}
+              {!deciding && (inApproval || waits) && buyer && req.policyException && <Panel title="Flagged when it was submitted"><Facts facts={[exceptionFact(req)]} /></Panel>}
               {req.status === "DRAFT" && (own || buyer) && (
-                <Panel title={req.intakeSource === "PUNCHOUT" ? "Check this cart, then submit it" : "Ready to submit?"}>
-                  <p className="mt-1 text-sm text-gray-600">Check the items below. Nobody is asked to approve anything until you submit.</p>
-                  {newSupplier && <p className="mt-2 text-sm text-gray-600">{newSupplier.name} is a new supplier. Their onboarding starts when you submit.</p>}
-                  <SubmitDraft requisitionId={req.id} />
-                  <div className="mt-3 flex flex-wrap gap-x-6 gap-y-3">
-                    {own && <Link href={`/intake/form?draft=${req.id}`} className="text-sm font-medium text-brand underline-offset-2 hover:underline">Change it first</Link>}
+                <Panel title={barred ? "Choose another supplier" : req.intakeSource === "PUNCHOUT" ? "Check this cart, then submit it" : "Ready to submit?"}>
+                  <p className="mt-1 text-sm text-gray-600">{barred ? `${barred.name} isn't a supplier you can buy from. Choose someone else, or ask Procurement to find one. Everything else you entered is still here.` : "Check the items below. Nobody is asked to approve anything until you submit."}</p>
+                  {newSupplier && <p className="mt-2 text-sm text-gray-600">{newSupplier.name} is a new supplier. They&apos;re approved as a supplier first, and then this goes to your approvers.</p>}
+                  {!barred && <SubmitDraft requisitionId={req.id} />}
+                  <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-3">
+                    {own && <Link href={`/intake/form?draft=${req.id}`} className={barred ? "inline-flex h-10 items-center rounded-lg bg-brand px-5 text-sm font-semibold text-white transition-colors hover:bg-brand-hover" : "text-sm font-medium text-brand underline-offset-2 hover:underline"}>{barred ? "Change the supplier" : "Change it first"}</Link>}
                     {canDrop(req, profile) && <CancelDraft requisitionId={req.id} />}
                   </div>
                 </Panel>
@@ -214,7 +218,7 @@ export default async function RequisitionPage({ params, searchParams }: { params
               )}
               {canTakeBack(req, profile) && (
                 <section><Heading>{own ? "Need to change something?" : "Send it back"}</Heading>
-                  <p className="mt-2 text-sm text-gray-600">{own ? "Take it back while it's still waiting. It becomes a draft you can change, submit again or cancel." : `It becomes ${req.requestor.name}'s draft again. Once it's submitted, today's rules decide who approves it.`}</p>
+                  <p className="mt-2 text-sm text-gray-600">{own ? "Take it back while it's still waiting. It becomes a draft you can change, submit again or cancel." + (waits && req.sourcingEventId ? " Suppliers who were asked to quote are told it's off." : "") : `It becomes ${req.requestor.name}'s draft again. Once it's submitted, today's rules decide who approves it.`}</p>
                   <TakeBack requisitionId={req.id} approved={req.approvalSteps.some(s => s.status === "APPROVED")} />
                 </section>
               )}

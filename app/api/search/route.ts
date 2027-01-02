@@ -4,6 +4,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { activeDelegators } from "@/lib/approval-delegation";
 import { purchaseOrderScope } from "@/lib/permissions";
+import { statusOf } from "@/lib/before-approval";
 import { hasModule } from "@/lib/licensing";
 import { getCurrentOrganization } from "@/lib/tenant";
 
@@ -45,7 +46,7 @@ export async function GET(req: NextRequest) {
           { description: { contains: q, mode: "insensitive" } },
         ],
       },
-      select: { id: true, requisitionNumber: true, title: true, status: true, totalAmount: true, currency: true },
+      select: { id: true, requisitionNumber: true, title: true, status: true, customFieldAnswers: true, totalAmount: true, currency: true },
       take: 5,
     }),
     prisma.supplier.findMany({
@@ -89,7 +90,7 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({
     results: [
-      ...requisitions.map(r => ({ type: "requisition", id: r.id, title: r.title, sub: r.requisitionNumber, status: r.status, href: `/requisitions/${r.id}` })),
+      ...requisitions.map(r => ({ type: "requisition", id: r.id, title: r.title, sub: r.requisitionNumber, status: statusOf(r), href: `/requisitions/${r.id}` })),
       ...suppliers.map(s => ({ type: "supplier", id: s.id, title: s.name, sub: s.category ?? "Supplier", status: s.status, href: `/suppliers/${s.id}` })),
       ...purchaseOrders.map(p => ({ type: "po", id: p.id, title: p.poNumber, sub: p.supplier?.name ?? "Purchase Order", status: p.status, href: `/purchase-orders/${p.id}` })),
       ...invoices.map(i => ({ type: "invoice", id: i.id, title: i.invoiceNumber, sub: i.supplier.name, status: i.status, href: `/invoices/${i.id}` })),

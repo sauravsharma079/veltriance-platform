@@ -1,7 +1,7 @@
-// A request can name a supplier for some items and ask Procurement to find one for the others. The first are ordered as soon as
-// it's approved, and only the others go out for quotes. No database, so pages can use it too.
+// A request can name a supplier for some items and ask Procurement to find one for the others. Only the
+// others go out for quotes, and the whole of it is approved together once one is chosen. No database, so pages can use it too.
 
-/** Kept beside the answers: what the items out for quotes were approved for. Never shown. */
+/** Kept beside the answers: what the items out for quotes were asked for, and then what the chosen quote came to. Never shown. */
 export const PART_QUOTED = "_partQuoted";
 export function partQuoted(answers: unknown): number | null {
   const v = (answers as Record<string, unknown> | null | undefined)?.[PART_QUOTED];

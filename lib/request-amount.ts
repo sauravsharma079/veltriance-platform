@@ -1,8 +1,9 @@
+import { firstOf } from "@/lib/before-approval";
 import { fromRequest } from "@/lib/lines";
 import { partQuoted } from "@/lib/part-quotes";
 
-// What a request costs now. Its own total is what was asked for and approved, and stays as it is, because an order is
-// checked against it. Once a quote is chosen or an order raised, that's the price people need to see. No database here.
+// What a request costs now. Its own total is what its approvers decide on, and stays as it is from then on, because an order
+// is checked against it. Once a quote is chosen or an order raised, that's the price people need to see. No database here.
 
 type Bought = { description: string; quantity: unknown; unitPrice: unknown; lineTotal: unknown; unit?: string | null; pricingType?: string | null };
 type Order = { status: string; totalAmount: unknown; taxAmount?: unknown; currency: string; _count: { lineItems: number } };
@@ -19,9 +20,12 @@ const cents = (n: number) => Math.round(n * 100) / 100;
 export function priceNow(r: Request, award?: Award | null): PriceNow {
   const own: PriceNow = { amount: Number(r.totalAmount), tax: Number(r.taxAmount ?? 0), currency: r.currency, from: "request" };
   const live = r.purchaseOrders.filter(o => o.status !== "CANCELLED");
+  // Once it has gone to its approvers, the quote's price is the request's own.
+  const first = firstOf(r.customFieldAnswers), share = partQuoted(r.customFieldAnswers);
+  if (live.length === 0 && award && first) return first.state === "done" ? own : share === null ? { amount: award.amount, tax: 0, currency: award.currency, from: "quote" } : { amount: cents(own.amount - share + award.amount), tax: own.tax, currency: own.currency, from: "quote" };
   if (live.length === 0) return award ? { amount: award.amount, tax: 0, currency: award.currency, from: "quote" } : own;
   // Orders for only some of the items, or in different currencies, don't say what the whole request costs.
-  const part = partQuoted(r.customFieldAnswers) !== null && r.status !== "PO_CREATED", covered = (!!r.sourcingEventId && !part) || live.reduce((n, o) => n + o._count.lineItems, 0) >= r._count.lineItems;
+  const part = share !== null && r.status !== "PO_CREATED", covered = (!!r.sourcingEventId && !part) || live.reduce((n, o) => n + o._count.lineItems, 0) >= r._count.lineItems;
   if (!covered || live.some(o => o.currency !== live[0].currency)) return own;
   const amount = cents(live.reduce((n, o) => n + Number(o.totalAmount), 0));
   return amount > 0 ? { amount, tax: cents(live.reduce((n, o) => n + Number(o.taxAmount ?? 0), 0)), currency: live[0].currency, from: "orders" } : own;

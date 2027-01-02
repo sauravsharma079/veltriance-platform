@@ -4,7 +4,7 @@ import { money } from "@/lib/format";
 
 export const POLICIES = {
   AUTO_APPROVE: { title: "Approve small purchases straight away", about: "No one has to approve them. Anything without a price or a supplier, from a high-risk supplier, over budget, marked as an exception, flagged as a split purchase or in a category listed below still goes to a person." },
-  REQUIRE_SOURCING: { title: "Ask suppliers to quote", about: "Once approved, larger purchases go out for quotes instead of straight to an order." },
+  REQUIRE_SOURCING: { title: "Ask suppliers to quote", about: "Larger purchases go out for quotes first. Approvers are asked once a supplier is chosen, so they see the real price." },
   REQUIRE_CONTRACT: { title: "Sign a contract first", about: "Once approved, the order waits until the supplier has a signed contract. A draft contract is started for Procurement. Suppliers who already have an active one are covered." },
   SPLIT_ORDER: { title: "Catch split purchases", about: "Several smaller requests from one person, in the same category or from the same supplier, that together pass a limit. They're flagged and Procurement approves them." },
   CATEGORY_STEP: { title: "Always ask someone about a category", about: "Adds an approval to every request in the category, unless its approval rule already asks them." },

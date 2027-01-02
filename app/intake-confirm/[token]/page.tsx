@@ -20,7 +20,7 @@ export default function IntakeConfirm() {
     setBusy(true);
     const r = await request(`/api/public/intake/${token}`, { method: "POST" }); const j = await r.json().catch(() => null); setBusy(false);
     if (!r.ok) { setMsg({ ok: false, text: j?.error ?? "That didn't work" }); return; }
-    setMsg({ ok: true, text: j.autoApproved ? "Submitted and approved. The order is being placed." : j.requireSourcing ? "Submitted. It will go out for competitive quotes." : "Submitted. Your approvers have been told." }); load();
+    setMsg({ ok: true, text: j.first ? `Submitted. ${j.requireSourcing ? "Suppliers are asked to quote first" : "The supplier is approved first"}, and then ${j.autoApproved ? "it's ordered" : "it goes to your approvers"}.` : j.autoApproved ? "Submitted and approved. The order is being placed." : "Submitted. Your approvers have been told." }); load();
   }
   if (gone) return <Shell><h1 className="text-2xl font-semibold text-gray-900">This link isn&apos;t valid any more</h1><p className="text-sm text-gray-500 mt-2">It may have expired (links last 3 days). Your request is saved as a draft in the app.</p></Shell>;
   if (!d && broken) return <Shell><CouldntLoad /></Shell>;

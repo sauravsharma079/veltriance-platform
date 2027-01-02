@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { RequisitionStatusPill } from "@/components/StatusPill";
 import { UploadRequisitions } from "@/components/UploadRequisitions";
+import { SETTING_UP, statusOf, WITH_APPROVERS } from "@/lib/before-approval";
 import { ago, money } from "@/lib/format";
 import { prisma } from "@/lib/prisma";
 import { IN_APPROVAL } from "@/lib/requisition-status";
@@ -11,10 +12,11 @@ import { awardsFor } from "@/lib/request-awards";
 import { getCurrentUser } from "@/lib/supabase/server";
 
 const LIMIT = 100;
-const VIEWS: { key: string; label: string; statuses?: RequisitionStatus[] }[] = [
+const VIEWS: { key: string; label: string; statuses?: RequisitionStatus[]; where?: Prisma.RequisitionWhereInput }[] = [
   { key: "all", label: "All" },
   { key: "draft", label: "Drafts", statuses: ["DRAFT"] },
-  { key: "approval", label: "In approval", statuses: [...IN_APPROVAL] },
+  { key: "before", label: "Before approval", statuses: [], where: SETTING_UP },
+  { key: "approval", label: "In approval", statuses: [...IN_APPROVAL], where: WITH_APPROVERS },
   { key: "approved", label: "Approved and ordered", statuses: ["APPROVED", "PO_CREATED"] },
   { key: "closed", label: "Not approved", statuses: ["REJECTED", "CANCELLED"] },
 ];
@@ -30,12 +32,14 @@ export default async function RequisitionsPage({ searchParams }: { searchParams:
   const view = VIEWS.find(v => v.key === q.view) ?? VIEWS[0];
   const base: Prisma.RequisitionWhereInput = { organizationId: organization.id, ...(!everyone && { requestorId: profile.id }) };
 
-  const [rows, counts] = await Promise.all([
-    prisma.requisition.findMany({ where: { ...base, ...(view.statuses && { status: { in: view.statuses } }) }, orderBy: { createdAt: "desc" }, take: LIMIT, select: { id: true, requisitionNumber: true, title: true, status: true, ...WITH_PRICE, createdAt: true, submittedAt: true, category: true, requestor: { select: { name: true } } } }),
+  const [rows, counts, before] = await Promise.all([
+    prisma.requisition.findMany({ where: { AND: [base, view.where ?? (view.statuses ? { status: { in: view.statuses } } : {})] }, orderBy: { createdAt: "desc" }, take: LIMIT, select: { id: true, requisitionNumber: true, title: true, status: true, ...WITH_PRICE, createdAt: true, submittedAt: true, category: true, requestor: { select: { name: true } } } }),
     prisma.requisition.groupBy({ by: ["status"], where: base, _count: true }),
+    prisma.requisition.count({ where: { AND: [base, SETTING_UP] } }),
   ]);
   const awards = await awardsFor(organization.id, rows), prices = new Map(rows.map(r => [r.id, priceNow(r, awards.get(r.id))]));
-  const count = (v: (typeof VIEWS)[number]) => counts.reduce((s, c) => (!v.statuses || v.statuses.includes(c.status) ? s + c._count : s), 0);
+  // Both are stored as in approval. What sets them apart is whether anyone has been asked yet.
+  const count = (v: (typeof VIEWS)[number]) => (v.key === "before" ? before : v.key === "approval" ? -before : 0) + counts.reduce((s, c) => (!v.statuses || v.statuses.includes(c.status) ? s + c._count : s), 0);
   const href = (p: { view?: string; from?: string }) => {
     const s = new URLSearchParams();
     const v = p.view ?? view.key, f = p.from ?? (everyone ? "everyone" : "me");
@@ -72,7 +76,7 @@ export default async function RequisitionsPage({ searchParams }: { searchParams:
                   <span className="block truncate text-sm font-medium text-gray-900">{r.title}</span>
                   <span className="block truncate text-xs text-gray-500">{[r.requisitionNumber, everyone ? r.requestor.name : null, r.category].filter(Boolean).join(" · ")}</span>
                 </span>
-                <span className="order-last col-span-2 md:order-none md:col-span-1"><RequisitionStatusPill status={r.status} /></span>
+                <span className="order-last col-span-2 md:order-none md:col-span-1"><RequisitionStatusPill status={statusOf(r)} /></span>
                 <span className="text-right"><span className="block text-sm text-gray-900">{prices.get(r.id)!.amount > 0 ? money(prices.get(r.id)!.amount, prices.get(r.id)!.currency) : "No price yet"}</span><span className="block text-xs text-gray-500">{ago(r.submittedAt ?? r.createdAt)}</span></span>
               </Link>
             </li>

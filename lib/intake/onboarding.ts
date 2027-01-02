@@ -8,6 +8,8 @@ import type { AgentAutonomy, LicenseModule } from "@prisma/client";
 type Org = { licensedModules: LicenseModule[]; licenseExpiresAt: Date | null; agentAutonomy: AgentAutonomy };
 export type Start = "sends-itself" | "waits-for-ok" | "needs-address" | "by-hand";
 
+/** What follows once a new supplier is approved. */
+export const nextUp = (straight: boolean) => `Once they're approved, ${straight ? "it's ordered" : "your request goes to its approvers"}.`;
 /** How a new supplier's onboarding begins here: emailed at once, after a click from Procurement, or by Procurement themselves. */
 export function onboardingStart(org: Org, hasEmail: boolean): Start {
   if (!hasModule(org, "SUPPLIER_RISK") || !hasModule(org, "AGENTS")) return hasEmail ? "by-hand" : "needs-address";
@@ -19,14 +21,14 @@ export function onboardingStart(org: Org, hasEmail: boolean): Start {
 export const remindsItself = (org: Org) => hasModule(org, "SUPPLIER_RISK") && hasModule(org, "AGENTS") && org.agentAutonomy !== "SUGGEST";
 
 /** What the requester is told will happen, before they submit. */
-export function onboardingPromise(name: string, start: Start): string {
+export function onboardingPromise(name: string, start: Start, /** Nobody has to approve the request itself. */ straight = false): string {
   const first = { "sends-itself": `${name} is new, so they're emailed their onboarding link as soon as you submit.`, "waits-for-ok": `${name} is new, so their onboarding starts when you submit. Procurement sends the invitation.`, "needs-address": `${name} is new. Procurement is asked to get their contact details and onboard them.`, "by-hand": `${name} is new. Procurement is asked to onboard them.` }[start];
-  return `${first} The order goes to them once they're approved.`;
+  return `${first} ${nextUp(straight)}`;
 }
 
 /**
- * A request has been submitted for a supplier who isn't onboarded. Their onboarding starts now, alongside the approval,
- * so the order isn't held up twice. Procurement is told once for each supplier, however many requests name them.
+ * A request has been submitted for a supplier who isn't onboarded. Their onboarding starts now, and the request
+ * goes to its approvers once it's done. Procurement is told once for each supplier, however many requests name them.
  */
 export async function startSupplierOnboarding(opts: { requisitionId: string; organizationId: string; origin?: string }): Promise<void> {
   const req = await prisma.requisition.findFirst({
@@ -39,7 +41,7 @@ export async function startSupplierOnboarding(opts: { requisitionId: string; org
     if (s.portalInvitedAt) continue; // already under way
     if (s.contactEmail) wake(opts.organizationId, "supplier-invitations", { supplierId: s.id });
     if (s._count.requisitionLines > 0) continue; // an earlier request already told them
-    await tellProcurement({ organizationId: opts.organizationId, org: req.organization, supplier: s, origin: opts.origin, why: `${req.requestor.name} wants to buy from ${s.name}, who isn't an approved supplier yet (${req.requisitionNumber}, ${req.title}).`, after: "Once they and the request are both approved, the order goes out by itself." });
+    await tellProcurement({ organizationId: opts.organizationId, org: req.organization, supplier: s, origin: opts.origin, why: `${req.requestor.name} wants to buy from ${s.name}, who isn't an approved supplier yet (${req.requisitionNumber}, ${req.title}).`, after: "The request goes to its approvers as soon as you do." });
   }
 }
 

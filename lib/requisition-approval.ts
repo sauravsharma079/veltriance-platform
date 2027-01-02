@@ -1,6 +1,7 @@
 import { Prisma, RequisitionStatus } from "@prisma/client";
 import { codeFromRequest } from "@/lib/account-codes-server";
 import { prisma } from "@/lib/prisma";
+import { firstOf, settingUp } from "@/lib/before-approval";
 import { logAudit } from "@/lib/audit";
 import { canActOnStep, soleAdminSteps, statusAt } from "@/lib/approval-matrix";
 import { stepFor } from "@/lib/requisition-access";
@@ -16,6 +17,7 @@ import { dropUnsentOrders } from "@/lib/direct-order-drop";
 import { isDirect } from "@/lib/order-approval";
 import { needsQuote, partQuoted } from "@/lib/part-quotes";
 import { startContracts } from "@/lib/request-contract";
+import { closeQuotes } from "@/lib/request-quotes";
 import { orderDetails } from "@/lib/supplier-sites";
 import { settle, sitesOf } from "@/lib/supplier-sites-server";
 import { briefFor } from "@/lib/supplier-view";
@@ -37,12 +39,13 @@ export async function decideStep(opts: {
   const { organizationId, requisitionId: id, actor, decision } = opts;
   const requisition = await prisma.requisition.findUnique({
     where: { id },
-    include: { approvalSteps: { orderBy: { sequence: "asc" } }, requestor: { select: { id: true, name: true, email: true } } },
+    include: { approvalSteps: { orderBy: { sequence: "asc" } }, requestor: { select: { id: true, name: true, email: true } }, organization: { select: { name: true } } },
   });
   if (!requisition || requisition.organizationId !== organizationId) return { status: 404, json: { error: "Not found" } };
 
   // Steps sharing a sequence number are open together; "current" is the lowest sequence with anything pending.
   const pending = requisition.approvalSteps.filter(s => s.status === "PENDING");
+  if (settingUp(requisition)) return { status: 409, json: { error: "This request is still getting its quotes or its supplier approved. You're asked as soon as that's done" } };
   if (pending.length === 0) return { status: 400, json: { error: "This request has already been decided. Reload the page to see the outcome." } };
   const currentSequence = Math.min(...pending.map(s => s.sequence));
   const currentGroup = pending.filter(s => s.sequence === currentSequence);
@@ -89,6 +92,8 @@ export async function decideStep(opts: {
   if (decision === "REJECT") {
     await dropUnsentOrders(id, `Not approved by ${actor.name}${opts.comment ? `: ${opts.comment}` : ""}`);
     await audit("REJECTED", { comment: opts.comment });
+    // Nobody is going to order from the quote that was chosen, so the suppliers are told.
+    if (firstOf(requisition.customFieldAnswers)) await closeQuotes({ organizationId, eventId: requisition.sourcingEventId, orgName: requisition.organization.name, by: actor });
     await tellRequester(requisition, "rejected", { by: actor.name, comment: opts.comment });
     return { status: 200, json: { status: "REJECTED" } };
   }
@@ -120,13 +125,14 @@ export async function decideStep(opts: {
  * onboarded, no price yet) it is left as a DRAFT. One held only for onboarding goes out by itself once they're
  * approved (lib/intake/release.ts); the rest wait for Procurement.
  */
-export async function createPurchaseOrder(requisitionId: string, organizationId: string, actor: Actor, /** Leave out what still has to be quoted on. */ settledOnly = false) {
+export async function createPurchaseOrder(requisitionId: string, organizationId: string, actor: Actor, /** Leave out what still has to be quoted on, or the items a quote settled, by id. */ leaveOut?: "unsettled" | string[]) {
+  const settledOnly = leaveOut === "unsettled" || !!leaveOut?.length;
   const found = await prisma.requisition.findUnique({
     where: { id: requisitionId },
     include: { lineItems: { orderBy: LINE_ORDER, include: { supplier: { select: { name: true, status: true, contactName: true, contactEmail: true, paymentTerms: true, poTransmissionMethod: true, cxmlEndpoint: true } } } } },
   });
   if (!found) return [];
-  const fullReq = settledOnly ? { ...found, lineItems: found.lineItems.filter(l => !needsQuote(l)) } : found;
+  const fullReq = settledOnly ? { ...found, lineItems: found.lineItems.filter(l => (leaveOut === "unsettled" ? !needsQuote(l) : !leaveOut!.includes(l.id))) } : found;
   const places = await sitesOf(organizationId, fullReq.lineItems.flatMap(l => (l.supplierId ? [l.supplierId] : [])));
   const siteFor = (l: { supplierId: string | null; siteId: string | null }) => settle(places, l.supplierId, l.siteId, fullReq.deliveryLocation);
 
@@ -192,21 +198,42 @@ async function sendDirectOrder(req: { id: string; organizationId: string; requis
   return req.purchaseOrders;
 }
 
+type Approved = { id: string; organizationId: string; requisitionNumber: string; title: string; requireSourcing: boolean; requireContract: boolean; sourcingEventId: string | null; customFieldAnswers: unknown; organization: { id: string; name: string }; requestor: { name: string; email: string }; lineItems: { id: string }[] };
+/** Its quotes and supplier were settled before anyone approved it, so there's nothing left to wait for but the contract. */
+async function orderSettled(req: Approved, actor: Actor) {
+  const quoted = req.requireSourcing && req.sourcingEventId ? firstOf(req.customFieldAnswers)?.quoted ?? [] : [], orders: { id: string; poNumber: string; heldFor?: Held }[] = [];
+  if (req.lineItems.some(l => !quoted.includes(l.id))) orders.push(...(await createPurchaseOrder(req.id, req.organizationId, actor, quoted)));
+  let missing = false;
+  if (quoted.length) {
+    // Loaded late: sourcing also routes requests.
+    const { createPoFromAward } = await import("@/lib/sourcing-actions"), r = await createPoFromAward({ org: req.organization, profile: actor, id: req.sourcingEventId!, quiet: true });
+    const j = r.json as { purchaseOrder?: { id: string; poNumber: string }; held?: Held[]; error?: string };
+    if (r.status === 201) orders.push({ ...j.purchaseOrder!, heldFor: j.held?.[0] });
+    else { missing = true; console.error("[approve] order not raised from the quote:", j.error); }
+  }
+  if (orders.length > 0 && !missing) await prisma.requisition.updateMany({ where: { id: req.id, status: "APPROVED" }, data: { status: "PO_CREATED" } });
+  // Orders that wait for something else first never got as far as asking for it.
+  if (req.requireContract) await startContracts({ requisitionId: req.id, organizationId: req.organizationId }).catch(e => console.error("[approve] contract not started:", e));
+  await tellRequester(req, "approved", { poNumber: orders.map(p => p.poNumber).join(", ") || undefined, held: [...orders.flatMap(p => (p.heldFor ? [p.heldFor] : [])), ...(missing ? [{ why: "raising" as const }] : [])] });
+  return { purchaseOrders: orders, sourcingEventId: quoted.length ? req.sourcingEventId : null };
+}
+
 /**
- * A request is fully approved (by people, or by policy). What happens next is decided by policy, not by
- * someone remembering to do it: above the quote threshold it goes out to competitive quotes; otherwise the
- * PO is raised and sent. Safe to call twice — an existing PO or sourcing event is returned, not duplicated.
+ * A request is fully approved (by people, or by policy), so it's ordered. Its quotes came before that. One approved
+ * before quotes came first may still need them: then it goes out for quotes now, and the order follows the award.
+ * Safe to call twice — an existing PO or sourcing event is returned, not duplicated.
  */
 export async function routeApproved(opts: { requisitionId: string; organizationId: string; actor: Actor }) {
-  const req = await prisma.requisition.findUnique({ where: { id: opts.requisitionId }, include: { organization: { select: { licensedModules: true, licenseExpiresAt: true } }, requestor: { select: { name: true, email: true } }, purchaseOrders: { select: { id: true, poNumber: true } } } });
+  const req = await prisma.requisition.findUnique({ where: { id: opts.requisitionId }, include: { organization: { select: { id: true, name: true, licensedModules: true, licenseExpiresAt: true } }, requestor: { select: { name: true, email: true } }, purchaseOrders: { select: { id: true, poNumber: true } }, lineItems: { select: { id: true } } } });
   if (!req || req.organizationId !== opts.organizationId) return null;
   if (isDirect(req.customFieldAnswers)) return { purchaseOrders: await sendDirectOrder(req), sourcingEventId: null };
+  if (firstOf(req.customFieldAnswers)) return req.purchaseOrders.length > 0 ? { purchaseOrders: req.purchaseOrders, sourcingEventId: req.sourcingEventId } : orderSettled(req, opts.actor);
   const part = req.requireSourcing && partQuoted(req.customFieldAnswers) !== null && hasModule(req.organization, "SOURCING");
   if (req.purchaseOrders.length > 0 && !(part && !req.sourcingEventId)) return { purchaseOrders: req.purchaseOrders, sourcingEventId: req.sourcingEventId };
   if (req.requireSourcing && (req.sourcingEventId || hasModule(req.organization, "SOURCING"))) {
     if (req.sourcingEventId) return { purchaseOrders: [], sourcingEventId: req.sourcingEventId };
     // What already has a supplier and a price doesn't wait for the quotes on the rest.
-    const pos = part && req.purchaseOrders.length === 0 ? await createPurchaseOrder(req.id, opts.organizationId, opts.actor, true) : [];
+    const pos = part && req.purchaseOrders.length === 0 ? await createPurchaseOrder(req.id, opts.organizationId, opts.actor, "unsettled") : [];
     const ev = await startSourcing({ requisitionId: req.id, organizationId: opts.organizationId });
     if (pos.length && req.requireContract) await startContracts({ requisitionId: req.id, organizationId: opts.organizationId }).catch(e => console.error("[approve] contract not started:", e));
     await tellRequester(req, "sourcing", { poNumber: pos.map(p => p.poNumber).join(", ") || undefined, held: pos.flatMap(p => (p.heldFor ? [p.heldFor] : [])) });

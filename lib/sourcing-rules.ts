@@ -1,3 +1,4 @@
+import { firstOf, settingUp, withApprovers } from "@/lib/before-approval";
 import { ago } from "@/lib/format";
 import type { JourneyItem } from "@/lib/requisition-journey";
 import type { Tone } from "@/lib/requisition-status";
@@ -16,11 +17,15 @@ export const eventType = (t: string) => EVENT_TYPE_OPTIONS.find(([k]) => k === t
 export const MIN_AWARD_REASON = 10;
 const n = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
+export type RequestStage = "before" | "approvers" | "approved" | "over";
+/** Where the request behind it is. Null for one that was approved before it went out for quotes. */
+export const requestStage = (r: { status: string; customFieldAnswers?: unknown }): RequestStage | null => (!firstOf(r.customFieldAnswers) ? null : settingUp(r) ? "before" : withApprovers(r) ? "approvers" : r.status === "APPROVED" || r.status === "PO_CREATED" ? "approved" : "over");
+
 type Invite = { id: string; name: string; status: string; invitedAt: Date | null; quoted: boolean };
 export type EventView = {
   status: string; createdAt: Date; deadline: Date | null; owner: { name: string }; items: number; invites: Invite[];
   awardedInviteId: string | null; awardedAt: Date | null;
-  request?: { id: string; requisitionNumber: string } | null;
+  request?: { id: string; requisitionNumber: string; /** Where it is, when its quotes came before its approval. */ stage?: RequestStage | null } | null; /** The supplier chosen still has to be approved. */ onboarding?: boolean;
   contract?: { id: string; contractNumber: string } | null; order?: { id: string; poNumber: string } | null;
 };
 const quotes = (e: EventView) => e.invites.filter(i => i.quoted).length;
@@ -64,8 +69,12 @@ export function sourcingJourney(e: EventView, now = new Date()): JourneyItem[] {
   const closed = e.status === "EVALUATION" || e.status === "AWARDED";
   out.push({ key: "quotes", title: "Quotes", state: closed ? (got ? "done" : "stopped") : e.status === "OPEN" ? "now" : "next", detail: closed && !got ? `Nobody quoted in time${declined ? `, ${declined} declined` : ""}` : sent ? heard : undefined });
   out.push({ key: "choose", title: e.status === "AWARDED" ? `${winnerOf(e) ?? "Supplier"} chosen` : "Choose a supplier", state: e.status === "AWARDED" ? "done" : e.status === "EVALUATION" && got ? "now" : "next", detail: e.awardedAt && e.status === "AWARDED" ? ago(e.awardedAt, now) : undefined });
+  const stage = e.request?.stage, won = e.status === "AWARDED";
+  if (stage && won && stage === "before" && e.onboarding) out.push({ key: "onboard", state: "now", title: `Onboarding ${winnerOf(e) ?? "the supplier"}`, detail: "They're approved as a supplier first" });
+  if (stage && stage !== "over") out.push({ key: "approval", title: "Approval of the request", state: stage === "approved" ? "done" : won && stage === "approvers" ? "now" : "next", href: `/requisitions/${e.request!.id}` });
+  if (stage === "over" && won && !e.order) return [...out, { key: "over", state: "stopped", title: "The request isn't going ahead" }];
   if (e.contract) out.push({ key: "contract", state: "done", title: e.contract.contractNumber, detail: "Contract", href: `/contracts/${e.contract.id}` });
   if (e.order) out.push({ key: "order", state: "done", title: e.order.poNumber, detail: "Order", href: `/purchase-orders/${e.order.id}` });
-  if (!e.contract && !e.order) out.push({ key: "next", state: e.status === "AWARDED" ? "now" : "next", title: "Contract or order" });
+  if (!e.contract && !e.order) out.push({ key: "next", state: won && (!stage || stage === "approved") ? "now" : "next", title: "Contract or order" });
   return out;
 }

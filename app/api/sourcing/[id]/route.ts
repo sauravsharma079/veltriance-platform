@@ -3,6 +3,8 @@ import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
+import { settingUp } from "@/lib/before-approval";
+import { partQuoted } from "@/lib/part-quotes";
 import { sourcingAccess } from "@/lib/sourcing-access";
 import { EVENT_TYPES, closeOverdueEvents, scoreBids } from "@/lib/sourcing";
 import { tellBidders } from "@/lib/sourcing-invites";
@@ -83,6 +85,12 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
     if (existing.deadline && next <= existing.deadline && !reopening) return NextResponse.json({ error: "The new due date has to be later than the current one" }, { status: 422 });
   } else if (existing.status !== "DRAFT") {
     return NextResponse.json({ error: `A ${existing.status.toLowerCase()} request can't be changed` }, { status: 422 });
+  }
+
+  if (d.currency && d.currency !== existing.currency && existing.requisitionId) {
+    // The rest of the request is priced already, and the two are added up before anyone approves it.
+    const r = await prisma.requisition.findFirst({ where: { id: existing.requisitionId, organizationId: a.org.id }, select: { currency: true, status: true, customFieldAnswers: true } });
+    if (r && settingUp(r) && partQuoted(r.customFieldAnswers) !== null && d.currency !== r.currency) return NextResponse.json({ error: `The rest of the request is in ${r.currency}, so ask for quotes in ${r.currency} too` }, { status: 422 });
   }
 
   const event = await prisma.$transaction(async tx => {

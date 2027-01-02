@@ -1,3 +1,4 @@
+import { askedAt } from "@/lib/before-approval";
 import type { JourneyItem } from "@/lib/requisition-journey";
 
 // How long approvals take here, learned from this workspace's own past requests. Nothing is guessed: a step needs a few past
@@ -5,13 +6,13 @@ import type { JourneyItem } from "@/lib/requisition-journey";
 
 const HOUR = 3_600_000, DAY = 24 * HOUR, ENOUGH = 3;
 type Step = { sequence: number; stepType: string; stepLabel: string | null; status: string; decidedAt: Date | null };
-export type Past = { submittedAt: Date | null; approvalSteps: Step[] };
+export type Past = { submittedAt: Date | null; customFieldAnswers?: unknown; approvalSteps: Step[] };
 
 export const timeKey = (s: { stepType: string; stepLabel?: string | null }) => `${s.stepType}|${(s.stepLabel ?? "").trim().toLowerCase()}`;
-/** When the steps at a position opened: once everything before it was approved, or when the request was submitted. */
+/** When the steps at a position opened: once everything before it was approved, or when the request went to its approvers. */
 export function openedAt(r: Past, sequence: number): Date | null {
   const before = r.approvalSteps.filter(s => s.sequence < sequence && s.status === "APPROVED" && s.decidedAt).map(s => s.decidedAt!.getTime());
-  return before.length ? new Date(Math.max(...before)) : r.submittedAt;
+  return before.length ? new Date(Math.max(...before)) : askedAt(r);
 }
 
 /** Pure: the middle value of what each kind of step has taken. The middle, so one forgotten request doesn't skew it. */
@@ -51,6 +52,8 @@ export function timing(items: JourneyItem[], usual: Map<string, number>, now = n
     const spent = i.state === "now" && from ? now.getTime() - from : 0, late = norm !== undefined && spent > Math.max(norm * 1.5, norm + DAY);
     const text = [i.state === "now" && from ? `${spell(spent)} so far` : "", norm !== undefined ? `usually ${spell(norm)}` : ""].filter(Boolean).join(", ");
     if (text) notes[i.key] = { text, brief: late ? text : text.split(", ")[0], slow: late };
+    // Nobody can say how long quotes or a new supplier will take, so there's no date until the approvals have started.
+    if (left.size === 0 && i.state !== "now") known = false;
     slow ||= late; known &&= norm !== undefined;
     left.set(i.stage ?? i.key, Math.max(left.get(i.stage ?? i.key) ?? 0, Math.max(0, (norm ?? 0) - spent)));
   }

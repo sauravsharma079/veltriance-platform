@@ -27,4 +27,7 @@ export function age(d: Date, now = new Date()): string {
 }
 export const ago = (d: Date, now = new Date()) => { const a = age(d, now); return a === "just now" ? a : `${a} ago`; };
 
+/** "Corelink's", and "Nova Systems'" for a name that already ends in s. */
+export const whose = (name: string) => `${name}'${/s$/i.test(name) ? "" : "s"}`;
+
 export const day = (d: Date) => d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });

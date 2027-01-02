@@ -1,7 +1,9 @@
 import { tellChannel } from "@/lib/integrations/chat";
+import { askedAt } from "@/lib/before-approval";
 import { branchesOf } from "@/lib/approval-branches";
 import { prisma } from "@/lib/prisma";
 import { hasModule } from "@/lib/licensing";
+import { quoteFacts } from "@/lib/quote-facts";
 import { requestBrief } from "@/lib/request-brief";
 import { sendEmail } from "@/lib/email";
 import { publicBaseUrl } from "@/lib/contracts";
@@ -85,7 +87,7 @@ const money = (n: unknown, c: string) => `${c} ${Number(String(n)).toLocaleStrin
 async function emailApprovers(g: NonNullable<Awaited<ReturnType<typeof currentGroup>>>, to: Person[], origin: string | undefined, kind: "request" | "reminder", waitedHours?: number) {
   const { req } = g;
   const base = publicBaseUrl(origin);
-  const brief = hasModule(req.organization, "AGENTS") ? await requestBrief(req.id, req.organizationId).catch(() => []) : [];
+  const brief = (await Promise.all([quoteFacts(req).catch(() => []), hasModule(req.organization, "AGENTS") ? requestBrief(req.id, req.organizationId).catch(() => []) : []])).flat();
   let emailed = 0, failed = 0; let note: string | undefined;
   for (const p of to) {
     const link = `${base}/approve/${makeApprovalToken({ requisitionId: req.id, userId: p.id, sequence: g.sequence })}`;
@@ -122,7 +124,7 @@ export async function runApprovalReminders(now = new Date(), origin?: string, or
     if (!g) continue;
     out.checked++;
     const prev = g.req.approvalSteps.filter(s => s.sequence < g.sequence && s.decidedAt);
-    const since = prev.length ? Math.max(...prev.map(s => s.decidedAt!.getTime())) : (g.req.submittedAt ?? g.steps[0].createdAt).getTime();
+    const since = prev.length ? Math.max(...prev.map(s => s.decidedAt!.getTime())) : (askedAt(g.req) ?? g.steps[0].createdAt).getTime();
     const hours = (now.getTime() - since) / 3_600_000;
     const { approvalReminderHours: rH, approvalEscalationHours: eH } = g.req.organization;
     const already = { reminded: g.steps.some(s => s.remindedAt), escalated: g.steps.some(s => s.escalatedAt) };

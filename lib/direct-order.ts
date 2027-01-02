@@ -34,7 +34,7 @@ async function ask(o: { org: Organization; profile: Profile; order: Wanted; abou
   const ready = await prepareRequest(org, profile, parsed.data, { excludeOrderId: o.excludeOrderId });
   if (ready.ok === false) return { status: ready.status, json: { error: ready.error, code: ready.code } };
   const { decision } = ready.request.plan;
-  if (decision.requireSourcing && !o.quoted) return { status: 422, json: { error: "Your policies ask suppliers to quote on a purchase like this. Make it a request instead, and quotes are asked for once it's approved", code: "QUOTES" } };
+  if (decision.requireSourcing && !o.quoted) return { status: 422, json: { error: "Your policies ask suppliers to quote on a purchase like this. Make it a request instead, and suppliers are asked to quote before it goes for approval", code: "QUOTES" } };
   decision.requireSourcing = false;
   const done = await submitRequest(org, profile, ready.request, o.origin, { keep: { [DIRECT_ORDER]: true }, link: o.link });
   if (done.ok === false) return { status: done.status, json: { error: done.error } };

@@ -15,7 +15,7 @@ import { hasModule } from "@/lib/licensing";
 import { listValues } from "@/lib/list-values";
 import { prisma } from "@/lib/prisma";
 import { closeOverdueEvents, scoreBids, WEIGHTS } from "@/lib/sourcing";
-import { beforeSending, canReopen, eventType, sourcingHeadline, sourcingJourney } from "@/lib/sourcing-rules";
+import { beforeSending, canReopen, eventType, requestStage, sourcingHeadline, sourcingJourney } from "@/lib/sourcing-rules";
 import { getCurrentUser } from "@/lib/supabase/server";
 import { vendorReadiness } from "@/lib/vendors";
 
@@ -45,7 +45,7 @@ export default async function SourcingEventPage({ params, searchParams }: { para
   if (!e) notFound();
   const draft = e.status === "DRAFT", open = e.status === "OPEN", deciding = e.status === "EVALUATION", awarded = e.status === "AWARDED";
   const [request, contract, order, suppliers, lists, proposals] = await Promise.all([
-    e.requisitionId ? prisma.requisition.findFirst({ where: { id: e.requisitionId, organizationId: organization.id }, select: { id: true, requisitionNumber: true } }) : null,
+    e.requisitionId ? prisma.requisition.findFirst({ where: { id: e.requisitionId, organizationId: organization.id }, select: { id: true, requisitionNumber: true, status: true, customFieldAnswers: true } }).then(r => r && { id: r.id, requisitionNumber: r.requisitionNumber, stage: requestStage(r) }) : null,
     e.awardedContractId ? prisma.contract.findFirst({ where: { id: e.awardedContractId, organizationId: organization.id }, select: { id: true, contractNumber: true } }) : null,
     e.awardedPoId ? prisma.purchaseOrder.findFirst({ where: { id: e.awardedPoId, organizationId: organization.id }, select: { id: true, poNumber: true } }) : null,
     draft || open ? prisma.supplier.findMany({ where: { organizationId: organization.id, status: { in: ["ACTIVE", "PENDING_APPROVAL"] }, id: { notIn: e.invites.flatMap(i => i.supplierId ?? []) } }, orderBy: { name: "asc" }, select: { id: true, name: true, contactEmail: true } }) : [],
@@ -53,12 +53,14 @@ export default async function SourcingEventPage({ params, searchParams }: { para
     agents ? pendingActions(organization.id, getAgent, { input: { path: ["eventId"], equals: id } }) : [],
   ]);
 
-  const view = { ...e, items: e.items.length, invites: e.invites.map(i => ({ ...i, quoted: !!i.bid })), request, contract, order };
+  const view = { ...e, items: e.items.length, invites: e.invites.map(i => ({ ...i, quoted: !!i.bid })), request, contract, order, onboarding: e.invites.find(i => i.id === e.awardedInviteId)?.supplier?.status !== "ACTIVE" };
   const quoted = e.invites.filter(i => i.bid), scores = scoreBids(quoted.map(i => ({ inviteId: i.id, total: Number(i.bid!.totalAmount), leadTimeDays: i.bid!.leadTimeDays, riskLevel: i.supplier?.riskLevel ?? null })));
   const scoreOf = new Map(scores.map(s => [s.inviteId, s])), ranked = [...quoted].sort((a, b) => scoreOf.get(a.id)!.rank - scoreOf.get(b.id)!.rank);
   const winner = e.invites.find(i => i.id === e.awardedInviteId) ?? null, ready = winner ? vendorReadiness(winner.supplier) : null;
   const evaluation = e.evaluation as Evaluation | null, questions = (Array.isArray(e.questions) ? e.questions : []) as Question[];
   const checks = beforeSending({ items: e.items.length, invites: e.invites, deadline: e.deadline }), canSend = checks.every(c => c.done), nobody = canReopen(e, quoted.length);
+  // Until the request behind it is approved, nothing can be ordered or signed.
+  const stage = request?.stage ?? null, early = stage === "before" || stage === "approvers", behind = request && <Link href={`/requisitions/${request.id}`} className="font-medium text-brand underline-offset-2 hover:underline">{request.requisitionNumber}</Link>;
   const due = e.deadline?.toISOString() ?? null, awarding = proposals.some(a => a.tool === "award_bid");
   const best = (itemId: string) => Math.min(...quoted.flatMap(i => i.bid!.lines.filter(l => l.itemId === itemId).map(l => Number(l.unitPrice))));
   const waiting = e.invites.filter(i => !i.bid && i.status !== "DECLINED").length, settingUp = draft && agents && !proposals.length;
@@ -113,15 +115,17 @@ export default async function SourcingEventPage({ params, searchParams }: { para
           {deciding && quoted.length > 0 && !awarding && (
             <Panel title="Choose a supplier">
               {evaluation ? <p className="mt-2 max-w-[68ch] whitespace-pre-line text-sm text-gray-700">{evaluation.summary}</p> : agents && <div className="mt-3"><AskAgent agent="bid-evaluator" input={{ eventId: e.id }} label="Have the assistant compare them" working="Comparing the quotes." /></div>}
-              <ChooseQuote id={e.id} currency={e.currency} raisesOrder={!!request && !order} suggested={evaluation?.recommendedInviteId ?? null} quotes={ranked.map(i => ({ id: i.id, name: i.name, total: Number(i.bid!.totalAmount), note: terms(i) }))} />
+              <ChooseQuote id={e.id} currency={e.currency} then={stage === "before" ? `${request!.requisitionNumber} goes to its approvers with this supplier and price. If they're new, they're approved as a supplier first. The others hear once it's ordered.` : `${request && !order ? "The order is raised straight away. " : ""}The others are thanked by email and told you chose someone else.`} suggested={evaluation?.recommendedInviteId ?? null} quotes={ranked.map(i => ({ id: i.id, name: i.name, total: Number(i.bid!.totalAmount), note: terms(i) }))} />
             </Panel>
           )}
           {awarded && (
             <Panel title={order || contract ? `${winner?.name ?? "A supplier"} was chosen` : "What happens next"}>
               {e.awardReason && <p className="mt-2 max-w-[68ch] whitespace-pre-line break-words text-sm text-gray-700">{e.awardReason}</p>}
               {(order || contract) && <p className="mt-2 text-sm text-gray-600">{order && <Link href={`/purchase-orders/${order.id}`} className="font-medium text-brand underline-offset-2 hover:underline">Open {order.poNumber}</Link>}{order && contract && ", "}{contract && <Link href={`/contracts/${contract.id}`} className="font-medium text-brand underline-offset-2 hover:underline">Open {contract.contractNumber}</Link>}</p>}
-              {!order && ready?.ready === false && <p className="mt-2 text-sm text-gray-600">{winner?.supplier?.status === "PENDING_APPROVAL" ? <>{winner.name} is still being onboarded, so nothing can be ordered or signed yet. {request ? "The order is raised by itself once they're approved." : "You can draft the contract in the meantime."} </> : `${ready.reason} `}{winner?.supplier && <Link href={`/suppliers/${winner.supplier.id}`} className="font-medium text-brand underline-offset-2 hover:underline">Open the supplier</Link>}</p>}
-              <AfterAward id={e.id} contract={!contract && hasModule(organization, "CONTRACTS")} order={!order && ready?.ready === true && hasModule(organization, "INTAKE_TO_PO")} />
+              {!order && stage === "approvers" && <p className="mt-2 text-sm text-gray-600">{behind} is with its approvers, with this supplier and price. The order is raised by itself once it&apos;s approved.</p>}
+              {!order && stage === "over" && <p className="mt-2 text-sm text-gray-600">{behind} isn&apos;t going ahead, so there&apos;s nothing to order.</p>}
+              {!order && stage !== "over" && ready?.ready === false && <p className="mt-2 text-sm text-gray-600">{winner?.supplier?.status === "PENDING_APPROVAL" ? <>{winner.name} is still being onboarded, so nothing can be ordered or signed yet. {stage === "before" ? <>{behind} goes to its approvers by itself once they&apos;re approved.</> : request ? "The order is raised by itself once they're approved." : "You can draft the contract in the meantime."} </> : `${ready.reason} `}{winner?.supplier && <Link href={`/suppliers/${winner.supplier.id}`} className="font-medium text-brand underline-offset-2 hover:underline">Open the supplier</Link>}</p>}
+              <AfterAward id={e.id} contract={!early && stage !== "over" && !contract && hasModule(organization, "CONTRACTS")} order={!early && stage !== "over" && !order && ready?.ready === true && hasModule(organization, "INTAKE_TO_PO")} />
             </Panel>
           )}
 

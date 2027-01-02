@@ -151,7 +151,7 @@ async function setSupplier(org: Organization, d: Draft, name: string, email: str
   const wrong = await newSupplierProblem(org.id, email), mail = wrong ? null : email;
   const found = await findSupplier(org.id, name, mail), base: Draft = { ...d, unclear: null, lines: d.lines.map(l => ({ ...l, ...NO_SUPPLIER })), skipped: d.skipped.filter(s => s !== "supplierEmail") };
   switch (found.kind) {
-    case "match": return { draft: { ...base, supplier: { kind: "file", id: found.supplier.id, name: found.supplier.name, pending: found.supplier.status === "PENDING_APPROVAL" } }, notes: found.supplier.status === "PENDING_APPROVAL" ? [`${found.supplier.name} is still being set up as a supplier. You can ask for this now, and the order goes to them once they're approved.`] : [] };
+    case "match": return { draft: { ...base, supplier: { kind: "file", id: found.supplier.id, name: found.supplier.name, pending: found.supplier.status === "PENDING_APPROVAL" } }, notes: found.supplier.status === "PENDING_APPROVAL" ? [`${found.supplier.name} is still being set up as a supplier. You can ask for this now, and it goes for approval once they're set up.`] : [] };
     case "refused": return { draft: { ...base, supplier: null }, notes: [refusal(found.supplier)] };
     case "choose": return { draft: { ...base, supplier: null, unclear: { name: name.trim().slice(0, 200), options: found.suppliers.map(s => ({ id: s.id, name: s.name })) } }, notes: [] };
     case "new": return { draft: { ...base, supplier: { kind: "new", name: name.trim().slice(0, 200), email: mail } }, notes: wrong ? [wrong] : [] };
@@ -163,7 +163,7 @@ async function setLineSupplier(org: Organization, d: Draft, i: number, name: str
   const wrong = await newSupplierProblem(org.id, email), mail = wrong ? null : email, found = await findSupplier(org.id, name, mail), clean = name.trim().slice(0, 200);
   const put = (x: Partial<Draft["lines"][number]>, unclear: Draft["unclear"] = null): Draft => ({ ...d, unclear, lines: d.lines.map((l, k) => (k === i ? { ...l, ...NO_SUPPLIER, ...x } : l)), skipped: d.skipped.filter(s => s !== `lineEmail:${i}`) });
   switch (found.kind) {
-    case "match": return { draft: put({ supplierId: found.supplier.id, supplierName: found.supplier.name }), notes: found.supplier.status === "PENDING_APPROVAL" ? [`${found.supplier.name} is still being set up as a supplier. The order goes to them once they're approved.`] : [] };
+    case "match": return { draft: put({ supplierId: found.supplier.id, supplierName: found.supplier.name }), notes: found.supplier.status === "PENDING_APPROVAL" ? [`${found.supplier.name} is still being set up as a supplier. It goes for approval once that's done.`] : [] };
     case "refused": return { draft: put({}, { name: "", options: [], line: i }), notes: [refusal(found.supplier)] };
     case "choose": return { draft: put({}, { name: clean, options: found.suppliers.map(s => ({ id: s.id, name: s.name })), line: i }), notes: [] };
     case "new": return { draft: put({ supplierName: clean, supplierEmail: mail }), notes: wrong ? [wrong] : [] };
