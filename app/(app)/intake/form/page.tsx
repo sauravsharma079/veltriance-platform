@@ -199,17 +199,10 @@ function IntakeForm() {
   const budgetNum = Number(header.budget);
   const overBudget = budgetNum > 0 && grandTotal > budgetNum;
 
-  function canProceed() {
-    if (step === 0) {
-      if (!header.title.trim() || !header.category.trim() || questionsMissing || codeMissing) return false;
-      return dynamicFieldDefs.filter(f => f.required).every(f => {
-        const v = customFieldAnswers[f.fieldKey];
-        return v !== undefined && v !== "";
-      });
-    }
-    if (step === 1) return !itemsMissing;
-    return true;
-  }
+  const unanswered = dynamicFieldDefs.find(f => f.required && !customFieldAnswers[f.fieldKey]?.toString().trim());
+  /** The first thing still needed before the next page, in words. */
+  const aboutMissing = !header.title.trim() ? "Give the request a title" : !header.category.trim() ? "Choose a category" : codeMissing || (unanswered ? `Answer "${unanswered.name}"` : questionsMissing ? "Load the questions for this category first" : null);
+  const missing = step === 0 ? aboutMissing : step === 1 ? itemsMissing : null;
 
   const payload = () => ({
     ...header, requiredDate: kind === "services" && lines.some(l => l.startDate || l.endDate) ? "" : header.requiredDate,
@@ -645,10 +638,9 @@ function IntakeForm() {
           </button>
         ) : <div />}
 
-        {step === 0 && codeMissing && header.title.trim() && header.category.trim() && <p className="ml-auto mr-4 text-sm text-gray-600">{codeMissing}</p>}
-        {step === 1 && itemsMissing && <p className="ml-auto mr-4 text-sm text-gray-600">{itemsMissing}</p>}
+        {missing && <p className="ml-auto mr-4 text-right text-sm text-gray-600">{missing}</p>}
         {step < STEPS.length - 1 ? (
-          <button onClick={() => (step === 1 ? review() : setStep(s => s + 1))} disabled={!canProceed()}
+          <button onClick={() => (step === 1 ? review() : setStep(s => s + 1))} disabled={!!missing}
             className="flex items-center gap-1.5 bg-brand text-white text-sm font-medium px-5 py-2.5 rounded-xl hover:bg-brand-hover transition-colors disabled:opacity-40">
             Continue <ArrowRight className="size-3.5" />
           </button>
