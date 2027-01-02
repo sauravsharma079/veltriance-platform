@@ -6,7 +6,6 @@ import { DecideException } from "@/components/SupplierRiskActions";
 import { td, th } from "@/components/SupplierTable";
 import { Tabs } from "@/components/Tabs";
 import { age, day } from "@/lib/format";
-import { workspaceCurrency } from "@/lib/intake/assist";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/supabase/server";
 import { RISK_WORDS } from "@/lib/supplier-rules";
@@ -28,7 +27,7 @@ export default async function RiskPage({ searchParams }: { searchParams: Promise
   if (!result?.profile) redirect("/login");
   const { profile, organization } = result;
   if ((profile.role !== "PROCUREMENT" && profile.role !== "ADMIN") || !hasTprm(organization)) notFound();
-  const tab = TABS.find(t => t === params.tab) ?? "overview", q = typeof params.q === "string" ? params.q.trim().slice(0, 100) : "", closed = params.show === "fixed", org = { organizationId: organization.id }, now = new Date(), currency = await workspaceCurrency(organization.id);
+  const tab = TABS.find(t => t === params.tab) ?? "overview", q = typeof params.q === "string" ? params.q.trim().slice(0, 100) : "", closed = params.show === "fixed", org = { organizationId: organization.id }, now = new Date(), currency = organization.reportingCurrency;
   const [rows, problems, openProblems, accepted] = await Promise.all([
     riskRegister(organization.id, currency),
     tab === "problems" ? prisma.riskFinding.findMany({ where: { ...org, status: closed ? "CLOSED" : { not: "CLOSED" } }, orderBy: closed ? { closedAt: "desc" } : [{ dueDate: { sort: "asc", nulls: "last" } }, { createdAt: "asc" }], take: LIMIT, include: { supplier: { select: { name: true } }, owner: { select: { name: true } } } }) : [],

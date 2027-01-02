@@ -42,6 +42,9 @@ model Organization {
   invoiceAiRead          Boolean @default(false)
 
   // Approval SLAs: nudge the approver after this many hours, escalate after this many.
+  // What totals on Home, Analytics and the supplier pages are shown in. Every record keeps its own currency.
+  reportingCurrency       String @default("USD")
+
   approvalReminderHours   Int @default(48)
   approvalEscalationHours Int @default(96)
 
@@ -1252,9 +1255,37 @@ model Integration {
   updatedAt      DateTime     @updatedAt
 
   logs           IntegrationLog[]
+  links          IntegrationLink[]
 
   @@unique([organizationId, key])
   @@index([organizationId])
+}
+
+// What another system calls a record of ours, and whether it has the latest version. One row per record and system.
+model IntegrationLink {
+  id            String      @id @default(uuid())
+  integrationId String
+  integration   Integration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+  entity        String      // SUPPLIER | ORDER | INVOICE
+  entityId      String
+  externalId    String?     // their number for it
+  sent          String?     // fingerprint of what they last accepted
+  status        String      @default("SENT") // SENT | FAILED
+  error         String?
+  tries         Int         @default(0)      // failures in a row
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@unique([integrationId, entity, entityId])
+  @@index([integrationId, status])
+}
+
+// How much of each currency one US dollar buys, from the European Central Bank and others. The same for every workspace.
+model ExchangeRate {
+  currency  String   @id
+  perUsd    Float
+  asOf      DateTime // the day the rate is for
+  updatedAt DateTime @updatedAt
 }
 
 // Per-integration event log — tracks every sync, error, and connection event
@@ -1808,7 +1839,7 @@ model Invoice {
   id               String        @id @default(uuid())
   organizationId   String
   organization     Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  internalNumber   String        // our own reference, INV-YYYY-#####
+  internalNumber   String        // our own reference, INV-100012
   invoiceNumber    String        // the supplier's number
   supplierId       String
   supplier         Supplier      @relation(fields: [supplierId], references: [id])

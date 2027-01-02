@@ -3,7 +3,8 @@ import { createHash } from "node:crypto";
 import type { Integration, Supplier, SiteBankAccount, SupplierOnboardingProfile, SupplierSite } from "@prisma/client";
 import { sendOutbound } from "@/lib/erp/outbound";
 import { readTestAnswer, type TestResult } from "@/lib/erp/test-result";
-import { INTEGRATION_CATALOG } from "@/lib/integrations-catalog";
+import { RELAY_KEYS } from "@/lib/integrations-catalog";
+import { unseal } from "@/lib/integrations/vault";
 import { bankAccount } from "@/lib/supplier-rules";
 import { atHome } from "@/lib/supplier-sites-server";
 import { errorDetail, errorMessage } from "@/lib/errors";
@@ -99,9 +100,8 @@ export function buildSupplierPayload(supplier: Full) {
 /** Pure: changes whenever anything the ERP is told would be different. */
 export const fingerprint = (supplier: Full) => createHash("sha256").update(JSON.stringify(buildSupplierPayload(supplier))).digest("hex");
 
-const ERP_KEYS = INTEGRATION_CATALOG.filter(d => d.category === "erp").map(d => d.key);
 /** The ERP supplier records go to. With several connected, the first one that was. */
-export const connectedErp = (organizationId: string, id?: string) => prisma.integration.findFirst({ where: { organizationId, key: { in: ERP_KEYS }, ...(id ? { id } : { status: "CONNECTED" }) }, orderBy: { createdAt: "asc" } });
+export const connectedErp = (organizationId: string, id?: string) => prisma.integration.findFirst({ where: { organizationId, key: { in: RELAY_KEYS }, ...(id ? { id } : { status: "CONNECTED" }) }, orderBy: { createdAt: "asc" } });
 
 function noAnswer(e: unknown): string {
   console.error("[erp]", errorDetail(e));
@@ -117,7 +117,8 @@ export function theirReason(text: string): string {
 }
 
 export async function syncSupplierToErp(supplier: Full, integration: Integration): Promise<ErpSyncResult> {
-  const config = (integration.config as Record<string, unknown>) ?? {};
+  const config = unseal(integration.config);
+  if (!config) return { ok: false, message: `The saved details for ${integration.name} can't be opened any more. Enter them again under Connections.` };
   const url = targetUrl(config);
   if (!url) return { ok: false, message: `No endpoint URL configured for ${integration.name}. Set it on the integration's connection page.` };
 

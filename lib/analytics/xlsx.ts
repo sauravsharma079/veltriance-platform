@@ -96,7 +96,7 @@ export function reportWorkbook(r: Report): Uint8Array {
     const currency = s.columns.findIndex(c => c.label === "Currency");
     pages.push({
       name: `${s.name.replace(/s$/, "")} list`, widths: wide, freeze: 1, filter: `A1:${letter(s.columns.length - 1)}${s.rows.length + 1}`,
-      rows: [{ height: 22, cells: Object.fromEntries(s.columns.map((c, i) => [i, { v: c.label, s: { ...HEADER, ...(c.kind === "money" ? { align: "right" as const } : {}) } }])) }, ...s.rows.map(row => ({ cells: Object.fromEntries(row.map((v, i) => [i, { v, ...(s.columns[i].kind === "money" && { s: { format: numberFormat("money", String(row[currency] ?? r.currency), true), align: "right" as const } }) }])) }))],
+      rows: [{ height: 22, cells: Object.fromEntries(s.columns.map((c, i) => [i, { v: c.label, s: { ...HEADER, ...(c.kind === "money" ? { align: "right" as const } : {}) } }])) }, ...s.rows.map(row => ({ cells: Object.fromEntries(row.map((v, i) => [i, { v, ...(s.columns[i].kind === "money" && { s: { format: numberFormat("money", s.columns[i].currency ?? String(row[currency] ?? r.currency), true), align: "right" as const } }) }])) }))],
     });
   }
   return workbook(pages, title, r.madeAt);

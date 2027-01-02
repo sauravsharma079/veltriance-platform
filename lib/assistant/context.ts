@@ -3,6 +3,7 @@ import { isBuyer, type Who } from "@/lib/assistant/areas";
 import { money } from "@/lib/format";
 import { activeModules } from "@/lib/licensing";
 import { nameKey } from "@/lib/intake/supplier-match";
+import { SUPPLIER_CODE } from "@/lib/assistant/understand";
 
 /** Who is asking. Everything the assistant looks up is limited by this, never by the question. */
 export type Ctx = { org: Organization; me: { id: string; role: string }; who: Who; buyer: boolean; now: Date };
@@ -24,7 +25,7 @@ export function sums(rows: { currency: string; amount: unknown }[]): string {
 
 /** The suppliers a message names: by code, by whole name, or by its first telling word. Several means we have to ask. Pure. */
 export function suppliersIn<S extends { name: string; code: string | null }>(text: string, all: S[]): S[] {
-  const said = ` ${nameKey(text)} `, code = text.toUpperCase().match(/\bSUP-?\d+\b/)?.[0].replace("-", "");
+  const said = ` ${nameKey(text)} `, code = text.toUpperCase().match(SUPPLIER_CODE)?.[0].replace("-", "");
   if (code) return all.filter(s => s.code?.toUpperCase().replace("-", "") === code);
   const whole = all.filter(s => said.includes(` ${nameKey(s.name)} `));
   // "Nova Systems" also contains "Nova": the longer name is the one that was meant.

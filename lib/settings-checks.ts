@@ -11,7 +11,9 @@ const like = (x: unknown, y: string) => typeof x === "string" && x.trim().toLowe
 /** Where a list's codes are part of an account code: the chart, and the place in it. */
 const placesOf = (organizationId: string, type: string) => prisma.coaSegment.findMany({ where: { linkedLookupType: type, chartOfAccount: { organizationId } }, select: { chartOfAccountId: true, position: true } });
 type Ruled = { name: string; conditions: unknown };
-const ruleWith = <R extends Ruled>(rules: R[], hit: (c: Condition, value: string) => boolean) => rules.find(r => readConditions(r.conditions)?.some(c => c.values.some(v => hit(c, v))));
+/** Codes inside a chart's condition are the same as codes in a condition of their own. */
+const asCodes = (c: Condition): Condition => ({ field: "code", not: c.not, values: c.codes ?? [] });
+const ruleWith = <R extends Ruled>(rules: R[], hit: (c: Condition, value: string) => boolean) => rules.find(r => readConditions(r.conditions)?.some(c => c.values.some(v => hit(c, v)) || !!c.codes?.some(v => hit(asCodes(c), v))));
 
 /**
  * What would quietly stop working if this list value were taken away. Rules, policies, budgets and questions find their
@@ -65,7 +67,7 @@ export async function reword(tx: Prisma.TransactionClient, organizationId: strin
   for (const r of await tx.approvalRule.findMany({ where: { organizationId }, select: { id: true, conditions: true } })) {
     const before = readConditions(r.conditions);
     if (!before?.length) continue;
-    const after = before.map(c => ({ ...c, values: c.values.map(v => next(c, v) ?? v) }));
+    const after = before.map(c => ({ ...c, values: c.values.map(v => next(c, v) ?? v), ...(c.codes && { codes: c.codes.map(v => next(asCodes(c), v) ?? v) }) }));
     if (JSON.stringify(after) !== JSON.stringify(before)) await tx.approvalRule.update({ where: { id: r.id }, data: { conditions: after } });
   }
 }

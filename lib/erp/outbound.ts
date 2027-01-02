@@ -35,10 +35,11 @@ const REASONS: Record<string, string> = {
   ERR_TLS_CERT_ALTNAME_INVALID: "its security certificate is for a different address",
 };
 
-type Options = { method: "GET" | "POST"; headers?: Record<string, string>; body?: string; timeoutMs?: number; allowInternal?: boolean };
+type Options = { method: "GET" | "POST" | "PUT" | "PATCH"; headers?: Record<string, string>; body?: string; timeoutMs?: number; allowInternal?: boolean };
 
+export type Answer = { status: number; text: string; /** Where a new record was put, when they say. */ location?: string };
 /** Resolves with whatever the other side answered; rejects with an OutboundError in plain words when it gave no answer. */
-export function sendOutbound(address: string, { method, headers = {}, body, timeoutMs = 15000, allowInternal = false }: Options): Promise<{ status: number; text: string }> {
+export function sendOutbound(address: string, { method, headers = {}, body, timeoutMs = 15000, allowInternal = false }: Options): Promise<Answer> {
   return new Promise((resolve, reject) => {
     let url: URL;
     try { url = new URL(address); } catch { return reject(new OutboundError("that isn't a full web address")); }
@@ -55,7 +56,7 @@ export function sendOutbound(address: string, { method, headers = {}, body, time
       let text = "";
       res.setEncoding("utf8");
       res.on("data", chunk => { if (text.length < 65536) text += chunk; });
-      res.on("end", () => resolve({ status: res.statusCode ?? 0, text }));
+      res.on("end", () => resolve({ status: res.statusCode ?? 0, text, ...(res.headers.location && { location: res.headers.location }) }));
       res.on("error", fail);
     });
     req.on("error", fail);

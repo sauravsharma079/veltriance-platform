@@ -2,8 +2,10 @@ import type { LicenseModule, Prisma } from "@prisma/client";
 import { hasModule } from "@/lib/licensing";
 import { DOC_TYPE_LABELS } from "@/lib/onboarding-requirements";
 import { prisma } from "@/lib/prisma";
+import { showIn, together } from "@/lib/rates";
 import { coverage, type RiskBreakdown } from "@/lib/supplier-risk";
 import { nextFor, SOON, type Next } from "@/lib/supplier-next";
+import { LIVE_ORDER } from "@/lib/order-status";
 
 /** What someone sees about suppliers in a list. Someone who only asks for purchases sees their own orders, so a total would mislead. */
 export function supplierSight(org: { licensedModules: LicenseModule[]; licenseExpiresAt: Date | null }, role: string) {
@@ -16,19 +18,18 @@ export type Sum = { currency: string; amount: number };
 
 /** Orders that reached the supplier. One still being prepared, or called off, was never spent. */
 const SPENT = { status: { notIn: ["DRAFT", "CANCELLED"] } } satisfies Prisma.PurchaseOrderWhereInput;
-/** Ordered from each supplier, largest first. Currencies are never added together. */
+/** Ordered from each supplier, as one amount in the currency the workspace shows totals in. For overviews, never for a decision. */
 export async function spendBySupplier(organizationId: string, ids?: string[]): Promise<Map<string, Sum[]>> {
-  const rows = await prisma.purchaseOrder.groupBy({ by: ["supplierId", "currency"], where: { organizationId, ...SPENT, supplierId: ids ? { in: ids } : { not: null } }, _sum: { totalAmount: true } });
+  const [rows, show] = await Promise.all([prisma.purchaseOrder.groupBy({ by: ["supplierId", "currency"], where: { organizationId, ...SPENT, supplierId: ids ? { in: ids } : { not: null } }, _sum: { totalAmount: true } }), showIn(organizationId)]);
   const out = new Map<string, Sum[]>();
   for (const r of rows) { const amount = Number(r._sum.totalAmount ?? 0); if (amount > 0) out.set(r.supplierId!, [...(out.get(r.supplierId!) ?? []), { currency: r.currency, amount }]); }
-  for (const s of out.values()) s.sort((a, b) => b.amount - a.amount);
-  return out;
+  return new Map([...out].map(([id, sums]) => [id, together(sums, show.currency, show.rates)]));
 }
 /** The same for one supplier, by the site it was ordered from. What was ordered before they had sites is under null. */
 export async function spendBySite(organizationId: string, supplierId: string): Promise<Map<string | null, Sum[]>> {
-  const rows = await prisma.purchaseOrder.groupBy({ by: ["siteId", "currency"], where: { organizationId, ...SPENT, supplierId }, _sum: { totalAmount: true } }), out = new Map<string | null, Sum[]>();
-  for (const r of rows) { const amount = Number(r._sum.totalAmount ?? 0); if (amount > 0) out.set(r.siteId, [...(out.get(r.siteId) ?? []), { currency: r.currency, amount }].sort((a, b) => b.amount - a.amount)); }
-  return out;
+  const [rows, show] = await Promise.all([prisma.purchaseOrder.groupBy({ by: ["siteId", "currency"], where: { organizationId, ...SPENT, supplierId }, _sum: { totalAmount: true } }), showIn(organizationId)]), out = new Map<string | null, Sum[]>();
+  for (const r of rows) { const amount = Number(r._sum.totalAmount ?? 0); if (amount > 0) out.set(r.siteId, [...(out.get(r.siteId) ?? []), { currency: r.currency, amount }]); }
+  return new Map([...out].map(([id, sums]) => [id, together(sums, show.currency, show.rates)]));
 }
 export const addSums = (all: Sum[]): Sum[] => [...all.reduce((m, s) => m.set(s.currency, (m.get(s.currency) ?? 0) + s.amount), new Map<string, number>())].map(([currency, amount]) => ({ currency, amount })).sort((a, b) => b.amount - a.amount);
 
@@ -37,23 +38,24 @@ export async function openRisks(organizationId: string, ids?: string[]): Promise
   return new Map(rows.map(r => [r.supplierId, r._count]));
 }
 
-const ROW = { id: true, name: true, code: true, category: true, costCenter: true, tags: true, status: true, preferred: true, riskLevel: true, riskBreakdown: true, portalSubmittedAt: true, portalInvitedAt: true, nextReassessmentDue: true, assignedUser: { select: { name: true } } } satisfies Prisma.SupplierSelect;
-export type SupplierRow = Prisma.SupplierGetPayload<{ select: Omit<typeof ROW, "riskBreakdown"> }> & { /** What the rating rests on. */ checked: string | null; spend: Sum[]; next: Next[] };
+const ROW = { id: true, name: true, code: true, category: true, city: true, country: true, costCenter: true, tags: true, status: true, preferred: true, riskLevel: true, riskBreakdown: true, portalSubmittedAt: true, portalInvitedAt: true, nextReassessmentDue: true, assignedUser: { select: { name: true } } } satisfies Prisma.SupplierSelect;
+export type SupplierRow = Prisma.SupplierGetPayload<{ select: Omit<typeof ROW, "riskBreakdown"> }> & { /** What the rating rests on. */ checked: string | null; spend: Sum[]; /** Orders placed and not finished. */ open: number; next: Next[] };
 
 export async function supplierRows(organizationId: string, sight: Sight, find: { where: Prisma.SupplierWhereInput; orderBy?: Prisma.SupplierOrderByWithRelationInput[]; take?: number }): Promise<SupplierRow[]> {
   const rows = await prisma.supplier.findMany({ ...find, where: { AND: [find.where], organizationId }, select: ROW }), ids = rows.map(r => r.id), mine = { supplierId: { in: ids } }, now = new Date();
   if (ids.length === 0) return [];
-  const [spend, findings, documents, contracts] = await Promise.all([
+  const [spend, findings, documents, contracts, live] = await Promise.all([
     sight.spend ? spendBySupplier(organizationId, ids) : null,
     sight.risks ? prisma.riskFinding.findMany({ where: { ...mine, status: { not: "CLOSED" } }, select: { supplierId: true, dueDate: true } }) : [],
     sight.risks ? prisma.supplierDocument.findMany({ where: { ...mine, status: { not: "REJECTED" } }, orderBy: { createdAt: "desc" }, select: { supplierId: true, type: true, expiryDate: true } }) : [],
     sight.contracts ? prisma.contract.findMany({ where: { ...mine, organizationId, status: "ACTIVE", endDate: { gte: now, lte: new Date(now.getTime() + SOON.contract * 864e5) } }, select: { supplierId: true, endDate: true, autoRenew: true } }) : [],
+    sight.spend ? prisma.purchaseOrder.groupBy({ by: ["supplierId"], where: { organizationId, ...mine, status: { in: LIVE_ORDER as never } }, _count: true }) : [],
   ]);
   return rows.map(({ riskBreakdown, ...r }) => {
     const b = riskBreakdown as unknown as RiskBreakdown | null;
     const newest = new Map<string, Date | null>();
     for (const d of documents) if (d.supplierId === r.id && !newest.has(d.type)) newest.set(d.type, d.expiryDate);
-    return { ...r, riskLevel: sight.risks ? r.riskLevel : null, checked: sight.risks && r.riskLevel && b?.domains ? coverage(b) : null, spend: spend?.get(r.id) ?? [], next: sight.next ? nextFor({
+    return { ...r, riskLevel: sight.risks ? r.riskLevel : null, checked: sight.risks && r.riskLevel && b?.domains ? coverage(b) : null, spend: spend?.get(r.id) ?? [], open: live.find(x => x.supplierId === r.id)?._count ?? 0, next: sight.next ? nextFor({
       ...r, nextReassessmentDue: sight.risks ? r.nextReassessmentDue : null, findings: findings.filter(f => f.supplierId === r.id), contracts: contracts.flatMap(c => (c.supplierId === r.id && c.endDate ? [{ endDate: c.endDate, autoRenew: c.autoRenew }] : [])),
       documents: [...newest].flatMap(([type, expires]) => (expires ? [{ label: DOC_TYPE_LABELS[type] ?? "A document", expires }] : [])),
     }, sight.onboarding, now) : [] };

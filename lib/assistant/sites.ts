@@ -16,7 +16,7 @@ import { addSums, spendBySite, supplierSight } from "@/lib/supplier-table";
 
 const SHOWN = 8;
 const NOT_YOURS = "Where suppliers are paid is only shown to Procurement and Admins.";
-const page = (id: string) => `/suppliers/${id}#sites`;
+const page = (id: string) => `/suppliers/${id}?tab=sites`;
 const WAITING = { status: "WAITING" as const, site: { supplier: { status: "ACTIVE" as const } } };
 
 /** One supplier's sites, or where they're paid. Null when the supplier isn't there for this person. */

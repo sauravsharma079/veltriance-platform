@@ -10,7 +10,7 @@ export const otherApprovers = (organizationId: string, notId: string) =>
 
 /** Emails them. Returns the names of those it reached. */
 export async function askForSecondApproval(o: { organizationId: string; orgName: string; supplier: { id: string; name: string }; asker: { id: string; name: string }; why: "bank" | "email"; /** When it's the account of one of their sites. */ site?: string; origin?: string }): Promise<{ asked: string[]; found: number }> {
-  const team = await otherApprovers(o.organizationId, o.asker.id), link = `${publicBaseUrl(o.origin)}/suppliers/${o.supplier.id}${o.site ? "#sites" : ""}`, whom = `${o.supplier.name}${o.site ? `, ${o.site}` : ""}`;
+  const team = await otherApprovers(o.organizationId, o.asker.id), link = `${publicBaseUrl(o.origin)}/suppliers/${o.supplier.id}${o.site ? "?tab=sites" : ""}`, whom = `${o.supplier.name}${o.site ? `, ${o.site}` : ""}`;
   const sent = await Promise.all(team.map(async u => (await sendEmail({
     to: u.email, subject: o.site ? `Please check the new bank account for ${whom}` : `Please check and approve ${whom}`,
     text: `Hello ${u.name},\n\n${o.asker.name} ${o.why === "bank" ? o.site ? "entered a bank account" : "entered the bank details" : "changed the contact email"} for ${whom}, so someone else has to approve ${o.site ? "it" : "them"}.\n\nBefore you approve, confirm the ${o.why === "bank" ? "account" : "new address and the bank account"} with the supplier by phone, on a number you already know.\n\n${o.site ? "Nothing is paid into it until you do. Review it" : "Review them"} here:\n${link}\n\n${o.orgName}`,

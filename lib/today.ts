@@ -9,6 +9,7 @@ import { pendingActions } from "@/lib/agents/runtime";
 import { getAgent } from "@/lib/agents/registry";
 import { budgetsWithUsage } from "@/lib/budget";
 import { ownAnswers } from "@/lib/tprm/assess";
+import { convert, ratesNote, roughly, showIn } from "@/lib/rates";
 import { priceNow, WITH_PRICE } from "@/lib/request-amount";
 import { approvalTime, monthly, monthToDate, periodStart, shares, standsOut, type Fact, type Month, type Period, type Share } from "@/lib/dashboard-numbers";
 
@@ -23,7 +24,7 @@ const AUTOMATIC = ["Policy engine", "Auto-match", "Orchestrator", "Ocriwa (auto-
 export type NeedsYou = { id: string; action: string; title: string; detail: string; href: string; since: Date; amount?: number; currency?: string };
 export type Stage = { key: string; label: string; count: number; value: number; oldest: Date | null; href: string };
 export type Handled = { id: string; text: string; href: string | null; at: Date };
-export type Today = { needs: NeedsYou[]; stages: Stage[]; handled: { items: Handled[]; count: number } | null; currency: string; otherCurrencies: number;
+export type Today = { needs: NeedsYou[]; stages: Stage[]; handled: { items: Handled[]; count: number } | null; currency: string; /** How other currencies were added in, when there were any. */ note: string | null;
   figures: Figures; months: Month[]; categories: Share[]; suppliers: Share[]; orderedTotal: number; budgets: { id: string; name: string; pct: number; committed: number; amount: number; currency: string; warnPct: number }[]; facts: Fact[];
   /** Set only while the workspace has no purchases at all: what is still to be done before the first one. */
   setup: { suppliers: number; rules: number; people: number } | null;
@@ -37,11 +38,11 @@ export type Figures = {
   arriving: { value: number; count: number; late: number };
 };
 
-/** The currency most records use. Amounts in others are left out of totals rather than added as if equal. */
-export function mainCurrency(list: string[]): string {
+/** The currency most records use: what a new request, budget or contract starts in. */
+export function mainCurrency(list: string[], none = "USD"): string {
   const n = new Map<string, number>();
   for (const c of list) n.set(c, (n.get(c) ?? 0) + 1);
-  return [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? "INR";
+  return [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? none;
 }
 
 export async function getToday(user: { id: string; role: string; organizationId: string }, modules: LicenseModule[], period: Period = 6, now = new Date()): Promise<Today> {
@@ -57,7 +58,7 @@ export async function getToday(user: { id: string; role: string; organizationId:
   // At least two months, for the comparison with last month.
   const from = periodStart(period, now);
 
-  const [approvals, drafts, agentActions, contracts, invoices, vendors, lists, noSupplier, late, evaluations, findings, exceptions, changes, openReqs, openPos, openInvoices, orders, askedFor, decided, budgets, ending, assessed, accounts] = await Promise.all([
+  const [approvals, drafts, agentActions, contracts, invoices, vendors, lists, noSupplier, late, evaluations, findings, exceptions, changes, openReqs, openPos, openInvoices, orders, askedFor, decided, budgets, ending, assessed, accounts, { currency, rates }] = await Promise.all([
     approvalQueue(user),
     prisma.requisition.findMany({ where: { organizationId: org, requestorId: user.id, status: "DRAFT" }, orderBy: { createdAt: "asc" }, take: 20 }),
     when(buyer && has("AGENTS"), () => pendingActions(org, getAgent)),
@@ -81,6 +82,7 @@ export async function getToday(user: { id: string; role: string; organizationId:
     when(buyer && has("CONTRACTS"), () => prisma.contract.findMany({ where: { organizationId: org, status: "ACTIVE", endDate: { gte: now, lte: new Date(now.getTime() + 60 * DAY) } }, select: { title: true, endDate: true }, orderBy: { endDate: "asc" } })),
     when(buyer && tprm, () => prisma.riskAssessment.findMany({ where: { organizationId: org, status: "SUBMITTED" }, orderBy: { submittedAt: "asc" }, take: 50, select: { id: true, supplierId: true, exposure: true, answeredById: true, submittedAt: true, createdAt: true, supplier: { select: { name: true } } } })),
     when(buyer, () => prisma.siteBankAccount.findMany({ where: { organizationId: org, status: "WAITING", enteredById: { not: user.id }, site: { supplier: { status: "ACTIVE" } } }, orderBy: { createdAt: "asc" }, take: 50, select: { id: true, supplierId: true, enteredByName: true, createdAt: true, site: { select: { name: true, supplier: { select: { name: true } } } } } })),
+    showIn(org),
   ]);
 
   // Where an agent has the decision ready, that one entry is enough.
@@ -98,7 +100,7 @@ export async function getToday(user: { id: string; role: string; organizationId:
     ...evaluations.filter(e => !proposed.has(e.id)).map(e => ({ id: `ev-${e.id}`, action: "Award", title: e.title, detail: `Bidding on ${e.eventNumber} has closed`, href: `/sourcing/${e.id}`, since: e.updatedAt })),
     ...findings.map(f => ({ id: `fi-${f.id}`, action: "Resolve", title: f.description, detail: `A risk problem past its date at ${f.supplier.name}`, href: riskAt(f.supplierId), since: f.dueDate! })),
     ...assessed.filter(a => !ownAnswers(a, user.id)).map(a => ({ id: `as-${a.id}`, action: "Review", title: a.supplier.name, detail: "Their risk answers are in", href: `/risk/${a.supplierId}?tab=assessment`, since: a.submittedAt ?? a.createdAt })),
-    ...accounts.map(a => ({ id: `ba-${a.id}`, action: "Approve", title: `New bank account for ${a.site.supplier.name}, ${a.site.name}`, detail: `Entered by ${a.enteredByName ?? "the supplier"}. Nothing is paid into it until someone checks it`, href: `/suppliers/${a.supplierId}#sites`, since: a.createdAt })),
+    ...accounts.map(a => ({ id: `ba-${a.id}`, action: "Approve", title: `New bank account for ${a.site.supplier.name}, ${a.site.name}`, detail: `Entered by ${a.enteredByName ?? "the supplier"}. Nothing is paid into it until someone checks it`, href: `/suppliers/${a.supplierId}?tab=sites`, since: a.createdAt })),
     ...changes.map(c => ({ id: `ch-${c.id}`, action: "Approve", ...changeWords(c), href: `/purchase-orders/${c.purchaseOrderId}`, since: c.createdAt, amount: Number(c.totalAfter), currency: c.purchaseOrder.currency })),
     ...exceptions.map(x => ({ id: `ex-${x.id}`, action: "Decide", title: x.justification, detail: `Someone asks to accept this risk at ${x.supplier.name}`, href: riskAt(x.supplierId), since: x.createdAt })),
   ].sort((a, b) => a.since.getTime() - b.since.getTime());
@@ -106,10 +108,11 @@ export async function getToday(user: { id: string; role: string; organizationId:
   // Asked for without a price, a request counts at what its order came to. Otherwise the month would show orders nobody requested.
   const asked = askedFor.map(r => ({ ...r, ...(Number(r.totalAmount) <= 0 && (p => ({ totalAmount: p.amount, currency: p.currency }))(priceNow(r))) }));
   const all = [...openReqs, ...openPos, ...openInvoices, ...orders, ...asked];
-  const currency = mainCurrency(all.map(r => r.currency));
+  // Everything here is shown in the one currency the workspace reports in. What it can't convert is counted, without a value.
+  const inMain = (r: { totalAmount: unknown; currency: string }) => convert(Number(r.totalAmount), r.currency, currency, rates);
   const stage = (key: string, label: string, href: string, rows: { totalAmount: unknown; currency: string; at: Date }[]): Stage => ({
     key, label, href, count: rows.length,
-    value: rows.reduce((s, r) => (r.currency === currency ? s + Number(r.totalAmount) : s), 0),
+    value: rows.reduce((s, r) => s + (inMain(r) ?? 0), 0),
     oldest: rows.length ? new Date(Math.min(...rows.map(r => r.at.getTime()))) : null,
   });
   // What was settled on a part-quoted request is an order already, and counted as one.
@@ -124,7 +127,7 @@ export async function getToday(user: { id: string; role: string; organizationId:
     ...(buyer && has("INVOICING") ? [stage("invoice", "Invoices to pay", "/invoices", openInvoices.map(i => ({ ...i, at: i.createdAt })))] : []),
   ];
 
-  const mine = <T extends { currency: string; totalAmount: unknown }>(rows: T[]) => rows.filter(r => r.currency === currency).map(r => ({ ...r, amount: Number(r.totalAmount) }));
+  const mine = <T extends { currency: string; totalAmount: unknown }>(rows: T[]) => rows.flatMap(r => { const amount = inMain(r); return amount === null ? [] : [{ ...r, amount }]; });
   const placed = mine(orders).map(o => ({ ...o, at: o.createdAt }));
   const inPeriod = placed.filter(o => o.at >= periodStart(period, now));
   const lateOrders = mine(openPos).filter(p => p.status !== "DRAFT" && p.expectedDelivery && p.expectedDelivery < new Date(now.getTime() - DAY)).map(p => ({ amount: p.amount, dueAt: p.expectedDelivery! }));
@@ -140,8 +143,8 @@ export async function getToday(user: { id: string; role: string; organizationId:
   ]);
 
   return {
-    needs, stages, currency, handled, setup,
-    otherCurrencies: all.filter(r => r.currency !== currency).length,
+    needs: needs.map(n => { const v = n.amount === undefined ? null : convert(n.amount, n.currency!, currency, rates); return v === null ? n : { ...n, amount: roughly(v), currency }; }), stages, currency, handled, setup,
+    note: [...all, ...live].some(r => r.currency !== currency) ? ratesNote(currency, rates) : null,
     figures: {
       waiting: { value: by("approval").value, count: by("approval").count, oldest: by("approval").oldest },
       ordered: monthToDate(placed, now),
@@ -153,8 +156,8 @@ export async function getToday(user: { id: string; role: string; organizationId:
     orderedTotal: inPeriod.reduce((s, o) => s + o.amount, 0),
     categories: shares(inPeriod.map(o => ({ name: o.requisition?.category || o.supplier?.category || "No category", amount: o.amount }))),
     suppliers: shares(inPeriod.map(o => ({ name: o.supplier?.name ?? "No supplier yet", amount: o.amount, ...(o.supplier && buyer && { href: `/suppliers/${o.supplier.id}` }) }))),
-    budgets: live.map(b => ({ id: b.id, name: b.name, pct: b.pct, committed: b.committed, amount: b.amount, currency: b.currency, warnPct: b.warnPct })),
-    facts: standsOut({ now, currency, links, waiting: reqAt.filter(r => r.status !== "APPROVED").map(r => ({ amount: r.currency === currency ? Number(r.totalAmount) : null, at: r.at, status: r.status })), late: lateOrders, overdueInvoices: overdue, budgets: live, endingContracts: ending.map(c => ({ title: c.title, endDate: c.endDate! })) }),
+    budgets: live.map(b => { const c = convert(b.committed, b.currency, currency, rates), a = convert(b.amount, b.currency, currency, rates), ok = c !== null && a !== null; return { id: b.id, name: b.name, pct: b.pct, committed: ok ? c : b.committed, amount: ok ? a : b.amount, currency: ok ? currency : b.currency, warnPct: b.warnPct }; }),
+    facts: standsOut({ now, currency, links, waiting: reqAt.filter(r => r.status !== "APPROVED").map(r => ({ amount: inMain(r), at: r.at, status: r.status })), late: lateOrders, overdueInvoices: overdue, budgets: live, endingContracts: ending.map(c => ({ title: c.title, endDate: c.endDate! })) }),
   };
 }
 

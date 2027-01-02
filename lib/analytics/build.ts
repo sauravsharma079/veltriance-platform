@@ -6,12 +6,14 @@ import type { Block, Choice, Figure, Report, Section, Shade, Sheet, Unit } from 
 // written when the records support it.
 
 const DAY = 86_400_000;
-export type OrderFact = { id: string; number: string; at: Date; amount: number; currency: string; status: string; supplierId: string | null; supplier: string | null; country: string | null; risk: string | null; category: string; department: string; costCentre: string | null; account: string | null; requester: string; due: Date | null; arrived: Date | null; services: number; requestSubmitted: Date | null };
-export type RequestFact = { id: string; number: string; title: string; at: Date; amount: number; currency: string; status: string; category: string; department: string; requester: string; source: string; automatic: boolean; decided: Date | null; ordered: boolean; delivered: boolean; steps: { label: string; days: number }[] };
-export type InvoiceFact = { id: string; number: string; supplier: string; at: Date; due: Date | null; paid: Date | null; amount: number; currency: string; status: string; overridden: boolean; category: string; department: string };
-export type ContractFact = { id: string; number: string; title: string; supplierId: string | null; supplier: string | null; status: string; start: Date | null; end: Date | null; value: number | null; currency: string };
+/** What a record says itself, when its figure here was converted. */
+type Written = { amount: number; currency: string };
+export type OrderFact = { id: string; number: string; at: Date; amount: number; currency: string; written?: Written; status: string; supplierId: string | null; supplier: string | null; country: string | null; risk: string | null; category: string; department: string; costCentre: string | null; account: string | null; requester: string; due: Date | null; arrived: Date | null; services: number; requestSubmitted: Date | null };
+export type RequestFact = { id: string; number: string; title: string; at: Date; amount: number; currency: string; written?: Written; status: string; category: string; department: string; requester: string; source: string; automatic: boolean; decided: Date | null; ordered: boolean; delivered: boolean; steps: { label: string; days: number }[] };
+export type InvoiceFact = { id: string; number: string; supplier: string; at: Date; due: Date | null; paid: Date | null; amount: number; currency: string; written?: Written; status: string; overridden: boolean; category: string; department: string };
+export type ContractFact = { id: string; number: string; title: string; supplierId: string | null; supplier: string | null; status: string; start: Date | null; end: Date | null; value: number | null; currency: string; written?: Written };
 export type QuoteFact = { id: string; number: string; title: string; at: Date; currency: string; category: string; won: number; all: number[] };
-export type Facts = { company: string; currency: string; now: Date; choice: Choice; has: { invoices: boolean; contracts: boolean; sourcing: boolean; risk: boolean }; orders: OrderFact[]; requests: RequestFact[]; invoices: InvoiceFact[]; contracts: ContractFact[]; quotes: QuoteFact[]; /** Each supplier's first order ever. */ firstOrder: Map<string, Date> };
+export type Facts = { company: string; currency: string; /** Said under the figures when something was converted. */ converted?: string | null; now: Date; choice: Choice; has: { invoices: boolean; contracts: boolean; sourcing: boolean; risk: boolean }; orders: OrderFact[]; requests: RequestFact[]; invoices: InvoiceFact[]; contracts: ContractFact[]; quotes: QuoteFact[]; /** Each supplier's first order ever. */ firstOrder: Map<string, Date> };
 
 export const NO_CATEGORY = "No category", NO_DEPARTMENT = "No department";
 const sum = <T,>(rows: T[], f: (r: T) => number) => Math.round(rows.reduce((n, r) => n + f(r), 0) * 100) / 100;
@@ -177,7 +179,7 @@ export function buildReport(f: Facts): Report {
   }
 
   return {
-    company: f.company, currency: cur, months: choice.months, from, to: now, madeAt: now, otherCurrencies: orders.other + requests.other + invoices.other,
+    company: f.company, currency: cur, months: choice.months, from, to: now, madeAt: now, otherCurrencies: orders.other + requests.other + invoices.other, converted: f.converted ?? null,
     filters: [...(choice.category ? [{ label: "Category", value: choice.category }] : []), ...(choice.department ? [{ label: "Department", value: choice.department }] : [])],
     points: points(f, { spent, spentBefore, byCategory, before: orders.before, top3, slow, refused, sections }), sections, sheets: sheets(f, orders.now, asked.now, has.invoices ? f.invoices.filter(i => fits(i) && inNow(i.at)) : null, has.contracts ? f.contracts : null),
   };
@@ -214,14 +216,16 @@ function points(f: Facts, x: { spent: number; spentBefore: number; byCategory: {
   return out.slice(0, 5);
 }
 
-/** The records behind the figures, for whoever wants to work on them. Other currencies are included here, each in its own. */
+/** The records behind the figures, for whoever wants to work on them. Each is in its own currency, with what it came to in the report's beside it. */
 function sheets(f: Facts, orders: OrderFact[], requests: RequestFact[], invoices: InvoiceFact[] | null, contracts: ContractFact[] | null): Sheet[] {
   const word = (x: string) => x.replace(/_/g, " ").toLowerCase().replace(/^./, c => c.toUpperCase()), t = (...labels: string[]) => labels.map(label => ({ label, kind: "text" as const })), d = (label: string) => ({ label, kind: "date" as const }), a = { label: "Amount", kind: "money" as const };
+  type Row = { currency: string; written?: Written };
+  const own = (r: Row, v: number | null): (string | number | null)[] => [r.written?.currency ?? r.currency, r.written?.amount ?? v], also = (rows: Row[]) => rows.some(r => r.written || r.currency !== f.currency), inReport = (rows: Row[]) => (also(rows) ? [{ label: `In ${f.currency}`, kind: "money" as const, currency: f.currency }] : []), converted = (rows: Row[], r: Row, v: number | null) => (also(rows) ? [r.currency === f.currency ? v : null] : []);
   const ORDER: Record<string, string> = { SENT: "Sent", ACKNOWLEDGED: "Confirmed", PARTIALLY_RECEIVED: "Partly delivered", RECEIVED: "Delivered", CLOSED: "Closed" }, REQUEST: Record<string, string> = { PO_CREATED: "Ordered", REJECTED: "Not approved", APPROVED: "Approved", CANCELLED: "Cancelled" }, INVOICE: Record<string, string> = { RECEIVED: "Not checked yet", EXCEPTION: "Doesn't match", APPROVED: "To pay" }, SOURCES: Record<string, string> = { CHATBOT: "In their own words", FORM: "Form", PUNCHOUT: "Supplier's shop" };
   return [
-    { name: "Orders", columns: [...t("Order"), d("Date"), ...t("Supplier", "Country", "Category", "Department", "Cost centre", "Account code", "Requested by", "Status"), d("Due"), d("Delivered"), ...t("Currency"), a], rows: orders.map(o => [o.number, o.at, o.supplier, o.country, o.category, o.department, o.costCentre, o.account, o.requester, ORDER[o.status] ?? word(o.status), o.due, o.arrived, o.currency, o.amount]) },
-    { name: "Requests", columns: [...t("Request", "Title"), d("Submitted"), ...t("Requested by", "Category", "Department", "How it was made", "Status"), d("Last decision"), ...t("Currency"), a], rows: requests.map(r => [r.number, r.title, r.at, r.requester, r.category, r.department, SOURCES[r.source] ?? word(r.source), REQUEST[r.status] ?? "In approval", r.decided, r.currency, r.amount]) },
-    ...(invoices ? [{ name: "Invoices", columns: [...t("Invoice", "Supplier"), d("Invoice date"), d("Due"), d("Paid"), ...t("Status", "Currency"), a], rows: invoices.map(i => [i.number, i.supplier, i.at, i.due, i.paid, INVOICE[i.status] ?? word(i.status), i.currency, i.amount]) }] : []),
-    ...(contracts ? [{ name: "Contracts", columns: [...t("Contract", "Title", "Supplier", "Status"), d("Starts"), d("Ends"), ...t("Currency"), { label: "Value", kind: "money" as const }], rows: contracts.map(c => [c.number, c.title, c.supplier, c.status === "ACTIVE" ? "In force" : word(c.status), c.start, c.end, c.currency, c.value]) }] : []),
+    { name: "Orders", columns: [...t("Order"), d("Date"), ...t("Supplier", "Country", "Category", "Department", "Cost centre", "Account code", "Requested by", "Status"), d("Due"), d("Delivered"), ...t("Currency"), a, ...inReport(orders)], rows: orders.map(o => [o.number, o.at, o.supplier, o.country, o.category, o.department, o.costCentre, o.account, o.requester, ORDER[o.status] ?? word(o.status), o.due, o.arrived, ...own(o, o.amount), ...converted(orders, o, o.amount)]) },
+    { name: "Requests", columns: [...t("Request", "Title"), d("Submitted"), ...t("Requested by", "Category", "Department", "How it was made", "Status"), d("Last decision"), ...t("Currency"), a, ...inReport(requests)], rows: requests.map(r => [r.number, r.title, r.at, r.requester, r.category, r.department, SOURCES[r.source] ?? word(r.source), REQUEST[r.status] ?? "In approval", r.decided, ...own(r, r.amount), ...converted(requests, r, r.amount)]) },
+    ...(invoices ? [{ name: "Invoices", columns: [...t("Invoice", "Supplier"), d("Invoice date"), d("Due"), d("Paid"), ...t("Status", "Currency"), a, ...inReport(invoices)], rows: invoices.map(i => [i.number, i.supplier, i.at, i.due, i.paid, INVOICE[i.status] ?? word(i.status), ...own(i, i.amount), ...converted(invoices, i, i.amount)]) }] : []),
+    ...(contracts ? [{ name: "Contracts", columns: [...t("Contract", "Title", "Supplier", "Status"), d("Starts"), d("Ends"), ...t("Currency"), { label: "Value", kind: "money" as const }, ...inReport(contracts)], rows: contracts.map(c => [c.number, c.title, c.supplier, c.status === "ACTIVE" ? "In force" : word(c.status), c.start, c.end, ...own(c, c.value), ...converted(contracts, c, c.value)]) }] : []),
   ].filter(x => x.rows.length > 0);
 }

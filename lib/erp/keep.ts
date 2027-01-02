@@ -8,10 +8,17 @@ import { prisma } from "@/lib/prisma";
 // always someone's own decision. What was last sent is remembered as a fingerprint, so a change is never missed: whatever
 // doesn't get through at once is found by the daily run.
 
-/** Sends this supplier again if they're in the ERP and something it knows has changed. Starts after the current response, and never delays or breaks what the person was doing. */
+/** Sends this supplier again if they're in the ERP and something it knows has changed, and to the other connected systems. Starts after the current response, and never delays or breaks what the person was doing. */
 export function tellErp(supplierId: string): void {
-  try { after(() => sendChanges(supplierId).catch(e => console.error("[erp] change not sent:", errorDetail(e)))); }
+  try { after(() => Promise.all([sendChanges(supplierId).catch(e => console.error("[erp] change not sent:", errorDetail(e))), sendToOthers(supplierId).catch(e => console.error("[connections] supplier not sent:", errorDetail(e)))])); }
   catch { /* not answering a request, e.g. in a script: the daily run picks it up */ }
+}
+
+/** The systems connected directly get every approved supplier, without anyone asking. */
+async function sendToOthers(supplierId: string): Promise<void> {
+  const { deliverAll } = await import("@/lib/integrations/deliver");
+  const s = await prisma.supplier.findUnique({ where: { id: supplierId }, select: { organizationId: true } });
+  if (s) await deliverAll(s.organizationId, "SUPPLIER", supplierId);
 }
 
 type Outcome = "same" | "sent" | "failed";

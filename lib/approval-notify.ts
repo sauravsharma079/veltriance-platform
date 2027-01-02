@@ -1,3 +1,4 @@
+import { tellChannel } from "@/lib/integrations/chat";
 import { branchesOf } from "@/lib/approval-branches";
 import { prisma } from "@/lib/prisma";
 import { hasModule } from "@/lib/licensing";
@@ -101,6 +102,7 @@ export async function notifyCurrentApprovers(opts: { requisitionId: string; orig
   if (!g) return { recipients: [] as Person[], emailed: 0, failed: 0 };
   const to = await groupRecipients(g.req, g.steps);
   const r = await emailApprovers(g, to, opts.origin, "request");
+  tellChannel(g.req.organizationId, { title: "A request needs approval", text: `"${g.req.title}" (${g.req.requisitionNumber}) from ${g.req.requestor.name}, ${money(g.req.totalAmount, g.req.currency)}.${to.length ? ` Waiting for ${to.map(p => p.name).join(" or ")}.` : ""}`, path: `/requisitions/${g.req.id}`, button: "Open the request" }, opts.origin);
   return { recipients: to, ...r };
 }
 

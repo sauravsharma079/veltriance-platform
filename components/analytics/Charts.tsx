@@ -42,7 +42,7 @@ function Plot({ ticks, top, show, children, labels }: { ticks: number[]; top: nu
       <div aria-hidden="true" className="relative h-52 w-12 shrink-0 text-right text-xs text-gray-500">{ticks.map(t => <span key={t} className="absolute right-0 translate-y-1/2 whitespace-nowrap" style={{ bottom: `${(t / top) * 100}%` }}>{show(t)}</span>)}</div>
       <div className="min-w-0 flex-1">
         <div className="relative h-52">{ticks.map(t => <span key={t} aria-hidden="true" className={`absolute inset-x-0 h-px ${t === 0 ? "bg-gray-300" : "bg-gray-100"}`} style={{ bottom: `${(t / top) * 100}%` }} />)}{children}</div>
-        <ol aria-hidden="true" className="mt-2 flex text-center text-xs leading-tight text-gray-500">{labels.map((l, i) => <li key={i} className={`min-w-0 flex-1 ${labels.length > 12 ? "overflow-visible whitespace-nowrap" : "break-words"}`}>{labels.length <= 12 ? l : i % every === 0 ? <span className={(i / every) % 2 ? "max-sm:hidden" : ""}>{l}</span> : ""}</li>)}</ol>
+        <ol aria-hidden="true" className="mt-2 flex text-center text-xs leading-tight text-gray-500">{labels.map((l, i) => <li key={i} className={`min-w-0 flex-1 ${labels.length > 12 ? "overflow-visible whitespace-nowrap" : labels.length > 8 ? "flex justify-center whitespace-nowrap" : "break-words"}`}>{labels.length <= 8 ? l : labels.length <= 12 ? <span className={(labels.length - 1 - i) % 2 ? "max-sm:hidden" : ""}>{l}</span> : i % every === 0 ? <span className={(i / every) % 2 ? "max-sm:hidden" : ""}>{l}</span> : ""}</li>)}</ol>
       </div>
     </div>
   );

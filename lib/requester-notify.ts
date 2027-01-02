@@ -1,4 +1,6 @@
 import { sendEmail } from "@/lib/email";
+import { tellChannel } from "@/lib/integrations/chat";
+import { prisma } from "@/lib/prisma";
 import { tellWatchers } from "@/lib/watchers";
 
 const host = () => (process.env.NEXT_PUBLIC_ROOT_DOMAIN || "app.veltriance.com").replace(/^https?:\/\//, "");
@@ -29,5 +31,10 @@ export async function tellRequester(
     ordered: `Hello ${name},\n\n${extra.supplier ? `Purchase order ${extra.poNumber ?? ""} for "${req.title}" (${req.requisitionNumber}) has been sent to ${extra.supplier}${extra.waived ? "" : `, ${extra.signed ? "now that the contract is signed" : "who is now an approved supplier"}`}.` : `We've chosen a supplier for "${req.title}" (${req.requisitionNumber}) and raised purchase order ${extra.poNumber ?? ""}.`}${waiting ? `\n\n${waiting}` : ""}\n\nTrack it here: https://${host()}/requisitions\n`,
   }[outcome];
   await sendEmail({ to: req.requestor.email, subject: `${req.requisitionNumber} ${outcome === "rejected" ? "not approved" : outcome === "sourcing" ? "approved, now getting quotes" : outcome}: ${req.title}`, text }).catch(() => {});
+  // An order going out is news of its own, and what somebody wrote when turning it down is between them.
+  if (outcome !== "ordered") {
+    const org = (await prisma.requisition.findUnique({ where: { id: req.id }, select: { organizationId: true } }))?.organizationId;
+    if (org) tellChannel(org, { title: outcome === "rejected" ? "A request wasn't approved" : "A request was approved", text: `"${req.title}" (${req.requisitionNumber}) from ${name}.${outcome === "sourcing" ? " Suppliers are being asked to quote next." : extra.poNumber ? ` Order ${extra.poNumber}.` : ""}`, path: `/requisitions/${req.id}`, button: "Open the request" });
+  }
   await tellWatchers(req.id, outcome).catch(e => console.error("[watchers] not told:", e));
 }

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { refsOf, ruleSchema } from "../lib/approval-rule-schema";
 import { readReviewers, reviewsFor, tidy } from "../lib/code-reviewers";
 import { groupSchema } from "../lib/group-schema";
-import { applies, codeValue, holds, inWords, noFacts, readConditions, type Condition, type Facts } from "../lib/rule-conditions";
+import { applies, codeName, codeValue, holds, inWords, noFacts, readConditions, type Condition, type Facts } from "../lib/rule-conditions";
 
 const facts = (x: Partial<Facts>): Facts => ({ ...noFacts(), ...x }), is = (field: Condition["field"], ...values: string[]): Condition => ({ field, not: false, values }), isNot = (field: Condition["field"], ...values: string[]): Condition => ({ field, not: true, values });
 const says = (x: unknown) => { const r = ruleSchema.safeParse(x); return r.success === false ? r.error.issues[0].message : null; };
@@ -52,4 +52,19 @@ test("codes with the same reviewers share one review, and different ones each ge
 test("a group has a name and somebody in it", () => {
   const no = (x: unknown) => { const r = groupSchema.safeParse(x); return r.success === false ? r.error.issues[0].message : null; };
   assert.equal(no({ name: "Legal", userIds: ["a", "a"] }), null); assert.equal(no({ name: "", userIds: ["a"] }), "Give the group a name"); assert.equal(no({ name: "Legal", userIds: [] }), "Add at least one person");
+});
+
+test("a chart's cost centre and account are looked at together, on the same item", () => {
+  const cc = (x: string) => codeValue("in", 1, x), gl = (x: string) => codeValue("in", 2, x), rule = (codes: string[], not = false): Condition => ({ field: "chart", not, values: ["in"], codes });
+  const f = facts({ chart: ["in"], booked: [{ chart: "in", codes: [cc("CC-1"), gl("5100")] }, { chart: "in", codes: [cc("CC-2"), gl("6100")] }] });
+  assert.ok(holds([rule([cc("CC-1"), gl("5100")])], f)); assert.ok(!holds([rule([cc("CC-1"), gl("6100")])], f), "the two are on different items"); assert.ok(holds([rule([cc("CC-1"), cc("CC-2"), gl("6100")])], f), "any one of a part's codes is enough");
+  assert.ok(holds([rule([gl("5100")])], f), "a part left alone means any"); assert.ok(holds([rule([cc("CC-9")], true)], f)); assert.ok(!holds([rule([cc("CC-1"), gl("5100")], true)], f)); assert.ok(!holds([rule([cc("CC-1")])], facts({ chart: ["in"] })), "not coded yet doesn't match");
+});
+test("codes stay with their chart, and only a chart has them", () => {
+  const read = (x: object) => readConditions([x])![0];
+  assert.deepEqual(read({ field: "chart", values: ["in"], codes: ["in|1|A", "uk|1|B"] }), { field: "chart", not: false, values: ["in"], codes: ["in|1|A"] });
+  assert.deepEqual(read({ field: "category", values: ["IT"], codes: ["in|1|A"] }), { field: "category", not: false, values: ["IT"] });
+  const charts = [{ id: "in", name: "India", parts: [{ position: 1, name: "Cost centre", options: [{ code: "CC-1", label: "IT" }, { code: "CC-2", label: "Sales" }] }, { position: 2, name: "GL account", options: [{ code: "5100", label: "Hardware" }] }] }];
+  const words = inWords({ field: "chart", not: false, values: ["in"], codes: ["in|1|CC-1", "in|1|CC-2", "in|2|5100"] }, (f, v) => (f === "part" || f === "partCode" ? codeName(charts, v, f) : "India"));
+  assert.equal(words, "Chart of accounts is India with Cost centre CC-1 IT or CC-2 Sales and GL account 5100 Hardware");
 });

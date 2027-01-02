@@ -13,7 +13,7 @@ export const ENDPOINTS: Endpoint[] = [
     method: "GET", path: "/api/v1/requisitions", scope: "requisitions:read",
     description: "List requests, newest first.",
     params: ["status", "priority", "category", "offset", "limit"],
-    response: `{\n  "data": [{ "id": "...", "requisitionNumber": "REQ-000001", "status": "APPROVED" }],\n  "pagination": { "total": 42, "offset": 0, "limit": 50 }\n}`,
+    response: `{\n  "data": [{ "id": "...", "requisitionNumber": "PR-100001", "status": "APPROVED" }],\n  "pagination": { "total": 42, "offset": 0, "limit": 50 }\n}`,
   },
   {
     method: "GET", path: "/api/v1/requisitions/:id", scope: "requisitions:read",
@@ -24,7 +24,7 @@ export const ENDPOINTS: Endpoint[] = [
     method: "PATCH", path: "/api/v1/requisitions/:id", scope: "requisitions:write",
     description: "Edit a draft, submit it into approval, or cancel it before it's approved. Submitting applies your approval rules, so it can come back approved or waiting for someone.",
     body: `{ "status": "SUBMITTED" }`,
-    response: `{ "data": { "id": "...", "requisitionNumber": "REQ-000042", "status": "MANAGER_APPROVAL" } }`,
+    response: `{ "data": { "id": "...", "requisitionNumber": "PR-100042", "status": "MANAGER_APPROVAL" } }`,
   },
   {
     method: "GET", path: "/api/v1/purchase-orders", scope: "purchase_orders:read",
@@ -35,13 +35,13 @@ export const ENDPOINTS: Endpoint[] = [
   {
     method: "GET", path: "/api/v1/purchase-orders/:id", scope: "purchase_orders:read",
     description: "One order with its lines.",
-    response: `{ "data": { "id": "...", "poNumber": "PO-000001", "status": "SENT", "lineItems": [...] } }`,
+    response: `{ "data": { "id": "...", "poNumber": "PO-100001", "status": "SENT", "lineItems": [...] } }`,
   },
   {
     method: "PATCH", path: "/api/v1/purchase-orders/:id", scope: "purchase_orders:write",
     description: "Send, confirm, cancel or close an order. SENT really sends it to the supplier, and is refused until the order has been approved. CANCELLED needs a reason, tells the supplier, and is refused once anything has arrived. supplier_email, notes and payment_terms can only change on a draft.",
     body: `{ "status": "CANCELLED", "reason": "No longer needed" }`,
-    response: `{ "data": { "id": "...", "poNumber": "PO-000001", "status": "CANCELLED" } }`,
+    response: `{ "data": { "id": "...", "poNumber": "PO-100001", "status": "CANCELLED" } }`,
   },
   {
     method: "GET", path: "/api/v1/suppliers", scope: "suppliers:read",

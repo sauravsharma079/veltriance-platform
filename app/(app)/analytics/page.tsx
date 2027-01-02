@@ -5,6 +5,7 @@ import { TrendingDown, TrendingUp } from "lucide-react";
 import { Chart } from "@/components/analytics/Charts";
 import { Filters } from "@/components/analytics/Filters";
 import { change, say } from "@/lib/analytics/build";
+import { leftOut } from "@/lib/analytics/look";
 import { getReport, readChoice } from "@/lib/analytics/load";
 import type { Figure } from "@/lib/analytics/types";
 import { day } from "@/lib/format";
@@ -63,7 +64,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
           ))}
         </div>
       )}
-      {r.otherCurrencies > 0 && <p className="mt-5 text-sm text-gray-500">{r.otherCurrencies === 1 ? "1 record is" : `${r.otherCurrencies} records are`} in another currency and left out of the sums.</p>}
+      {leftOut(r) && <p className="mt-5 text-sm text-gray-500">{leftOut(r)}</p>}
     </div>
   );
 }

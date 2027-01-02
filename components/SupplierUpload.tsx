@@ -42,7 +42,7 @@ export function SupplierUpload({ template, approvers }: { template: string[]; ap
     finally { setChecking(false); if (pick.current) pick.current.value = ""; }
   }
   function download() {
-    const example: Record<string, string> = { name: "Example Supplies Ltd", site: "Mumbai office", code: "SUP-201", category: "IT Hardware", contactEmail: "orders@example.com", contactName: "Amit Verma", city: "Mumbai", country: "India", paymentTerms: "Net 30", currency: "INR" };
+    const example: Record<string, string> = { name: "Example Supplies Ltd", site: "Mumbai office", code: "V-100201", category: "IT Hardware", contactEmail: "orders@example.com", contactName: "Amit Verma", city: "Mumbai", country: "India", paymentTerms: "Net 30", currency: "INR" };
     const url = URL.createObjectURL(new Blob(["\uFEFF" + toCsv([template, template.map(h => example[h] ?? "")])], { type: "text/csv" })), a = document.createElement("a");
     a.href = url; a.download = "ocriwa_suppliers_template.csv"; a.click(); URL.revokeObjectURL(url);
   }

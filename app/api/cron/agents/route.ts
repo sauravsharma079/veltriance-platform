@@ -15,6 +15,8 @@ import { promptDeliveryConfirmations } from "@/lib/orchestrator";
 import { runRiskLifecycle } from "@/lib/risk-lifecycle";
 import { runTprm } from "@/lib/tprm/assess";
 import { keepErpCurrent } from "@/lib/erp/keep";
+import { keepOthersCurrent } from "@/lib/integrations/deliver";
+import { refreshRates } from "@/lib/rates";
 
 export const maxDuration = 300;
 
@@ -29,7 +31,9 @@ export async function GET(req: NextRequest) {
   const given = Buffer.from((req.headers.get("authorization") ?? "").replace(/^Bearer /, ""));
   if (!secret || given.length !== Buffer.byteLength(secret) || !timingSafeEqual(given, Buffer.from(secret)))
     return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const started = Date.now();
   // Deterministic housekeeping first — needs no model, so it runs even if the LLM is down.
+  const rates = (await refreshRates())?.asOf ?? null;
   const expired = await expireContracts();
   const closedEvents = await closeOverdueEvents();
   // Approval reminders and escalations are plain rules, so they run even when the AI is unavailable.
@@ -38,6 +42,7 @@ export async function GET(req: NextRequest) {
   const risk = await runRiskLifecycle().catch(e => { console.error("[cron] risk lifecycle failed:", e); return null; });
   const tprm = await runTprm().catch(e => { console.error("[cron] third-party risk failed:", e); return null; });
   const erp = await keepErpCurrent().catch(e => { console.error("[cron] ERP not kept current:", e); return null; });
+  const systems = await keepOthersCurrent().catch(e => { console.error("[cron] connected systems not kept current:", e); return null; });
   // Before the agents: a long run could use up the time.
   const digests = await sendAgentDigests().catch(e => { console.error("[cron] agent digests failed:", e); return null; });
   const model = llmConfigured(); // without one, the agents that work by rule still run
@@ -48,7 +53,6 @@ export async function GET(req: NextRequest) {
   });
 
   const results: { orgId: string; agent: string; status: string }[] = [];
-  const started = Date.now();
   for (const org of orgs) {
     if (!hasModule(org, "AGENTS")) continue;
     // Rules first: they take moments. Then anything an agent should have been started for but wasn't, then the daily rounds.
@@ -66,5 +70,5 @@ export async function GET(req: NextRequest) {
       }
     }
   }
-  return NextResponse.json({ ran: results.length, ...(!model && { note: "No AI configured, so only the agents that work by rule ran" }), digests, expiredContracts: expired, closedEvents, approvals, deliveries, risk, tprm, erp, results });
+  return NextResponse.json({ ran: results.length, ...(!model && { note: "No AI configured, so only the agents that work by rule ran" }), digests, expiredContracts: expired, closedEvents, approvals, deliveries, risk, tprm, erp, systems, rates, results });
 }

@@ -1,3 +1,5 @@
+import { tellChannel } from "@/lib/integrations/chat";
+import { tellOthers } from "@/lib/integrations/deliver";
 import { Prisma } from "@prisma/client";
 import type { Invoice } from "@prisma/client";
 import { payBook, sameAccount } from "@/lib/payee";
@@ -37,7 +39,7 @@ export async function invoiceableSummary(purchaseOrderId: string, excludeInvoice
 
 /** Runs the three-way match and stores the result. A clean match is approved automatically if the org allows it, unless something in it needs a person. */
 export async function matchInvoice(invoiceId: string, { mayApprove = true } = {}): Promise<{ invoice: Invoice; result: MatchResult; autoApproved: boolean } | null> {
-  const inv = await prisma.invoice.findUnique({ where: { id: invoiceId }, include: { lines: true, supplier: { select: { status: true } }, organization: { select: { matchPriceTolerancePct: true, matchQtyTolerancePct: true, invoiceAutoApprove: true } } } });
+  const inv = await prisma.invoice.findUnique({ where: { id: invoiceId }, include: { lines: true, supplier: { select: { status: true, name: true } }, organization: { select: { matchPriceTolerancePct: true, matchQtyTolerancePct: true, invoiceAutoApprove: true } } } });
   if (!inv) return null;
   const others = { purchaseOrderId: inv.purchaseOrderId ?? "", status: { in: [...LIVE] }, id: { not: inv.id } };
   const book = await payBook(inv.supplierId);
@@ -67,6 +69,9 @@ export async function matchInvoice(invoiceId: string, { mayApprove = true } = {}
     data: { status: auto ? "APPROVED" : result.status, matchResult: result as unknown as Prisma.InputJsonValue, ...(auto && { siteId: from?.id ?? null }), ...(auto && { approvedAt: new Date(), approvedById: null, approvalNote: "Approved automatically, because everything matched" }) },
   });
   if (moved.count > 0 && auto) await logAudit({ organizationId: inv.organizationId, userName: "Auto-match", action: "APPROVED", entity: "INVOICE", entityId: inv.id, entityLabel: `${inv.internalNumber} (${inv.invoiceNumber})`, details: { auto: true } });
+  if (moved.count > 0 && auto) tellOthers(inv.organizationId, "INVOICE", inv.id);
+  // Once, when it first goes wrong: it's checked again with every delivery.
+  if (moved.count > 0 && result.status === "EXCEPTION" && inv.status !== "EXCEPTION") tellChannel(inv.organizationId, { title: "An invoice needs a look", text: `${inv.invoiceNumber} from ${inv.supplier.name} doesn't match what was ordered or received.`, path: `/invoices/${inv.id}`, button: "Open the invoice" });
   if (moved.count > 0 && result.status === "EXCEPTION") wake(inv.organizationId, "invoice-resolver", { invoiceId: inv.id });
   const fresh = await prisma.invoice.findUniqueOrThrow({ where: { id: inv.id } });
   return { invoice: fresh, result, autoApproved: moved.count > 0 && auto };
@@ -204,6 +209,7 @@ export async function decideInvoice(opts: {
     const done = await prisma.invoice.updateMany({ where: { id: inv.id, status: inv.status }, data: { status: "APPROVED", approvedById: opts.actor.id, approvedAt: new Date(), approvalNote: opts.reason?.trim() ?? null, overridden: overriding, siteId: from?.id ?? null } });
     if (done.count === 0) return { status: 409, json: { error: "This invoice was just changed by someone else. Reload and try again" } };
     await audit("APPROVED", { overridden: overriding, reason: opts.reason, ...(v.selfApproval && { selfApproved: true, note: "No other approver was available" }), ...(overriding && { exceptions: ((inv.matchResult as { issues?: { code: string }[] } | null)?.issues ?? []).filter(x => x).map(x => x.code) }) });
+    tellOthers(opts.organizationId, "INVOICE", inv.id);
     return { status: 200, json: { invoice: await prisma.invoice.findUnique({ where: { id: inv.id } }), selfApproval: v.selfApproval } };
   }
 

@@ -12,7 +12,7 @@ export const seriesColour = (b: Block, i: number) => (b.kind === "lines" ? [C.or
 
 export const heading = (r: Report) => `${day(r.from)} to ${day(r.to)}, in ${r.currency}`;
 export const narrowed = (r: Report) => r.filters.map(f => `${f.label}: ${f.value}`).join("  ·  ");
-export const leftOut = (r: Report) => (r.otherCurrencies ? `${r.otherCurrencies === 1 ? "1 record is" : `${r.otherCurrencies} records are`} in another currency and left out of the sums.` : "");
+export const leftOut = (r: Report) => [r.converted, r.otherCurrencies ? `${r.otherCurrencies === 1 ? "1 record is" : `${r.otherCurrencies} records are`} in a currency there is no rate for, and left out of the sums.` : null].filter(Boolean).join(" ");
 /** "acme-analytics-2027-01-02.xlsx" */
 export const fileName = (r: Report, ending: string) => `${r.company.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "company"}-analytics-${r.to.getFullYear()}-${String(r.to.getMonth() + 1).padStart(2, "0")}-${String(r.to.getDate()).padStart(2, "0")}.${ending}`;
 
@@ -22,7 +22,7 @@ export function numberFormat(unit: Unit, currency: string, decimals = false): st
   if (unit === "days") return "0.0";
   if (unit === "count") return "#,##0";
   let sign = `${currency} `, places = 2;
-  try { const f = new Intl.NumberFormat("en-GB", { style: "currency", currency }), p = f.formatToParts(1), at = p.findIndex(x => x.type === "integer"); sign = p.slice(0, at).map(x => x.value).join("").replace(/"/g, ""); places = f.resolvedOptions().maximumFractionDigits ?? 2; } catch { /* an unknown code is written as it is */ }
+  try { const f = new Intl.NumberFormat(currency === "USD" ? "en-US" : "en-GB", { style: "currency", currency }), p = f.formatToParts(1), at = p.findIndex(x => x.type === "integer"); sign = p.slice(0, at).map(x => x.value).join("").replace(/"/g, ""); places = f.resolvedOptions().maximumFractionDigits ?? 2; } catch { /* an unknown code is written as it is */ }
   const end = decimals && places ? `.${"0".repeat(places)}` : "", q = `"${sign}"`;
   return currency === "INR" ? `[>=10000000]${q}##\\,##\\,##\\,##0${end};[>=100000]${q}##\\,##\\,##0${end};${q}#,##0${end}` : `${q}#,##0${end}`;
 }

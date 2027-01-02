@@ -1,3 +1,5 @@
+import { tellChannel } from "@/lib/integrations/chat";
+import { tellOthers } from "@/lib/integrations/deliver";
 import { publicBaseUrl } from "@/lib/contracts";
 import { buildOrderRequest } from "@/lib/cxml";
 import { prisma } from "@/lib/prisma";
@@ -153,6 +155,9 @@ ${opts.unsigned ? "" : `${actorName}\n`}${po.organization.name}
     action: "SENT", entity: "PURCHASE_ORDER", entityId: poId, entityLabel: po.poNumber,
     details: { method: result.method, isChangeOrder: !!isChangeOrder, changeOrderNumber },
   });
+
+  tellOthers(organizationId, "ORDER", poId);
+  tellChannel(organizationId, { title: isChangeOrder ? "An order was changed" : "An order went out", text: `${po.poNumber} ${isChangeOrder ? "was sent again, with changes, to" : "was sent to"} ${po.supplier?.name ?? "the supplier"}${po.requisition ? ` for "${po.requisition.title}"` : ""}.`, path: `/purchase-orders/${poId}`, button: "Open the order" });
 
   return { ...result, changeOrderNumber };
 }

@@ -47,11 +47,12 @@ export type CodeRow = { field: string; label: string; value: string; code?: stri
 // ─── What this workspace knows ───────────────────────────────────────────────
 
 export async function workspaceCurrency(organizationId: string): Promise<string> {
-  const [reqs, orders] = await Promise.all([
+  const [org, reqs, orders] = await Promise.all([
+    prisma.organization.findUnique({ where: { id: organizationId }, select: { reportingCurrency: true } }),
     prisma.requisition.findMany({ where: { organizationId }, orderBy: { createdAt: "desc" }, take: 30, select: { currency: true } }),
     prisma.purchaseOrder.findMany({ where: { organizationId }, orderBy: { createdAt: "desc" }, take: 30, select: { currency: true } }),
   ]);
-  return mainCurrency([...reqs, ...orders].map(x => x.currency));
+  return mainCurrency([...reqs, ...orders].map(x => x.currency), org?.reportingCurrency);
 }
 
 /** Things from the hosted catalogues that this could be, best first. Only what really shares its words. */

@@ -12,8 +12,8 @@ export type Block =
   | (Common & { kind: "parts"; rows: { label: string; value: number; shade: Shade }[] })
   | (Common & { kind: "heat"; columns: string[]; rows: { label: string; values: number[] }[] });
 export type Section = { key: string; label: string; figures: Figure[]; blocks: Block[]; /** Shown instead when there's nothing to draw. */ empty: string };
-export type Column = { label: string; kind: "text" | "money" | "date" | "count" };
+export type Column = { label: string; kind: "text" | "money" | "date" | "count"; /** Of a money column that isn't in the currency the row names. */ currency?: string };
 export type Sheet = { name: string; columns: Column[]; rows: (string | number | Date | null)[][] };
-export type Report = { company: string; currency: string; months: number; from: Date; to: Date; madeAt: Date; filters: { label: string; value: string }[]; /** Records left out of the sums because they're in another currency. */ otherCurrencies: number; points: string[]; sections: Section[]; sheets: Sheet[] };
+export type Report = { company: string; currency: string; months: number; from: Date; to: Date; madeAt: Date; filters: { label: string; value: string }[]; /** Records left out of the sums because there's no rate for their currency. */ otherCurrencies: number; /** How other currencies were added in, when there were any. */ converted: string | null; points: string[]; sections: Section[]; sheets: Sheet[] };
 
 export type Choice = { months: number; category: string | null; department: string | null; currency: string | null };

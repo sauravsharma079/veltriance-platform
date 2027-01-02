@@ -28,7 +28,7 @@ export const AREAS: Record<AreaKey, Area> = {
   requests: { label: "Requisitions", href: "/requisitions", roles: ALL, module: "INTAKE_TO_PO", owner: "Procurement", what: "A request to buy something, also called a requisition. It's approved first, then becomes an order to the supplier." },
   approvals: { label: "My approvals", href: "/approvals", roles: ALL, module: "INTAKE_TO_PO", owner: "Procurement", what: "Everything waiting for your decision: purchase requests, orders that grew beyond what was approved, and contracts." },
   catalogs: { label: "Catalogs", href: "/catalogs", roles: ALL, module: "INTAKE_TO_PO", owner: "an Admin", what: "Things you can order without asking for a quote, because the price is already agreed. Some are kept here, and some are the supplier's own shop." },
-  suppliers: { label: "Suppliers", href: "/suppliers", roles: ALL, owner: "Procurement", what: "The companies you buy from. Each one is approved before an order can go to them." },
+  suppliers: { label: "Suppliers", href: "/suppliers", roles: ALL, owner: "Procurement", what: "The companies you buy from, what you order from each, how well they deliver and how risky they are. Each one is approved before an order can go to them." },
   onboarding: { label: "Supplier onboarding", href: "/suppliers", roles: ALL, module: "SUPPLIER_RISK", owner: "Procurement", what: "How a new supplier is set up. They fill in their company, tax and bank details and send their documents through a private link, and Procurement approves them." },
   risk: { label: "Supplier risk", href: "/suppliers", roles: ALL, module: "SUPPLIER_RISK", owner: "Procurement", what: "A rating from low to critical for each supplier, worked out from what they declared, their documents, their country and any problems on record." },
   tprm: { label: "Third-party risk", href: "/risk", roles: BUYERS, module: "TPRM", owner: "Procurement", what: "Looking closely at the companies you depend on: how much harm each could do, what they say about how they work, what falls short, and who puts it right by when." },
@@ -45,7 +45,7 @@ export const AREAS: Record<AreaKey, Area> = {
   lists: { label: "Lists", href: "/settings?tab=lists", roles: ADMIN, owner: "an Admin", what: "The choices people get on forms, such as categories, departments, cost centres and delivery addresses." },
   codes: { label: "Chart of accounts", href: "/settings?tab=codes", roles: ADMIN, owner: "an Admin", what: "The codes from your accounts that each purchase is booked to. Requesters choose the chart first, then its codes. They carry through to the order and the invoice, and each one can have its own reviewers." },
   plan: { label: "Your plan", href: "/settings?tab=general", roles: ADMIN, owner: "an Admin", what: "Your workspace's name, what your plan includes, how many seats are used, and how soon approvers are reminded." },
-  connections: { label: "Connections", href: "/integrations", roles: BUYERS, owner: "an Admin", what: "Links to your other systems. Today, supplier records can be sent to an ERP." },
+  connections: { label: "Connections", href: "/integrations", roles: BUYERS, owner: "an Admin", what: "Links to your other systems: procurement suites such as Coupa and SAP Ariba, ERPs such as NetSuite and SAP, accounting in QuickBooks, Xero or Tally, and news in Slack or Teams." },
   activity: { label: "Activity", href: "/history", roles: BUYERS, owner: "Procurement", what: "A record of who did what and when, which you can search and download." },
   developer: { label: "Developer", href: "/developer", roles: ADMIN, owner: "an Admin", what: "Access for your other systems to read and add records here, with instructions for whoever connects them." },
 };
@@ -116,7 +116,7 @@ const ON_AREA: Partial<Record<AreaKey, string[]>> = {
   lists: ["What lists do we have?", "How do I add a category?"],
   codes: ["Which account codes do we have?", "How do I add account codes?", "How do I change or delete an account code?"],
   plan: ["What's in our plan?", "How many seats are left?", "What can I change in settings?"],
-  connections: ["Which systems are connected?", "How do I connect our ERP?"],
+  connections: ["Which systems are connected?", "How do I connect another system?", "What goes to a connected system?"],
   activity: ["What changed today?", "How do I download the activity log?"],
   developer: ["Which systems have access?", "How do I connect to the API?"],
 };

@@ -3,7 +3,9 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { orgAccess } from "@/lib/org-access";
 import { logAudit } from "@/lib/audit";
-import { INTEGRATION_CATALOG, canConnect } from "@/lib/integrations-catalog";
+import { INTEGRATION_CATALOG, defOf } from "@/lib/integrations-catalog";
+import { isElsewhere, settle } from "@/lib/integrations/config";
+import { seal, unseal } from "@/lib/integrations/vault";
 
 /** What's connected and how it's doing. The stored credentials are never sent back, to anyone. */
 export async function GET() {
@@ -26,25 +28,29 @@ export async function GET() {
 
 const schema = z.object({ key: z.string(), config: z.record(z.string(), z.string().max(4000)).default({}) });
 
-/** Connects a system, or replaces its credentials. Supplier records, bank details included, are sent to the address given here, so it's for Admins. */
+/** Connects a system, or changes its details. Company records are sent to the address given here, so it's for Admins. */
 export async function POST(req: NextRequest) {
   const a = await orgAccess({ roles: ["ADMIN"] });
   if ("error" in a) return a.error;
   const parsed = schema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Invalid request" }, { status: 422 });
-  const { key, config } = parsed.data;
-  const def = INTEGRATION_CATALOG.find(d => d.key === key);
+  const { key } = parsed.data, def = defOf(key);
   if (!def) return NextResponse.json({ error: "Unknown integration" }, { status: 400 });
-  if (!canConnect(key)) return NextResponse.json({ error: `${def.name} isn't available yet.` }, { status: 422 });
-  const missing = def.fields.filter(f => f.required && !config[f.key]?.trim());
-  if (missing.length > 0) return NextResponse.json({ error: `Missing required fields: ${missing.map(f => f.label).join(", ")}` }, { status: 422 });
+  const where = { organizationId_key: { organizationId: a.org.id, key } }, was = await prisma.integration.findUnique({ where, select: { id: true, config: true } });
+  const before = was ? unseal(was.config) : null, r = settle(def, parsed.data.config, before);
+  if ("error" in r) return NextResponse.json({ error: r.error }, { status: 422 });
 
+  const config = seal(r.config);
   const integration = await prisma.integration.upsert({
-    where: { organizationId_key: { organizationId: a.org.id, key } }, omit: { config: true },
+    where, omit: { config: true },
     create: { key, name: def.name, organizationId: a.org.id, status: "CONNECTED", config },
-    update: { status: "CONNECTED", config, lastError: null },
+    update: { name: def.name, status: "CONNECTED", config, lastError: null },
   });
-  await prisma.integrationLog.create({ data: { integrationId: integration.id, level: "INFO", event: "CONNECTED", message: `Connection details for ${def.name} saved` } });
-  await logAudit({ organizationId: a.org.id, userId: a.profile.id, userName: a.profile.name, action: "UPDATED", entity: "INTEGRATION", entityId: integration.id, entityLabel: def.name, details: { connected: true } });
+  // Another company's books have nothing of ours yet. The same one gets another try at whatever it refused.
+  const moved = !!was && (!before || isElsewhere(key, r.config, before));
+  if (moved) await prisma.integrationLink.deleteMany({ where: { integrationId: integration.id } });
+  else if (was) await prisma.integrationLink.updateMany({ where: { integrationId: integration.id, tries: { gt: 0 } }, data: { tries: 0 } });
+  await prisma.integrationLog.create({ data: { integrationId: integration.id, level: "INFO", event: "CONNECTED", message: `Connection details saved by ${a.profile.name}` } });
+  await logAudit({ organizationId: a.org.id, userId: a.profile.id, userName: a.profile.name, action: "UPDATED", entity: "INTEGRATION", entityId: integration.id, entityLabel: def.name, details: { connected: true, ...(moved && { company: "another one than before" }) } });
   return NextResponse.json({ integration }, { status: 201 });
 }

@@ -30,16 +30,20 @@ export function topicIn(text: string): Topic | null {
   return ACCOUNT.test(t) || (SITE.test(t) && /\baccounts?\b(?! codes?)/.test(t)) ? "account" : SITE.test(t) ? "sites" : null;
 }
 
-const REFS: Record<string, RecordKind> = { REQ: "request", PO: "order", INV: "invoice", CON: "contract", RFX: "sourcing", SUP: "supplier" };
+const REFS: Record<string, RecordKind> = { PR: "request", REQ: "request", PO: "order", INV: "invoice", CON: "contract", RFQ: "sourcing", RFX: "sourcing" };
 export const AREA_OF: Record<RecordKind, AreaKey> = { request: "requests", order: "orders", invoice: "invoices", supplier: "suppliers", sourcing: "sourcing", contract: "contracts" };
 
-/** A record number, however it's typed: "req 2026 12" is REQ-2026-00012. Pure. */
+/** A record number, however it's typed: "pr 100012" is PR-100012, and "req 2026 12" is the older REQ-2026-00012. Pure. */
 export function refIn(text: string): Ask["ref"] {
-  const t = text.toUpperCase(), m = t.match(/\b(REQ|PO|INV|CON|RFX)[-\s#]?(\d{4})[-\s]?(\d{1,9})\b/);
-  if (m) return { kind: REFS[m[1]], number: `${m[1]}-${m[2]}-${m[3].padStart(5, "0")}` };
-  const s = t.match(/\bSUP-?(\d+)\b/);
-  return s ? { kind: "supplier", number: `SUP-${s[1]}` } : undefined;
+  const t = text.toUpperCase(), m = t.match(/\b(PR|PO|INV|CON|RFQ)[-\s#]?(1\d{5,8})\b/);
+  if (m) return { kind: REFS[m[1]], number: `${m[1]}-${m[2]}` };
+  const old = t.match(/\b(REQ|PO|INV|CON|RFX)[-\s#]?(20\d{2})[-\s]?(\d{1,9})\b/);
+  if (old) return { kind: REFS[old[1]], number: `${old[1]}-${old[2]}-${old[3].padStart(5, "0")}` };
+  const s = t.match(SUPPLIER_CODE);
+  return s ? { kind: "supplier", number: `${s[1]}-${s[2]}` } : undefined;
 }
+/** V-100104, or the older SUP-104. */
+export const SUPPLIER_CODE = /\b(SUP|V(?=-?\d{6}))-?(\d+)\b/;
 
 // The words that belong to each area, the most telling first: "the budget for my request" is about the budget.
 export const NOUNS: [AreaKey, RegExp][] = [
@@ -48,7 +52,7 @@ export const NOUNS: [AreaKey, RegExp][] = [
   ["suppliers", new RegExp(`${ACCOUNT.source}|\\b(sites?|branch)('s|s')? (bank )?accounts?\\b|\\b(which|what|how many|list)( \\w+){0,2} (sites?|branch(es)?)\\b(?!.*\\b(spen[dt]|ordered|approval rules?)\\b)`)],
   ["rules", /\b(approval groups?|submission (rules?|blockers?|warnings?)|blockers?|watchers?|watcher rules?|kept? informed|keep \w+ informed|stop \w+ request|do i need (an? )?approval|remind(ers?|ed)|escalat\w*|approval (rules?|limits?|thresholds?|matrix|chains?|flows?|process|steps?)|who (has to |needs to |must |should |can |will |else |would )*approves?\b|approvers? (doesn'?t|does not|don'?t|never|is slow|ignores?))/],
   ["codes", /\b(account(ing)? codes?|charts? of accounts?|coa|gl( codes?| accounts?)?|general ledger|cost codes?)\b/],
-  ["connections", /\b(erps?|connections?|integrat\w+|systems? (are |is )?connected|connected systems?|sap|netsuite|oracle|workday|dynamics|quickbooks|xero|slack|teams)\b/],
+  ["connections", /\b(erps?|connections?|integrat\w+|systems? (are |is )?connected|connected systems?|(connect|link|add|set ?up)\b.*\b(other|another|our|a) systems?|sap|ariba|coupa|ivalua|gep|zycus|jaggaer|basware|netsuite|oracle|workday|dynamics|quickbooks|xero|tally|slack|teams)\b/],
   ["policies", /\bpolic(y|ies)\b|\bauto(matic(ally)?)?[- ]?approv\w*|\bapprove\w*\b.*\bautomatically\b|\bsplit (purchases?|orders?)\b|\bcontrols\b/],
   ["budgets", /\bbudgets?\b/],
   ["agents", /\bagents?\b|\bautomations?\b|\bautopilot\b/],
@@ -57,7 +61,7 @@ export const NOUNS: [AreaKey, RegExp][] = [
   ["spending", /\b(spen[dt]|spends|spending|expenditure)\b|\btop (suppliers?|categories|vendors?)\b|\bhow much (have|did|do|has) (we|i|everyone)\b.*\b(buy|bought|order(ed)?|purchased?)\b/],
   ["lists", /\blists? (do we|are there|of values)\b|\bwhat lists\b|\bdropdowns?\b|\b(cost cent(er|re)s?|departments?|delivery addresses|units? of measure|commodity codes?|categories|category)\b/],
   ["people", /\b(sign(ed)?|log(ged)?)[ -]?in\b|\b(joined|been invited)\b|\b(people|persons?|users?|colleagues?|team ?mates?|team members?|employees?|roles?|permissions?|who has access|access|admins?|administrators?)\b|\binvite (someone|somebody|anyone|a user|a person|a colleague|my)\b/],
-  ["plan", /\b((our|your|my|the|current) plan|licen[cs]es?|subscription|trial|seats?|modules?|settings?|workspace)\b/],
+  ["plan", /\b(change|set|switch|choose|show\w*|which)\b.*\b(currenc(y|ies)|in dollars|in rupees|in euros)\b|\bexchange rates?\b|\b((our|your|my|the|current) plan|licen[cs]es?|subscription|trial|seats?|modules?|settings?|workspace)\b/],
   ["catalogs", /\bcatalog(ue)?s?\b|\bpunch ?outs?\b/],
   ["invoices", /\binvoic\w*|\bbills?\b|\bpayments?\b|\b(un)?paid\b|\bpay\b|\bpayable\b|\bowe[ds]?\b|\b(three|3)[- ]way\b/],
   ["contracts", /\bcontracts?\b|\bagreements?\b|\bndas?\b|\bmsas?\b|\bsows?\b|\bclauses?\b|\bsignatures?\b|\bsign(ed|ing|s|atory|atories)?\b|\brenew\w*/],

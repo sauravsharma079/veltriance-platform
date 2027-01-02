@@ -1,263 +1,79 @@
-// ─── Integration Catalog ─────────────────────────────────────────────────────
-// Central registry of all supported integrations.
-// Add new integrations here — no other file needs to change.
+// Every system a workspace can connect, what has to be filled in, and what goes there. Only what works is listed.
 
-export type ConfigField = {
-  key: string;
-  label: string;
-  type: "text" | "password" | "url";
-  placeholder: string;
-  required: boolean;
-  helpText?: string;
-};
-
+export type Sends = "SUPPLIER" | "ORDER" | "INVOICE" | "NEWS";
+export type ConfigField = { key: string; label: string; type: "text" | "password" | "url" | "choice"; placeholder?: string; required: boolean; helpText?: string; options?: { value: string; label: string }[] };
+export type Category = "suite" | "erp" | "accounting" | "chat";
 export type IntegrationDef = {
-  key: string;
-  name: string;
-  category: "source-to-pay" | "erp" | "finance" | "communication";
-  logoColor: string; // brand color for the icon placeholder
-  logoInitials: string;
+  key: string; name: string; category: Category;
+  /** relay: suppliers as JSON to an address the customer's own integration team sets up, bank details included. direct: the system's own API. gateway: an address on the customer's side of a system whose API is only documented to its customers. chat: messages to a channel. */
+  via: "relay" | "direct" | "gateway" | "chat";
+  sends: Sends[]; /** What an Admin needs before starting, in a sentence or two. */ need: string; /** What doesn't happen, so nobody counts on it. */ limits?: string;
   fields: ConfigField[];
 };
 
+const text = (key: string, label: string, required: boolean, helpText?: string, placeholder?: string): ConfigField => ({ key, label, type: "text", required, helpText, placeholder });
+const secret = (key: string, label: string, required = true, helpText?: string): ConfigField => ({ key, label, type: "password", required, helpText });
+const url = (key: string, label: string, required: boolean, placeholder: string, helpText?: string): ConfigField => ({ key, label, type: "url", required, placeholder, helpText });
+const yesNo = (key: string, label: string, helpText: string): ConfigField => ({ key, label, type: "choice", required: false, helpText, options: [{ value: "", label: "No" }, { value: "yes", label: "Yes" }] });
+
+/** Systems whose interfaces are only described to their own customers. Each is reached through an address that customer sets up. */
+const gateway = (key: string, name: string, need: string): IntegrationDef => ({
+  key, name, category: "suite", via: "gateway", sends: ["SUPPLIER", "ORDER", "INVOICE"], need, limits: `${name} describes its interface only to its own customers, so your integration team connects this address to it.`,
+  fields: [
+    url("suppliersUrl", "Address that takes suppliers", true, "https://"), url("ordersUrl", "Address that takes orders", false, "https://", "Leave empty to keep orders here"), url("invoicesUrl", "Address that takes approved invoices", false, "https://", "Leave empty to keep invoices here"),
+    url("tokenUrl", "Sign-in (token) address", false, "https://", "For OAuth client credentials"), text("clientId", "Client ID", false), secret("clientSecret", "Client secret", false), text("scope", "Scope", false),
+    secret("apiKey", "API key", false), text("apiKeyHeader", "Header the key goes in", false, "apiKey if left empty", "apiKey"),
+  ],
+});
+const relay = (key: string, name: string, fields: ConfigField[]): IntegrationDef => ({ key, name, category: "erp", via: "relay", sends: ["SUPPLIER"], need: "A web address on your side that accepts supplier records, at /veltriance/suppliers.", limits: "Suppliers only, sent from the supplier's page the first time. Bank details are included.", fields });
+
 export const INTEGRATION_CATALOG: IntegrationDef[] = [
-  // ── Source-to-Pay ───────────────────────────────────────────────────────────
-  {
-    key: "coupa",
-    name: "Coupa",
-    category: "source-to-pay",
-    logoColor: "E8322A",
-    logoInitials: "CO",
-    fields: [
-      { key: "baseUrl", label: "Coupa Instance URL", type: "url", placeholder: "https://yourcompany.coupahost.com", required: true, helpText: "Your Coupa instance URL" },
-      { key: "clientId", label: "OAuth Client ID", type: "text", placeholder: "abc123xyz", required: true },
-      { key: "clientSecret", label: "OAuth Client Secret", type: "password", placeholder: "••••••••••••••••", required: true },
-      { key: "scope", label: "API Scope", type: "text", placeholder: "core.purchase_orders.read core.suppliers.write", required: false, helpText: "Space-separated OAuth scopes" },
-    ],
-  },
-  {
-    key: "sap_ariba",
-    name: "SAP Ariba",
-    category: "source-to-pay",
-    logoColor: "0070F2",
-    logoInitials: "SA",
-    fields: [
-      { key: "realm", label: "Ariba Realm", type: "text", placeholder: "T123456789", required: true, helpText: "Your Ariba realm/site ID" },
-      { key: "apiKey", label: "Application Key", type: "password", placeholder: "••••••••••••••••", required: true },
-      { key: "baseUrl", label: "API Base URL", type: "url", placeholder: "https://openapi.ariba.com", required: true },
-      { key: "environment", label: "Environment", type: "text", placeholder: "production", required: false, helpText: "production or sandbox" },
-    ],
-  },
-  {
-    key: "ivalua",
-    name: "Ivalua",
-    category: "source-to-pay",
-    logoColor: "00A651",
-    logoInitials: "IV",
-    fields: [
-      { key: "baseUrl", label: "Ivalua API Base URL", type: "url", placeholder: "https://yourcompany.ivalua.app/api", required: true },
-      { key: "apiKey", label: "API Key", type: "password", placeholder: "••••••••••••••••", required: true },
-      { key: "tenantId", label: "Tenant ID", type: "text", placeholder: "your-tenant-id", required: true },
-    ],
-  },
-  {
-    key: "gep",
-    name: "GEP SMART",
-    category: "source-to-pay",
-    logoColor: "1B4F9E",
-    logoInitials: "GE",
-    fields: [
-      { key: "baseUrl", label: "GEP API URL", type: "url", placeholder: "https://api.gep.com/v2", required: true },
-      { key: "clientId", label: "Client ID", type: "text", placeholder: "your-client-id", required: true },
-      { key: "clientSecret", label: "Client Secret", type: "password", placeholder: "••••••••••••••••", required: true },
-    ],
-  },
-  {
-    key: "zycus",
-    name: "Zycus",
-    category: "source-to-pay",
-    logoColor: "F47920",
-    logoInitials: "ZY",
-    fields: [
-      { key: "apiUrl", label: "Zycus API Endpoint", type: "url", placeholder: "https://api.zycus.com/v1", required: true },
-      { key: "apiKey", label: "API Key", type: "password", placeholder: "••••••••••••••••", required: true },
-      { key: "tenantCode", label: "Tenant Code", type: "text", placeholder: "YOURCO", required: true },
-    ],
-  },
-  {
-    key: "jaggaer",
-    name: "JAGGAER",
-    category: "source-to-pay",
-    logoColor: "C8202F",
-    logoInitials: "JA",
-    fields: [
-      { key: "baseUrl", label: "JAGGAER API Base URL", type: "url", placeholder: "https://api.jaggaer.com", required: true },
-      { key: "username", label: "API Username", type: "text", placeholder: "api-user@yourcompany.com", required: true },
-      { key: "apiKey", label: "API Key", type: "password", placeholder: "••••••••••••••••", required: true },
-    ],
-  },
-  {
-    key: "basware",
-    name: "Basware",
-    category: "source-to-pay",
-    logoColor: "0066CC",
-    logoInitials: "BW",
-    fields: [
-      { key: "clientId", label: "Client ID", type: "text", placeholder: "your-client-id", required: true },
-      { key: "clientSecret", label: "Client Secret", type: "password", placeholder: "••••••••••••••••", required: true },
-      { key: "environment", label: "Environment", type: "text", placeholder: "production", required: false },
-    ],
-  },
+  { key: "coupa", name: "Coupa", category: "suite", via: "direct", sends: ["SUPPLIER", "ORDER"], need: "In Coupa, open Setup, then OAuth2/OpenID Connect Clients. Add one with the grant type Client credentials and the scopes below.",
+    limits: "Invoices aren't sent. A cancelled order has to be cancelled in Coupa too.",
+    fields: [url("baseUrl", "Your Coupa address", true, "https://yourcompany.coupahost.com"), text("clientId", "Client ID", true), secret("clientSecret", "Client secret"), yesNo("sendOrders", "Send orders too", "First make sure Coupa won't email them to the supplier as well"),
+      text("scope", "Scopes", false, "Leave empty for the usual ones", "core.suppliers.read core.suppliers.write")] },
+  gateway("sap_ariba", "SAP Ariba", "An application on the SAP Ariba developer portal, usually behind SAP Integration Suite. Ariba asks for both an API key and OAuth."),
+  gateway("ivalua", "Ivalua", "An integration address from your Ivalua administrator."),
+  gateway("gep", "GEP SMART", "An integration address and sign-in details from GEP."),
+  gateway("zycus", "Zycus", "An integration address and key from Zycus."),
+  gateway("jaggaer", "JAGGAER", "An integration address and key from JAGGAER."),
+  gateway("basware", "Basware", "An integration address and OAuth client from Basware."),
 
-  // ── ERP ─────────────────────────────────────────────────────────────────────
-  {
-    key: "sap_s4",
-    name: "SAP S/4HANA",
-    category: "erp",
-    logoColor: "0070F2",
-    logoInitials: "S4",
-    fields: [
-      { key: "systemUrl", label: "SAP System URL", type: "url", placeholder: "https://myXXXXXX.s4hana.cloud.sap", required: true, helpText: "Your SAP S/4HANA Cloud URL" },
-      { key: "username", label: "Service User", type: "text", placeholder: "OCRIWA_INT", required: true },
-      { key: "password", label: "Password", type: "password", placeholder: "••••••••••••••••", required: true },
-      { key: "clientNumber", label: "Client Number", type: "text", placeholder: "100", required: false },
-    ],
-  },
-  {
-    key: "oracle_erp",
-    name: "Oracle ERP Cloud",
-    category: "erp",
-    logoColor: "C74634",
-    logoInitials: "OR",
-    fields: [
-      { key: "instanceUrl", label: "Oracle Instance URL", type: "url", placeholder: "https://yourcompany.fa.us6.oraclecloud.com", required: true },
-      { key: "username", label: "Username", type: "text", placeholder: "integration.user@yourcompany.com", required: true },
-      { key: "password", label: "Password", type: "password", placeholder: "••••••••••••••••", required: true },
-      { key: "clientId", label: "OAuth Client ID", type: "text", placeholder: "your-client-id", required: false, helpText: "For OAuth 2.0 (recommended)" },
-      { key: "clientSecret", label: "OAuth Client Secret", type: "password", placeholder: "••••••••••••••••", required: false },
-    ],
-  },
-  {
-    key: "netsuite",
-    name: "NetSuite",
-    category: "erp",
-    logoColor: "2D67B0",
-    logoInitials: "NS",
-    fields: [
-      { key: "accountId", label: "Account ID", type: "text", placeholder: "1234567", required: true, helpText: "Your NetSuite account/company ID" },
-      { key: "consumerKey", label: "Consumer Key", type: "text", placeholder: "your-consumer-key", required: true },
-      { key: "consumerSecret", label: "Consumer Secret", type: "password", placeholder: "••••••••••••••••", required: true },
-      { key: "tokenId", label: "Token ID", type: "text", placeholder: "your-token-id", required: true },
-      { key: "tokenSecret", label: "Token Secret", type: "password", placeholder: "••••••••••••••••", required: true },
-    ],
-  },
-  {
-    key: "dynamics365",
-    name: "Microsoft Dynamics 365",
-    category: "erp",
-    logoColor: "0078D4",
-    logoInitials: "D3",
-    fields: [
-      { key: "tenantId", label: "Azure Tenant ID", type: "text", placeholder: "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx", required: true },
-      { key: "clientId", label: "App Client ID", type: "text", placeholder: "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx", required: true },
-      { key: "clientSecret", label: "Client Secret", type: "password", placeholder: "••••••••••••••••", required: true },
-      { key: "environmentUrl", label: "D365 Environment URL", type: "url", placeholder: "https://yourcompany.operations.dynamics.com", required: true },
-    ],
-  },
-  {
-    key: "workday",
-    name: "Workday",
-    category: "erp",
-    logoColor: "F5821F",
-    logoInitials: "WD",
-    fields: [
-      { key: "tenantName", label: "Tenant Name", type: "text", placeholder: "yourcompany", required: true, helpText: "Your Workday tenant alias" },
-      { key: "baseUrl", label: "API Base URL", type: "url", placeholder: "https://wd2-impl-services1.workday.com/ccx/api", required: true },
-      { key: "clientId", label: "Client ID", type: "text", placeholder: "your-client-id", required: true },
-      { key: "clientSecret", label: "Client Secret", type: "password", placeholder: "••••••••••••••••", required: true },
-      { key: "refreshToken", label: "Refresh Token", type: "password", placeholder: "••••••••••••••••", required: true },
-    ],
-  },
-  {
-    key: "sap_ecc",
-    name: "SAP ECC (On-Premise)",
-    category: "erp",
-    logoColor: "0070F2",
-    logoInitials: "EC",
-    fields: [
-      { key: "middlewareUrl", label: "Middleware/Gateway URL", type: "url", placeholder: "https://your-sap-gateway.company.com/sap/opu/odata", required: true, helpText: "SAP Gateway or BTP OData endpoint" },
-      { key: "username", label: "Service Account", type: "text", placeholder: "OCRIWA_SRV", required: true },
-      { key: "password", label: "Password", type: "password", placeholder: "••••••••••••••••", required: true },
-      { key: "systemId", label: "System ID (SID)", type: "text", placeholder: "PRD", required: false },
-    ],
-  },
+  { key: "netsuite", name: "NetSuite", category: "erp", via: "direct", sends: ["SUPPLIER", "ORDER", "INVOICE"], need: "In NetSuite, switch on REST web services and token-based authentication, then create an integration and an access token for a role that may edit vendors, purchase orders and bills.",
+    limits: "Orders and bills need an expense account. Tax is a line of its own. A cancelled order has to be closed in NetSuite too.",
+    fields: [text("accountId", "Account ID", true, "As it appears in NetSuite's address", "1234567"), text("consumerKey", "Consumer key", true), secret("consumerSecret", "Consumer secret"), text("tokenId", "Token ID", true), secret("tokenSecret", "Token secret"),
+      text("subsidiaryId", "Subsidiary ID", false, "Needed when you have several, in NetSuite OneWorld", "1"), text("expenseAccountId", "Expense account ID", false, "The internal ID. Leave empty to send suppliers only")] },
+  relay("sap_s4", "SAP S/4HANA", [url("systemUrl", "Address", true, "https://"), text("username", "Service user", true), secret("password", "Password"), text("clientNumber", "Client number", false, undefined, "100")]),
+  relay("sap_ecc", "SAP ECC", [url("middlewareUrl", "Gateway address", true, "https://"), text("username", "Service user", true), secret("password", "Password"), text("systemId", "System ID", false, undefined, "PRD")]),
+  relay("oracle_erp", "Oracle ERP Cloud", [url("instanceUrl", "Address", true, "https://"), text("username", "Username", true), secret("password", "Password"), text("clientId", "Client ID", false), secret("clientSecret", "Client secret", false)]),
+  relay("dynamics365", "Microsoft Dynamics 365", [url("environmentUrl", "Address", true, "https://"), text("tenantId", "Tenant ID", true), text("clientId", "Client ID", true), secret("clientSecret", "Client secret")]),
+  relay("workday", "Workday", [url("baseUrl", "Address", true, "https://"), text("tenantName", "Tenant name", true), text("clientId", "Client ID", true), secret("clientSecret", "Client secret"), secret("refreshToken", "Refresh token")]),
 
-  // ── Finance ─────────────────────────────────────────────────────────────────
-  {
-    key: "quickbooks",
-    name: "QuickBooks Online",
-    category: "finance",
-    logoColor: "2CA01C",
-    logoInitials: "QB",
-    fields: [
-      { key: "realmId", label: "Company ID (Realm ID)", type: "text", placeholder: "123456789", required: true },
-      { key: "clientId", label: "Client ID", type: "text", placeholder: "your-client-id", required: true },
-      { key: "clientSecret", label: "Client Secret", type: "password", placeholder: "••••••••••••••••", required: true },
-      { key: "refreshToken", label: "Refresh Token", type: "password", placeholder: "••••••••••••••••", required: true, helpText: "Obtained via QuickBooks OAuth flow" },
-    ],
-  },
-  {
-    key: "xero",
-    name: "Xero",
-    category: "finance",
-    logoColor: "1BBDE7",
-    logoInitials: "XE",
-    fields: [
-      { key: "tenantId", label: "Xero Tenant ID", type: "text", placeholder: "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx", required: true },
-      { key: "clientId", label: "Client ID", type: "text", placeholder: "your-client-id", required: true },
-      { key: "clientSecret", label: "Client Secret", type: "password", placeholder: "••••••••••••••••", required: true },
-    ],
-  },
-  {
-    key: "tally",
-    name: "Tally Prime",
-    category: "finance",
-    logoColor: "1D56A6",
-    logoInitials: "TP",
-    fields: [
-      { key: "gatewayUrl", label: "Tally Gateway URL", type: "url", placeholder: "http://localhost:9000", required: true, helpText: "Tally XML/JSON gateway endpoint" },
-      { key: "companyName", label: "Company Name in Tally", type: "text", placeholder: "My Company Ltd", required: true },
-    ],
-  },
+  { key: "quickbooks", name: "QuickBooks Online", category: "accounting", via: "direct", sends: ["SUPPLIER", "ORDER", "INVOICE"], need: "An app on the Intuit developer portal with the Accounting scope, and a refresh token for your company from Intuit's OAuth playground.",
+    limits: "Invoices need an expense account, and orders need the payables account as well. Tax is a line of its own. A cancelled order has to be closed in QuickBooks too.",
+    fields: [text("realmId", "Company ID", true, "Also called the realm ID"), text("clientId", "Client ID", true), secret("clientSecret", "Client secret"), secret("refreshToken", "Refresh token", true, "It changes as it's used, and Ocriwa keeps the newest"),
+      text("expenseAccountId", "Expense account ID", false, "Leave empty to send suppliers only"), text("payablesAccountId", "Accounts payable ID", false, "Leave empty to keep orders here"), yesNo("sandbox", "This is a sandbox company", "For trying it out")] },
+  { key: "xero", name: "Xero", category: "accounting", via: "direct", sends: ["SUPPLIER", "ORDER", "INVOICE"], need: "A custom connection on Xero's developer portal, authorised for your organisation. Xero charges for these.",
+    limits: "Without an account code, invoices arrive as drafts. Tax is a line of its own. A cancelled order has to be deleted in Xero too.",
+    fields: [text("clientId", "Client ID", true), secret("clientSecret", "Client secret"), text("expenseAccount", "Expense account code", false, "Such as 429"), text("scope", "Scopes", false, "Leave empty for the usual ones", "accounting.contacts accounting.invoices")] },
+  { key: "tally", name: "Tally Prime", category: "accounting", via: "direct", sends: ["SUPPLIER", "INVOICE"], need: "Tally Prime running as a server, with an address your IT team has made reachable from the internet and protected with https.",
+    limits: "Orders aren't sent. Suppliers go under Sundry Creditors. While the computer running Tally is off, records wait and are tried again daily.",
+    fields: [url("gatewayUrl", "Address of Tally", true, "https://tally.yourcompany.com"), text("companyName", "Company name in Tally", true, "Exactly as Tally shows it"), text("purchaseLedger", "Purchase ledger", false, "The ledger invoices are booked to. Leave empty to send suppliers only"), text("taxLedger", "Tax ledger", false, "Leave empty to book tax with the purchase"), text("username", "Username", false, "If the address asks for one"), secret("password", "Password", false)] },
 
-  // ── Communication ────────────────────────────────────────────────────────────
-  {
-    key: "slack",
-    name: "Slack",
-    category: "communication",
-    logoColor: "4A154B",
-    logoInitials: "SL",
-    fields: [
-      { key: "webhookUrl", label: "Slack Webhook URL", type: "url", placeholder: "https://hooks.slack.com/services/xxx/yyy/zzz", required: true, helpText: "Create an Incoming Webhook in your Slack app settings" },
-      { key: "defaultChannel", label: "Default Channel", type: "text", placeholder: "#procurement-alerts", required: false },
-      { key: "botToken", label: "Bot Token (optional)", type: "password", placeholder: "xoxb-••••••••••••••••", required: false, helpText: "Required for interactive approval actions" },
-    ],
-  },
-  {
-    key: "teams",
-    name: "Microsoft Teams",
-    category: "communication",
-    logoColor: "6264A7",
-    logoInitials: "MT",
-    fields: [
-      { key: "webhookUrl", label: "Incoming Webhook URL", type: "url", placeholder: "https://yourcompany.webhook.office.com/webhookb2/...", required: true, helpText: "Create an Incoming Webhook connector in Teams" },
-      { key: "tenantId", label: "Azure Tenant ID", type: "text", placeholder: "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx", required: false, helpText: "Required for SSO-based notifications" },
-    ],
-  },
+  { key: "slack", name: "Slack", category: "chat", via: "chat", sends: ["NEWS"], need: "In Slack, create an app with Incoming Webhooks switched on, and add a webhook for the channel.", limits: "Everyone in the channel can read the messages. Decisions are still made in Ocriwa.",
+    fields: [{ ...secret("webhookUrl", "Webhook address"), placeholder: "https://hooks.slack.com/services/…" }] },
+  { key: "teams", name: "Microsoft Teams", category: "chat", via: "chat", sends: ["NEWS"], need: "In Teams, open Workflows on the channel, choose “Send webhook alerts to a channel”, and copy the address it gives you.", limits: "Everyone in the channel can read the messages. Decisions are still made in Ocriwa.",
+    fields: [{ ...secret("webhookUrl", "Webhook address"), placeholder: "https://…" }] },
+];
+export const CATEGORIES: { key: Category; label: string; text: string }[] = [
+  { key: "suite", label: "Procurement suites", text: "Keep a suite you already run supplied with the suppliers approved here, and the orders if you want them." },
+  { key: "erp", label: "ERP", text: "Suppliers reach your ERP without being typed twice." },
+  { key: "accounting", label: "Accounting", text: "Approved invoices arrive as bills, ready to pay." },
+  { key: "chat", label: "Chat", text: "News in a channel your team already reads." },
 ];
 
-/** What works today: sending supplier records to an ERP that has an address. Everything else is listed as not available yet and can't be connected. */
-export function canConnect(key: string): boolean {
-  const def = INTEGRATION_CATALOG.find(d => d.key === key);
-  return !!def && def.category === "erp" && def.fields.some(f => f.type === "url" && f.required);
-}
+export const defOf = (key: string) => INTEGRATION_CATALOG.find(d => d.key === key);
+/** The ones that take suppliers from a supplier's page, as the customer's integration team set them up. */
+export const RELAY_KEYS = INTEGRATION_CATALOG.filter(d => d.via === "relay").map(d => d.key);
+export const LINKED_KEYS = INTEGRATION_CATALOG.filter(d => d.via === "direct" || d.via === "gateway").map(d => d.key);
+export const CHAT_KEYS = INTEGRATION_CATALOG.filter(d => d.via === "chat").map(d => d.key);

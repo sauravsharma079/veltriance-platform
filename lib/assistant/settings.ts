@@ -16,11 +16,14 @@ import { parseAmount } from "@/lib/intake/draft";
 import { budgetsWithUsage } from "@/lib/budget";
 import { defaultRouteWords, limitsFor } from "@/lib/default-route";
 import { ago, day, money } from "@/lib/format";
-import { canConnect, INTEGRATION_CATALOG } from "@/lib/integrations-catalog";
+import { INTEGRATION_CATALOG } from "@/lib/integrations-catalog";
+import { KIND } from "@/lib/integrations/words";
 import { ALL_MODULES, MODULE_CATALOG, planLabel } from "@/lib/license-catalog";
 import { seatUsage } from "@/lib/licensing";
 import { POLICIES, policySentence, type PolicyParams, type PolicyType } from "@/lib/policy-words";
-import { FIXED, inWords, readConditions, type FieldKey } from "@/lib/rule-conditions";
+import { plainLabel } from "@/lib/account-codes";
+import { chartsFor } from "@/lib/account-codes-server";
+import { codeName, FIXED, inWords, readConditions, type NameOf } from "@/lib/rule-conditions";
 import { accessOf, listLabel, listUse, LISTS, QUESTION_TYPES, ROLES, RULES, SCOPES, STEPS, type RoleKey, type StepKey } from "@/lib/settings-words";
 
 // How the workspace is set up. Whoever calls these has already checked that the person can open the matching page.
@@ -93,11 +96,12 @@ export async function rules(c: Ctx, a: Ask, text = ""): Promise<Found> {
   const values = (f: string) => all.flatMap(r => (readConditions(r.conditions) ?? []).filter(x => x.field === f).flatMap(x => x.values)), ids = [...new Set([...all.flatMap(r => [...r.watcherUserIds, ...r.steps.flatMap(s => [...s.approverUserIds, ...(s.assignedUserId ? [s.assignedUserId] : [])])]), ...values("requester")])];
   const [users, suppliers, charts, budget] = await Promise.all([
     prisma.user.findMany({ where: { ...org, id: { in: ids } }, select: { id: true, name: true } }), prisma.supplier.findMany({ where: { ...org, id: { in: values("supplier") } }, select: { id: true, name: true } }),
-    prisma.chartOfAccount.findMany({ where: { ...org, id: { in: values("chart") } }, select: { id: true, name: true } }), prisma.budget.findFirst({ where: org, select: { currency: true } }),
+    values("chart").length + values("code").length ? chartsFor(c.org.id, true) : [], prisma.budget.findFirst({ where: org, select: { currency: true } }),
   ]);
+  const plainCharts = charts.map(x => ({ ...x, parts: x.parts.map(p => ({ ...p, options: p.options.map(o => ({ code: o.code, label: plainLabel(o) })) })) }));
   const people = new Map([...users, ...groups].map(u => [u.id, u.name])), known = new Map([...users, ...suppliers, ...charts].map(x => [x.id, x.name])), currency = budget?.currency;
   const sum = (n: unknown) => (currency ? money(Number(n), currency) : Number(n).toLocaleString("en-GB"));
-  const said = (f: FieldKey, v: string) => known.get(v) ?? FIXED[f]?.find(o => o.value === v)?.label ?? (f === "code" ? v.split("|").slice(2).join("|") : v);
+  const said: NameOf = (f, v) => f === "part" || f === "partCode" ? codeName(plainCharts, v, f) : known.get(v) ?? FIXED[f]?.find(o => o.value === v)?.label ?? (f === "code" ? codeName(plainCharts, v, "partCode") : v);
   const when = (r: (typeof all)[number]) => [r.minAmount != null && r.maxAmount != null ? `from ${sum(r.minAmount)} to ${sum(r.maxAmount)}` : r.minAmount != null ? `of ${sum(r.minAmount)} or more` : r.maxAmount != null ? `up to ${sum(r.maxAmount)}` : "of any amount", r.category ? `in ${r.category}` : "", r.department ? `from ${r.department}` : "", (readConditions(r.conditions) ?? []).map(x => inWords(x, said)).map((s, i) => `${i ? "and" : "where"} ${lower(s)}`).join(" ")].filter(Boolean).join(" ");
   const names = (us: string[], gs: string[]) => [...gs, ...us].map(i => people.get(i)).filter((x): x is string => !!x);
   const who = (s: (typeof all)[number]["steps"][number]) => { const n = names(s.approverUserIds.length ? s.approverUserIds : s.assignedUserId ? [s.assignedUserId] : [], s.approverGroupIds); return n.length ? list(n, s.approverMode === "ALL" ? "and" : "or") : lower(s.stepLabel || STEPS[s.stepType as StepKey]?.label || "someone you choose"); };
@@ -191,12 +195,17 @@ export async function plan(c: Ctx): Promise<Found> {
 // ─── Connections, activity and the API ───────────────────────────────────────
 
 export async function connections(c: Ctx, text: string): Promise<Found> {
-  const rows = await prisma.integration.findMany({ where: { organizationId: c.org.id, key: { in: INTEGRATION_CATALOG.map(d => d.key) }, status: { not: "DISCONNECTED" } }, select: { key: true, name: true, status: true, lastSyncAt: true, lastError: true } }), t = text.toLowerCase(), able = INTEGRATION_CATALOG.filter(d => canConnect(d.key)), link = { label: "Connections", href: "/integrations" }, about = { area: "connections" as const }, next = c.me.role === "ADMIN" ? ["How do I connect our ERP?"] : [];
-  const asks = INTEGRATION_CATALOG.filter(d => { const w = d.name.toLowerCase(); return t.includes(w) || new RegExp(`\\b${w.split(/\W/).filter(x => x.length > 2 && !["microsoft", "oracle"].includes(x))[0] ?? w.split(/\W/)[0]}\\b`).test(t); }), asked = asks.find(d => rows.some(r => r.key === d.key)) ?? asks.find(d => canConnect(d.key)) ?? asks[0], on = asked && rows.find(r => r.key === asked.key);
-  if (asked && !on) return { text: canConnect(asked.key) ? `${asked.name} isn't connected. It can be: supplier records are sent to it once it is.` : `${asked.name} can't be connected yet.`, links: [link], next, about };
+  const rows = await prisma.integration.findMany({ where: { organizationId: c.org.id, key: { in: INTEGRATION_CATALOG.map(d => d.key) }, status: { not: "DISCONNECTED" } }, orderBy: { name: "asc" }, select: { key: true, name: true, status: true, lastSyncAt: true, lastError: true } }), t = text.toLowerCase(), about = { area: "connections" as const }, next = c.me.role === "ADMIN" ? ["How do I connect another system?", "What goes to a connected system?"] : ["What goes to a connected system?"];
+  // "SAP" is two systems and "Microsoft" two more, so a whole name wins over its first word.
+  const asks = INTEGRATION_CATALOG.filter(d => t.includes(d.name.toLowerCase())), near = asks.length ? asks : INTEGRATION_CATALOG.filter(d => { const w = d.name.toLowerCase().split(/\W/).filter(x => x.length > 2 && !["microsoft", "online", "prime", "smart", "cloud"].includes(x)); return w.some(x => new RegExp(`\\b${x}\\b`).test(t)); });
+  const asked = near.find(d => rows.some(r => r.key === d.key)) ?? near[0], on = asked && rows.find(r => r.key === asked.key), link = asked ? { label: asked.name, href: `/integrations/${asked.key}` } : { label: "Connections", href: "/integrations" };
+  // Several go by that name, such as "SAP", and none is connected.
+  if (near.length > 1 && !on) return { text: `${list(near.map(d => d.name))} aren't connected, but each can be. Open one under Connections to see what it takes and what you need.`, links: near.map(d => ({ label: d.name, href: `/integrations/${d.key}` })), next, about };
+  if (asked && !on) return { text: `${asked.name} isn't connected, but it can be. ${asked.via === "chat" ? "News is posted in a channel there once it is." : `Once it is, it gets ${list(asked.sends.map(k => KIND[k]))}.`}`, note: asked.need, links: [link], next, about };
+  const show = on ? [on] : rows;
   return {
-    text: rows.length ? `${some(rows.length, "system")} ${rows.length === 1 ? "is" : "are"} connected.` : `Nothing is connected. Supplier records can be sent to ${list(able.map(d => d.name), "or")}.`,
-    items: rows.map(r => ({ label: r.name, detail: r.lastError ? "The last attempt didn't go through" : r.lastSyncAt ? `Last sent ${ago(r.lastSyncAt, c.now)}` : "Nothing sent yet", status: r.status === "CONNECTED" && !r.lastError ? { label: "Connected", tone: "good" } : { label: r.status === "PAUSED" ? "Paused" : "Needs attention", tone: "waiting" } })), links: [link], next, about,
+    text: on ? `${on.name} is ${on.status === "PAUSED" ? "connected, but paused" : "connected"}.` : rows.length ? `${some(rows.length, "system")} ${rows.length === 1 ? "is" : "are"} connected.` : `Nothing is connected yet. ${INTEGRATION_CATALOG.length} systems can be, from Coupa and SAP Ariba to NetSuite, QuickBooks, Tally, Slack and Microsoft Teams.`,
+    items: show.map(r => ({ label: r.name, detail: r.lastError ?? (r.lastSyncAt ? `Last sent ${ago(r.lastSyncAt, c.now)}` : "Nothing sent yet"), href: `/integrations/${r.key}`, status: r.status === "CONNECTED" && !r.lastError ? { label: "Connected", tone: "good" } : { label: r.status === "PAUSED" ? "Paused" : "Needs a look", tone: "waiting" } })), links: [link], next, about,
   };
 }
 

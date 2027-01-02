@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { trialDaysLeft, trialEnd, upgradeNeedsEndDate } from "../lib/trial";
 import { isInternalAddress, sendOutbound } from "../lib/erp/outbound";
 import { readTestAnswer } from "../lib/erp/test-result";
-import { canConnect } from "../lib/integrations-catalog";
+import { defOf } from "../lib/integrations-catalog";
 import { planLabel } from "../lib/license-catalog";
 
 test("a trial lasts 14 days, and other plans aren't trials", () => {
@@ -56,6 +56,6 @@ test("a test only claims what the answer shows", () => {
   for (const s of [200, 204, 405]) assert.equal(readTestAnswer("SAP", s).ok, true, String(s));
   for (const s of [301, 302, 400, 401, 403, 404, 429, 500, 503]) assert.equal(readTestAnswer("SAP", s).ok, false, String(s));
   assert.match(readTestAnswer("SAP", 401).message, /refused these sign-in details/);
-  assert.equal(canConnect("sap_s4"), true);
-  for (const k of ["netsuite", "slack", "coupa", "xero", "unknown"]) assert.equal(canConnect(k), false, k);
+  for (const k of ["sap_s4", "coupa", "sap_ariba", "ivalua", "gep", "zycus", "jaggaer", "basware", "netsuite", "quickbooks", "xero", "tally", "slack", "teams"]) assert.equal(defOf(k)?.key, k);
+  assert.equal(defOf("unknown"), undefined);
 });

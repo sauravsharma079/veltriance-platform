@@ -1,4 +1,5 @@
-const locale = (currency: string) => (currency === "INR" ? "en-IN" : "en-GB");
+/** Each currency as it's written at home: ₹7,20,000, and $720,000 rather than US$720,000. */
+const locale = (currency: string) => (currency === "INR" ? "en-IN" : currency === "USD" ? "en-US" : "en-GB");
 
 /** ₹7,20,000 — for amounts people decide on. */
 export function money(n: number, currency: string): string {
@@ -6,8 +7,12 @@ export function money(n: number, currency: string): string {
   catch { return `${currency} ${n.toLocaleString("en-GB", { maximumFractionDigits: 2 })}`; }
 }
 
+/** $25,936 — for totals that may have been converted, where cents would claim more than we know. Small ones keep them. */
+export const whole = (n: number, currency: string) => money(Math.abs(n) >= 100 ? Math.round(n) : n, currency);
+
 /** ₹7.2L — for overviews. The minimum is spelled out because some Node versions otherwise write ₹1.0L for ₹1L. */
 export function moneyShort(n: number, currency: string): string {
+  if (Math.abs(n) < 999.5) return whole(n, currency);
   try { return new Intl.NumberFormat(locale(currency), { style: "currency", currency, notation: "compact", minimumFractionDigits: 0, maximumFractionDigits: 1 }).format(n); }
   catch { return `${currency} ${Math.round(n).toLocaleString("en-GB")}`; }
 }

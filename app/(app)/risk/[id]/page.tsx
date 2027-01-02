@@ -9,7 +9,6 @@ import { AskException, CloseFinding, DecideException, NewFinding, RiskFlags } fr
 import { Tabs } from "@/components/Tabs";
 import { ago, day, moneyShort } from "@/lib/format";
 import { prisma } from "@/lib/prisma";
-import { workspaceCurrency } from "@/lib/intake/assist";
 import { getCurrentUser } from "@/lib/supabase/server";
 import { computeSupplierRisk, coverage, DOMAIN_WEIGHTS, reviewOf, riskEvidence, type RiskBreakdown } from "@/lib/supplier-risk";
 import { spendBySupplier } from "@/lib/supplier-table";
@@ -35,12 +34,11 @@ export default async function RiskFile({ params, searchParams }: { params: Promi
   if ((me.role !== "PROCUREMENT" && me.role !== "ADMIN") || !hasTprm(organization)) notFound();
   const s = await prisma.supplier.findFirst({ where: { id, organizationId: organization.id }, omit: { portalTokenHash: true }, include: { documents: { orderBy: { createdAt: "desc" } }, onboardingProfile: true, assignedUser: { select: { name: true } }, riskAssessments: { orderBy: { createdAt: "desc" }, take: 20, omit: { tokenHash: true } } } });
   if (!s) notFound();
-  const [problems, exceptions, snapshots, people, currency] = await Promise.all([
+  const [problems, exceptions, snapshots, people] = await Promise.all([
     prisma.riskFinding.findMany({ where: { supplierId: s.id }, orderBy: [{ dueDate: { sort: "asc", nulls: "last" } }, { createdAt: "asc" }], take: 200, include: { owner: { select: { name: true } } } }),
     prisma.riskException.findMany({ where: { supplierId: s.id }, orderBy: { createdAt: "desc" }, take: 30, include: { requestedBy: { select: { name: true } }, approvedBy: { select: { name: true } } } }),
     prisma.riskSnapshot.findMany({ where: { supplierId: s.id }, orderBy: { at: "desc" }, take: 60 }),
     prisma.user.findMany({ where: { organizationId: organization.id }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
-    workspaceCurrency(organization.id),
   ]);
   const now = new Date(), tab = TABS.find(t => t === wanted) ?? "summary", at = `/risk/${s.id}`;
   const open = s.riskAssessments.find(a => OPEN.includes(a.status)) ?? null, past = s.riskAssessments.filter(a => a.status === "DECIDED" || a.status === "CANCELLED"), last = past.find(a => a.status === "DECIDED") ?? null, stands = standing(open, last, now);
@@ -90,7 +88,7 @@ export default async function RiskFile({ params, searchParams }: { params: Promi
                 {profile ? <>{profile.does && <p className="mt-2 break-words text-sm text-gray-900">{profile.does}</p>}<ul className="mt-2 list-disc space-y-1 pl-4 text-sm text-gray-600">{(x => (x.length ? x : ["Nothing that could hurt you much"]))(exposureOf(profile).because).map(x => <li key={x}>{x}</li>)}</ul></> : <p className="mt-1 text-sm text-gray-600">Nobody has said yet, so their exposure isn&apos;t known.</p>}
               </section>
               {last && <section className={box}><h2 className={h2}>Last decision</h2><p className="mt-2"><TonePill {...DECISION_WORDS[last.decision!]} /></p><p className="mt-2 text-sm text-gray-600">{last.decidedByName}, {last.decidedAt && day(last.decidedAt)}</p>{last.decisionNote && <p className="mt-1 break-words text-sm text-gray-900">{last.decisionNote}</p>}</section>}
-              <section className={box}><h2 className={h2}>At a glance</h2><dl className="mt-2 space-y-2 text-sm">{([["Problems open", live.length ? `${live.length}${late ? `, ${late} late` : ""}` : "None"], ["Ordered from them", await spendOf(organization.id, s.id, currency)], ["Looked after by", s.assignedUser?.name ?? "Nobody yet"], ["Contact", s.contactEmail ?? "No email yet"]] as const).map(([k, v]) => <div key={k} className="flex justify-between gap-4"><dt className="shrink-0 text-gray-500">{k}</dt><dd className="min-w-0 break-words text-right text-gray-900">{v}</dd></div>)}</dl></section>
+              <section className={box}><h2 className={h2}>At a glance</h2><dl className="mt-2 space-y-2 text-sm">{([["Problems open", live.length ? `${live.length}${late ? `, ${late} late` : ""}` : "None"], ["Ordered from them", await spendOf(organization.id, s.id, organization.reportingCurrency)], ["Looked after by", s.assignedUser?.name ?? "Nobody yet"], ["Contact", s.contactEmail ?? "No email yet"]] as const).map(([k, v]) => <div key={k} className="flex justify-between gap-4"><dt className="shrink-0 text-gray-500">{k}</dt><dd className="min-w-0 break-words text-right text-gray-900">{v}</dd></div>)}</dl></section>
             </div>
           </div>
         )}

@@ -7,7 +7,7 @@ import { sendEmail } from "@/lib/email";
 import { problem } from "@/lib/errors";
 import { workspaceCurrency } from "@/lib/intake/assist";
 import { nameKey } from "@/lib/intake/supplier-match";
-import { nextNumber, numberTaken } from "@/lib/numbering";
+import { countOf, nextNumber, numberFor, numberTaken } from "@/lib/numbering";
 import { SUPPORTED_COUNTRIES } from "@/lib/onboarding-requirements";
 import { prisma } from "@/lib/prisma";
 import { otherApprovers } from "@/lib/supplier-approval";
@@ -95,8 +95,8 @@ type Defaults = { currency: string; first: number };
 async function addAll(tx: Prisma.TransactionClient, organizationId: string, { currency, first }: Defaults, checked: Checked[], more: Omit<Prisma.SupplierCreateManyInput, "organizationId" | "name">) {
   const rows = checked.flatMap(c => (c.result === "new" ? c.row! : [])), ids = new Map<number, string>(rows.map(r => [r.line, randomUUID()])), sites = checked.filter(c => c.result === "site");
   // Our own codes start after the highest one, whether that's on file or in the list.
-  let next = Math.max(first, ...rows.map(r => Number(r.code?.match(/^SUP-(\d{1,9})$/)?.[1] ?? 0) + 1));
-  await tx.supplier.createMany({ data: rows.map(({ line, site: _site, siteOf: _of, ...r }) => ({ ...r, ...more, id: ids.get(line), organizationId, code: r.code ?? `SUP-${String(next++).padStart(3, "0")}`, currency: r.currency ?? currency })) });
+  let next = Math.max(first, ...rows.map(r => (countOf("SUPPLIER", r.code) ?? 0) + 1));
+  await tx.supplier.createMany({ data: rows.map(({ line, site: _site, siteOf: _of, ...r }) => ({ ...r, ...more, id: ids.get(line), organizationId, code: r.code ?? numberFor("SUPPLIER", next++), currency: r.currency ?? currency })) });
   const named = new Map(rows.map(r => [ids.get(r.line)!, r.site]));
   // One listed with a named place keeps the name, so the same list again doesn't take it for another site.
   const of = (c: Checked) => c.owner!.id ?? ids.get(c.owner!.line!)!, owners = [...new Set([...sites.map(of), ...[...named].flatMap(([id, site]) => (site ? [id] : []))])];
@@ -114,7 +114,7 @@ const takeTurn = (tx: Prisma.TransactionClient, organizationId: string) => tx.$e
 /** `run` gets the workspace's currency and next code, looked up beforehand so the transaction never waits for a second connection. */
 async function saving<T>(organizationId: string, run: (d: Defaults) => Promise<T>): Promise<T> {
   const currency = await workspaceCurrency(organizationId);
-  for (let attempt = 0; ; attempt++) try { return await run({ currency, first: Number((await nextNumber("SUPPLIER", organizationId)).replace(/\D/g, "")) }); } catch (e) { if (attempt >= 4 || !numberTaken("SUPPLIER", e)) throw e; }
+  for (let attempt = 0; ; attempt++) try { return await run({ currency, first: countOf("SUPPLIER", await nextNumber("SUPPLIER", organizationId))! }); } catch (e) { if (attempt >= 4 || !numberTaken("SUPPLIER", e)) throw e; }
 }
 
 /** From another system. They start in onboarding, so each is approved on its own. */

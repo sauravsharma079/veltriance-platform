@@ -9,6 +9,7 @@ import { axis, daysText, monthsHeadline, needsLine, PERIODS, readPeriod, shareLi
 import { getToday, type Handled, type NeedsYou, type Stage, type Today } from "@/lib/today";
 import { MonthsChart } from "@/components/MonthsChart";
 import { Welcome } from "@/components/home/Welcome";
+import { getRates } from "@/lib/rates";
 import { homeRequests, type HomeRequest, type Stretch } from "@/lib/home-requests";
 import type { LicenseModuleKey } from "@/lib/license-catalog";
 import { ALL, BUYERS, type Role } from "@/lib/nav";
@@ -24,7 +25,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   const modules = activeModules(organization) as LicenseModuleKey[], buyer = profile.role === "PROCUREMENT" || profile.role === "ADMIN", buying = modules.includes("INTAKE_TO_PO");
   const [t, mine] = await Promise.all([
     getToday({ id: profile.id, role: profile.role, organizationId: organization.id }, modules, period),
-    buying ? homeRequests(organization.id, profile.id, buyer) : { own: true, rows: [] },
+    buying ? getRates().then(rates => homeRequests(organization.id, profile.id, buyer, { currency: organization.reportingCurrency, rates })) : { own: true, rows: [] },
   ]);
   const flow = <Flow stages={t.stages} currency={t.currency} own={!buyer} />;
   const starts = STARTS.filter(s => s.roles.includes(profile.role as Role) && (!s.module || modules.includes(s.module))).map(s => (!buyer && s.href === "/suppliers/new" ? { ...s, title: "Ask for a supplier", text: "Procurement checks them before you can order" } : s));
@@ -171,7 +172,7 @@ function Glance({ t, buyer }: { t: Today; buyer: boolean }) {
           ? <Figure label="Approved to pay" value={money(f.toPay.value, cur)} href="/invoices" note={f.toPay.count === 0 ? "No invoices to pay" : `${f.toPay.count} invoice${f.toPay.count === 1 ? "" : "s"}, ${f.toPay.overdue ? `${f.toPay.overdue} overdue` : "none overdue"}`} />
           : <Figure label="On its way" value={money(f.arriving.value, cur)} href={buyer ? "/purchase-orders" : "/requisitions"} note={f.arriving.count === 0 ? "No deliveries expected" : `${f.arriving.count} order${f.arriving.count === 1 ? "" : "s"}, ${f.arriving.late ? `${f.arriving.late} late` : "none late"}`} />}
       </dl>
-      {t.otherCurrencies > 0 && <p className="border-t border-gray-200 px-5 py-2.5 text-xs text-gray-500 md:px-7">Amounts are in {cur}. Records in other currencies are counted, but their value isn&apos;t added.</p>}
+      {t.note && <p className="border-t border-gray-200 px-5 py-2.5 text-xs text-gray-500 md:px-7">{t.note} Each record keeps its own currency.</p>}
     </section>
   );
 }

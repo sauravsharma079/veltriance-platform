@@ -26,6 +26,7 @@ export async function factsOf(organizationId: string, a: About): Promise<Facts> 
     supplierChoice: some([a.unsourced && "FIND", a.supplierIds.some(id => id.startsWith("new:")) && "NEW", ...suppliers.map(s => (s.status === "PENDING_APPROVAL" ? "REVIEW" : "APPROVED"))].map(x => x || null)),
     chart: some(booked.map(b => b.chartId)), code: booked.flatMap(b => Object.entries((b.codes ?? {}) as Codes).filter(([, c]) => c).map(([p, c]) => codeValue(b.chartId!, p, c))),
     costCenter: some(a.costCenters), category: some([a.category]), department: some([a.department]), requester: [a.requestorId], kind: some(a.kinds ?? []), priority: some([a.priority]), currency: [a.currency],
+    booked: booked.map(b => ({ chart: b.chartId!, codes: Object.entries((b.codes ?? {}) as Codes).filter(([, c]) => c).map(([p, c]) => codeValue(b.chartId!, p, c)) })),
   };
 }
 

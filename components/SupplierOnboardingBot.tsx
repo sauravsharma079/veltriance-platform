@@ -145,7 +145,7 @@ export default function SupplierOnboardingBot({ onClose }: { onClose?: () => voi
       });
       const d = await res.json();
       if (!res.ok) throw new Error(d.error ?? "Registration failed");
-      const code = d.supplier?.code ?? "SUP-NEW";
+      const code = d.supplier?.code ?? "Not given yet";
       setCreatedCode(code);
       addMsg("bot",
         `🎉 **Registration submitted successfully!**\n\nYour vendor code: **${code}**\n\n` +

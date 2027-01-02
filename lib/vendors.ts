@@ -19,7 +19,7 @@ export async function registerNewVendor(opts: {
   email?: string | null; // often not known yet when someone asks to buy from a new company
   contactName?: string | null;
   category?: string | null;
-  source: string; // where they came from, e.g. "Sourcing RFX-2026-00001"
+  source: string; // where they came from, e.g. "Sourcing RFQ-100001"
 }): Promise<{ supplier: { id: string; name: string; status: string; onboardingStage: string | null }; created: boolean }> {
   const email = opts.email?.trim().toLowerCase() || null;
   const name = opts.name.trim().replace(/\s+/g, " ");

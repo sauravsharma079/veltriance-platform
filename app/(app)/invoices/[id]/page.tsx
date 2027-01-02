@@ -72,7 +72,7 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
               <p className="mt-3 text-sm text-gray-600">
                 {waitsForGoods && inv.purchaseOrder ? <>If it has arrived, or the work is done, <Link href={`/purchase-orders/${inv.purchaseOrder.id}`} className="text-brand underline underline-offset-2">record that on the order</Link> and this is checked again by itself. </> : null}
                 {codes.has("SUPPLIER_NOT_ACTIVE") && <>It&apos;s checked again by itself if <Link href={`/suppliers/${inv.supplier.id}`} className="text-brand underline underline-offset-2">{inv.supplier.name}</Link> is approved. </>}
-                {codes.has("NO_SITE_ACCOUNT") && <>It&apos;s checked again by itself once <Link href={`${supplierHref}#sites`} className="text-brand underline underline-offset-2">their account is approved</Link>. </>}
+                {codes.has("NO_SITE_ACCOUNT") && <>It&apos;s checked again by itself once <Link href={`${supplierHref}?tab=sites`} className="text-brand underline underline-offset-2">their account is approved</Link>. </>}
                 {!admin && "Only an Admin can approve it as it is."}{admin && refused && `${refused}.`}
               </p>
               <div className="mt-4 flex flex-wrap items-start gap-2.5">
@@ -98,7 +98,7 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
               <p className="mt-1 text-sm text-gray-600">Pay it from your bank or accounts system, then record it here. Ocriwa doesn&apos;t move money.</p>
               {inv.supplier.status !== "ACTIVE" && <p className="mt-2 text-sm font-medium text-red-700">{inv.supplier.name} is no longer an approved supplier. Check before paying.</p>}
               {notes.length > 0 && <ul className="mt-3 space-y-2">{notes.map((n, k) => <li key={k} className="break-words text-sm text-amber-900">{n.message}</li>)}</ul>}
-              {to.kind === "hold" ? <p className="mt-3 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900">Don&apos;t pay it yet. {holdText(to)} <Link href={`${supplierHref}#sites`} className="font-medium underline underline-offset-2">Open their sites</Link></p> : (
+              {to.kind === "hold" ? <p className="mt-3 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900">Don&apos;t pay it yet. {holdText(to)} <Link href={`${supplierHref}?tab=sites`} className="font-medium underline underline-offset-2">Open their sites</Link></p> : (
                 <>
                   {to.kind === "account" ? <PayTo id={inv.id} text={to.account.text} whose={to.site ? `${to.site}'s own account` : "the supplier's own account"} open={inv.supplier.status === "ACTIVE"} /> : <p className="mt-3 text-sm text-gray-600">Their bank account isn&apos;t on file here, so use the one in your accounts system.</p>}
                   {to.kind === "account" && to.waiting && <p className="mt-2 text-sm text-amber-900">Someone has entered a new account for {to.site}. Until it&apos;s approved, this is still the one to pay.</p>}

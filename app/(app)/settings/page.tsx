@@ -17,7 +17,7 @@ import { Questions, type Question } from "@/components/settings/Questions";
 import { Rules } from "@/components/settings/Rules";
 import { Head } from "@/components/settings/parts";
 import { chartsFor } from "@/lib/account-codes-server";
-import { plainLabel } from "@/lib/account-codes";
+import { isCentre, plainLabel } from "@/lib/account-codes";
 import { RULE_KINDS, RULE_MODULES, type RuleKind } from "@/lib/approval-rule-schema";
 import { readReviewers } from "@/lib/code-reviewers";
 import { codeValue, FIXED, readConditions } from "@/lib/rule-conditions";
@@ -79,7 +79,7 @@ async function GeneralTab({ org }: { org: Workspace }) {
   return (
     <section>
       <Head title="General" />
-      <WorkspaceForm name={org.name} reminderDays={Math.max(1, Math.round(org.approvalReminderHours / 24))} escalationDays={Math.max(1, Math.round(org.approvalEscalationHours / 24))} />
+      <WorkspaceForm name={org.name} currency={org.reportingCurrency} reminderDays={Math.max(1, Math.round(org.approvalReminderHours / 24))} escalationDays={Math.max(1, Math.round(org.approvalEscalationHours / 24))} />
       <h2 className="mb-3 mt-10 text-lg font-semibold text-gray-900">Your plan</h2>
       <dl className="divide-y divide-gray-100 rounded-xl border border-gray-200 bg-white">{facts.map(f => <div key={f.k} className="px-5 py-3 text-sm sm:flex sm:gap-6"><dt className="w-32 shrink-0 text-gray-600">{f.k}</dt><dd className="min-w-0 break-words text-gray-900">{f.v}</dd></div>)}</dl>
       <p className="mt-3 text-sm text-gray-600">To change your plan or add seats, write to info@veltriance.com.</p>
@@ -126,6 +126,7 @@ async function RulesTab({ org, kind }: { org: Workspace; kind?: string }) {
   const used = new Set(rules.flatMap(r => readConditions(r.conditions)?.filter(c => c.field === "currency").flatMap(c => c.values) ?? []));
   const plain = (all: string[]) => [...new Set(all.filter(Boolean))].map(v => ({ value: v, label: v }));
   const choices: Choices = {
+    charts: charts.map(c => ({ id: c.id, name: c.name, parts: c.parts.filter(p => p.options.length > 0).map(p => ({ position: p.position, name: p.name, centre: isCentre(p), options: p.options.map(o => ({ code: o.code, label: plainLabel(o) })) })) })),
     supplier: suppliers.map(s => ({ value: s.id, label: s.name })), chart: charts.map(c => ({ value: c.id, label: c.name })),
     code: charts.flatMap(c => c.parts.flatMap(p => p.options.map(o => ({ value: codeValue(c.id, p.position, o.code), label: `${o.code} ${plainLabel(o)} (${p.name}${charts.length > 1 ? `, ${c.name}` : ""})` })))),
     costCenter: plain(lists[2]), category: plain(lists[0]), department: plain([...lists[1], ...users.map(u => u.department!)]), requester: team.people.filter(p => p.here).map(p => ({ value: p.id, label: p.name })),

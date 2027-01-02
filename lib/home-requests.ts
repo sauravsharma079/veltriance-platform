@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { awardsFor } from "@/lib/request-awards";
+import { convert, type Rates } from "@/lib/rates";
 import { ORDERED, priceNow } from "@/lib/request-amount";
 import { contractNews } from "@/lib/request-contract";
 import { journey, type JourneyItem } from "@/lib/requisition-journey";
@@ -30,7 +31,7 @@ export function stretchesOf(items: JourneyItem[]): Stretch[] {
 export const stepNow = (items: JourneyItem[]) => items.find(i => i.state === "stopped") ?? items.find(i => i.state === "now") ?? items.findLast(i => i.state === "done") ?? items[0];
 
 /** The newest requests for the home page: someone's own, or for the buying team everyone's when they have none themselves. */
-export async function homeRequests(organizationId: string, me: string, buyer: boolean, take = 5): Promise<{ own: boolean; rows: HomeRequest[] }> {
+export async function homeRequests(organizationId: string, me: string, buyer: boolean, show: { currency: string; rates: Rates }, take = 5): Promise<{ own: boolean; rows: HomeRequest[] }> {
   const load = (requestorId?: string) => prisma.requisition.findMany({
     where: { organizationId, ...(requestorId && { requestorId }) }, orderBy: { createdAt: "desc" }, take,
     include: {
@@ -46,9 +47,9 @@ export async function homeRequests(organizationId: string, me: string, buyer: bo
     events.length ? prisma.sourcingEvent.findMany({ where: { organizationId, id: { in: events } }, select: { id: true, status: true, deadline: true, invites: { select: { status: true } } } }) : [],
   ]);
   return { own, rows: list.map((r, n) => {
-    const award = awards.get(r.id) ?? null, e = quotes.find(q => q.id === r.sourcingEventId), price = priceNow(r, award);
+    const award = awards.get(r.id) ?? null, e = quotes.find(q => q.id === r.sourcingEventId), price = priceNow(r, award), shown = convert(price.amount, price.currency, show.currency, show.rates);
     const items = journey({ ...r, approvalSteps: withAsked(r.approvalSteps, here, { id: r.requestorId, name: r.requestor.name }), suppliers: suppliersOn([...r.lineItems, ...r.purchaseOrders]), award, contract: contracts[n], quotes: e && { status: e.status, asked: e.invites.length, received: e.invites.filter(i => i.status === "SUBMITTED").length, due: e.deadline } }, { orders: false, sourcing: false });
     const at = stepNow(items);
-    return { id: r.id, number: r.requisitionNumber, title: r.title, category: r.category, requester: r.requestor.name, at: r.submittedAt ?? r.createdAt, amount: price.amount, currency: price.currency, now: at.title, detail: at.detail ?? null, holder: at.state === "now" ? at.holder?.name ?? null : null, state: at.state, stretches: stretchesOf(items) };
+    return { id: r.id, number: r.requisitionNumber, title: r.title, category: r.category, requester: r.requestor.name, at: r.submittedAt ?? r.createdAt, amount: shown ?? price.amount, currency: shown === null ? price.currency : show.currency, now: at.title, detail: at.detail ?? null, holder: at.state === "now" ? at.holder?.name ?? null : null, state: at.state, stretches: stretchesOf(items) };
   }) };
 }

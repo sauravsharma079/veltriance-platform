@@ -58,7 +58,7 @@ test("what stands out: only what the records support", () => {
   assert.deepEqual(b.map(f => f.text), ["C is 12% over budget", "B has used 100% of its budget", "1 delivery is late, worth ₹2L"]);
 });
 test("small pieces", () => {
-  assert.equal(mainCurrency(["USD", "INR", "INR"]), "INR"); assert.equal(mainCurrency([]), "INR");
+  assert.equal(mainCurrency(["USD", "INR", "INR"]), "INR"); assert.equal(mainCurrency([]), "USD");
   assert.equal(needsLine(["Approve", "Send", "Approve", "Decide"]), "2 to approve, 1 to send and 1 to decide");
   assert.deepEqual(axis(55), [0, 20, 40, 60]); assert.deepEqual(axis(0), [0]);
   for (const n of [1, 7, 99, 1234, 27500000]) { const a = axis(n); assert.ok(a.at(-1)! >= n && a.length <= 6 && a.length >= 3); }
