@@ -7,7 +7,7 @@ import { getCurrentOrganization } from "@/lib/tenant";
 import { resolveReadActor } from "@/lib/api-auth";
 import { logAudit } from "@/lib/audit";
 import { failed } from "@/lib/api-error";
-import { notNow, siteRefusal, SOURCE } from "@/lib/catalog-sites";
+import { notNow, siteRefusal, SOURCE, withCatalogSupplier } from "@/lib/catalog-sites";
 import { problem } from "@/lib/errors";
 
 async function requireAdmin() {
@@ -55,7 +55,7 @@ export async function GET(req: NextRequest) {
         : CATALOG_SELECT,
       orderBy: { createdAt: "desc" },
     });
-    return NextResponse.json({ catalogs: catalogs.map(({ items, ...c }: (typeof catalogs)[number] & { items?: Parameters<typeof notNow>[0][] }) => ({ ...shown(c), ...(items && { items: items.map(shown) }) })) });
+    return NextResponse.json({ catalogs: catalogs.map(({ items, ...c }: (typeof catalogs)[number] & { items?: (Parameters<typeof notNow>[0] & { supplierId: string | null })[] }) => ({ ...shown(c), ...(items && { items: items.map(i => shown(withCatalogSupplier(i, c))) }) })) });
   } catch (e) { return failed("catalogs GET", e); }
 }
 

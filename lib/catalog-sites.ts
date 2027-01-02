@@ -12,6 +12,8 @@ type Source = { supplier: { name: string; status: string } | null; site: { name:
 /** Pure: why something can't be ordered at the moment, or null. */
 export const notNow = ({ supplier: s, site }: Source): string | null =>
   s && (s.status === "BLOCKED" || s.status === "INACTIVE") ? `${s.name} isn't ordered from at the moment` : !site ? null : !site.active ? `${site.name} isn't ordered from any more` : !site.takesOrders ? `${site.name} doesn't take orders` : null;
+/** An item with no supplier of its own comes from its catalog's supplier, when the catalog names one. Pure. */
+export const withCatalogSupplier = <I extends { supplierId: string | null; supplier: unknown }, S>(item: I, catalog: { supplierId: string | null; supplier: S }) => (item.supplierId || !catalog.supplierId ? item : { ...item, supplierId: catalog.supplierId, supplier: catalog.supplier as unknown as I["supplier"] });
 /** The same as a filter. */
 export const ORDERABLE: { AND: Prisma.CatalogItemWhereInput[] } = { AND: [{ OR: [{ supplierId: null }, { supplier: { status: { in: ["ACTIVE", "PENDING_APPROVAL"] } } }] }, { OR: [{ siteId: null }, { site: { active: true, takesOrders: true } }] }] };
 

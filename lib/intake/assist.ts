@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Organization } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { notNow, ORDERABLE, SOURCE } from "@/lib/catalog-sites";
+import { notNow, ORDERABLE, SOURCE, withCatalogSupplier } from "@/lib/catalog-sites";
 import { withSite } from "@/lib/supplier-sites";
 import { llmConfigured, llmJson } from "@/lib/agents/llm";
 import { plainLabel } from "@/lib/account-codes";
@@ -56,7 +56,7 @@ export async function workspaceCurrency(organizationId: string): Promise<string>
 async function catalogFor(organizationId: string, d: Draft): Promise<Record<number, Option[]>> {
   const open = d.lines.map((l, i) => ({ l, i })).filter(({ l, i }) => l.unitPrice == null && !d.skipped.includes(`catalog:${i}`));
   if (open.length === 0) return {};
-  const items = await prisma.catalogItem.findMany({ where: { active: true, catalog: { organizationId, status: "ACTIVE", type: "HOSTED" }, OR: [{ supplierId: null }, { supplier: { status: "ACTIVE" } }], AND: [...ORDERABLE.AND] }, select: { id: true, name: true, description: true, unitPrice: true, currency: true, supplier: { select: { name: true } }, site: { select: { name: true } } }, take: 5000 });
+  const items = await prisma.catalogItem.findMany({ where: { active: true, catalog: { organizationId, status: "ACTIVE", type: "HOSTED" }, OR: [{ supplierId: null }, { supplier: { status: "ACTIVE" } }], AND: [...ORDERABLE.AND] }, select: { id: true, name: true, description: true, unitPrice: true, currency: true, supplierId: true, supplier: { select: { name: true } }, site: { select: { name: true } }, catalog: { select: { supplierId: true, supplier: { select: { name: true } } } } }, take: 5000 }).then(all => all.map(i => withCatalogSupplier(i, i.catalog)));
   const words = items.map(x => ({ x, name: significantWords(x.name), all: significantWords(`${x.name} ${x.description ?? ""}`) }));
   // Prices in another currency would be added up as if they were the same, so they're only offered when nothing is priced yet.
   const fits = (c: string) => c === d.currency || d.lines.every(l => l.unitPrice == null);
@@ -183,7 +183,7 @@ export async function assist(org: Organization, profile: Profile, turn: Turn): P
     if (kind === "skip") d = skipAsk(d, field);
     else if (kind === "change") d = reopen(d, field);
     else if (field.startsWith("catalog:") && d.lines[i]) {
-      const item = await prisma.catalogItem.findFirst({ where: { id: value, active: true, catalog: { organizationId: org.id, status: "ACTIVE" } }, include: { supplier: { select: { id: true, name: true, status: true } }, site: SOURCE.site } });
+      const who = { select: { id: true, name: true, status: true } }, found = await prisma.catalogItem.findFirst({ where: { id: value, active: true, catalog: { organizationId: org.id, status: "ACTIVE" } }, include: { supplier: who, site: SOURCE.site, catalog: { select: { supplierId: true, supplier: who } } } }), item = found && withCatalogSupplier(found, found.catalog);
       if (!item || notNow(item)) notes.push("That's no longer in the catalogue.");
       else {
         const from = item.supplier?.status === "ACTIVE" ? item.supplier : null, service = item.itemType === "SERVICES";

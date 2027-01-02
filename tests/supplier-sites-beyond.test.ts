@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { guideFor } from "@/lib/assistant/guide";
 import { topicIn, understand } from "@/lib/assistant/understand";
-import { notNow, siteNamed } from "@/lib/catalog-sites";
+import { notNow, siteNamed, withCatalogSupplier } from "@/lib/catalog-sites";
 import { buildSupplierPayload, fingerprint } from "@/lib/erp/sync";
 import { asRequest, emptyDraft, putLine, reopen } from "@/lib/intake/draft";
 import { ALL_MODULES } from "@/lib/license-catalog";
@@ -78,4 +78,9 @@ test("how-tos about sites don't take over the ones about suppliers", () => {
   assert.equal(g("how do I approve a bank account for a site"), "How do I approve a site's bank account?"); assert.equal(g("how do I approve a supplier"), "How do I approve or block a supplier?");
   assert.equal(g("how do I change a supplier's bank details"), "How do I change a supplier's bank account?"); assert.equal(g("how do I change the account a site is paid into"), "How do I give a site its own bank account?");
   assert.equal(g("how do I edit a supplier's website"), undefined); assert.equal(g("how do I order from a supplier"), undefined); assert.equal(g("how do I add a site", "REQUESTOR"), undefined);
+});
+
+test("an item with no supplier of its own comes from its catalog's supplier", () => {
+  const nova = { supplierId: "n", supplier: { name: "Nova" } }, none = { supplierId: null, supplier: null };
+  assert.deepEqual(withCatalogSupplier(none, nova), nova); assert.deepEqual(withCatalogSupplier(nova, { supplierId: "x", supplier: { name: "Other" } }), nova); assert.deepEqual(withCatalogSupplier(none, none), none);
 });
