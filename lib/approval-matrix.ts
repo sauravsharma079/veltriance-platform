@@ -1,6 +1,7 @@
 import { ApprovalStepType, RequisitionStatus } from "@prisma/client";
 import { arrange, branchesOf, inTurn } from "@/lib/approval-branches";
 import { RULE_MODULES } from "@/lib/approval-rule-schema";
+import { defaultSteps } from "@/lib/default-route";
 import { prisma } from "@/lib/prisma";
 import { peopleIn } from "@/lib/request-rules";
 import { applies, noFacts, type Facts } from "@/lib/rule-conditions";
@@ -34,17 +35,13 @@ export type ApprovalStepDef = {
  * configurable ApprovalRules in priority order.
  *
  * Rules are evaluated in ascending priority order; the first rule whose
- * conditions ALL match is used. If no rule matches, we fall back to the
- * hardcoded defaults so the system never silently swallows a requisition.
- *
- * HARDCODED FALLBACK (shown when no rules exist yet):
- *   < $5,000   → Manager
- *   $5k–$25k   → Manager + Director
- *   ≥ $25,000  → Procurement + Finance
+ * conditions ALL match is used. If no rule matches, the route in
+ * lib/default-route.ts is used, so no request is ever left without an approver.
  */
 export async function resolveApprovalSteps(
   organizationId: string,
   amount: number,
+  currency: string,
   category?: string | null,
   department?: string | null,
   /** Everything else a rule can look at. Without it, only rules about the amount, category and department can fit. */
@@ -77,24 +74,7 @@ export async function resolveApprovalSteps(
     }
   }
 
-  // ── Hardcoded fallback (used when no rules are configured) ──────────────
-  return getHardcodedSteps(amount);
-}
-
-function getHardcodedSteps(amount: number): ApprovalStepDef[] {
-  if (amount < 5000) {
-    return [{ stepType: ApprovalStepType.MANAGER, stepLabel: null, sequence: 1, assignedUserId: null, approverUserIds: [], approverMode: "ANY" }];
-  }
-  if (amount < 25000) {
-    return [
-      { stepType: ApprovalStepType.MANAGER, stepLabel: null, sequence: 1, assignedUserId: null, approverUserIds: [], approverMode: "ANY" },
-      { stepType: ApprovalStepType.DIRECTOR, stepLabel: null, sequence: 2, assignedUserId: null, approverUserIds: [], approverMode: "ANY" },
-    ];
-  }
-  return [
-    { stepType: ApprovalStepType.PROCUREMENT, stepLabel: null, sequence: 1, assignedUserId: null, approverUserIds: [], approverMode: "ANY" },
-    { stepType: ApprovalStepType.FINANCE, stepLabel: null, sequence: 2, assignedUserId: null, approverUserIds: [], approverMode: "ANY" },
-  ];
+  return defaultSteps(amount, currency);
 }
 
 /** Who decides a step nobody is named on. */

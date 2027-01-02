@@ -4,7 +4,7 @@ import { AccountCodeSection } from "@/components/AccountCodeSection";
 import { ActivityLog } from "@/components/ActivityLog";
 import { chartsFor } from "@/lib/account-codes-server";
 import { Facts, Heading, Panel, Progress } from "@/components/RecordPage";
-import { DecisionForm, SubmitDraft } from "@/components/RequisitionActions";
+import { CancelDraft, ContractChoice, DecisionForm, SubmitDraft, TakeBack } from "@/components/RequisitionActions";
 import { AddFile, RemoveFile } from "@/components/RequestFiles";
 import { OrderStatusPill, RequisitionStatusPill } from "@/components/StatusPill";
 import { SupplierTable } from "@/components/SupplierTable";
@@ -23,10 +23,15 @@ import { prisma } from "@/lib/prisma";
 import { boughtAs, priceNow } from "@/lib/request-amount";
 import { awardsFor } from "@/lib/request-awards";
 import { contractNews } from "@/lib/request-contract";
+import { contractOpen } from "@/lib/request-contract-choice";
+import { canDrop, canTakeBack } from "@/lib/requisition-withdraw";
+import { bookedRows } from "@/lib/account-codes";
+import { contractOnlyForServices } from "@/lib/part-quotes";
 import { fileRights } from "@/lib/request-files";
 import { canDecide, canSeeRequisition, currentStage, stepFor } from "@/lib/requisition-access";
 import { headline, journey, STAGE } from "@/lib/requisition-journey";
 import { IN_APPROVAL } from "@/lib/requisition-status";
+import { peopleHere, withAsked } from "@/lib/step-people";
 import { spell, timing, usualTimes } from "@/lib/step-times";
 import { RequestSite } from "@/components/SitePick";
 import { withSite, type SiteChoice } from "@/lib/supplier-sites";
@@ -46,7 +51,7 @@ export default async function RequisitionPage({ params, searchParams }: { params
         requestor: { select: { name: true, department: true } },
         lineItems: { include: { supplier: { select: { id: true, name: true, status: true, riskLevel: true, portalInvitedAt: true, portalSubmittedAt: true, approvedAt: true } }, site: { select: { id: true, name: true } } }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
         approvalSteps: { include: { approver: { select: { name: true } } }, orderBy: { sequence: "asc" } },
-        purchaseOrders: { select: { id: true, supplierId: true, approvedTotal: true, poNumber: true, status: true, expectedDelivery: true, totalAmount: true, taxAmount: true, currency: true, changes: WITH_APPROVAL.changes, supplier: { select: { id: true, name: true, status: true, portalInvitedAt: true, portalSubmittedAt: true, approvedAt: true } }, site: { select: { name: true } }, lineItems: { orderBy: LINE_ORDER, select: { description: true, quantity: true, unit: true, pricingType: true, unitPrice: true, lineTotal: true } }, _count: { select: { lineItems: true } } }, orderBy: { createdAt: "asc" } },
+        purchaseOrders: { select: { id: true, supplierId: true, approvedTotal: true, poNumber: true, status: true, expectedDelivery: true, totalAmount: true, taxAmount: true, currency: true, changes: WITH_APPROVAL.changes, supplier: { select: { id: true, name: true, status: true, portalInvitedAt: true, portalSubmittedAt: true, approvedAt: true } }, site: { select: { name: true } }, lineItems: { orderBy: LINE_ORDER, select: { itemType: true, description: true, quantity: true, unit: true, pricingType: true, unitPrice: true, lineTotal: true } }, _count: { select: { lineItems: true } } }, orderBy: { createdAt: "asc" } },
         watchers: { select: { userId: true, why: true, user: { select: { name: true } } }, orderBy: { createdAt: "asc" } },
         _count: { select: { lineItems: true, attachments: true } },
       },
@@ -66,12 +71,13 @@ export default async function RequisitionPage({ params, searchParams }: { params
   const tab = tabs.find(([k]) => k === wanted)?.[0] ?? "overview";
   const mine = deciding && !alone ? stepFor(currentStage(req.approvalSteps), profile, req.requestorId, covering) : null;
 
-  const [charts, facts, awards, contract, event] = await Promise.all([
+  const [here, charts, facts, awards, contract, event] = await Promise.all([
+    peopleHere(organization.id),
     chartsFor(organization.id, true),
     deciding ? decisionFacts(req, organization) : [],
     awardsFor(organization.id, [req]),
     contractNews(organization.id, req),
-    req.sourcingEventId && req.purchaseOrders.length === 0 ? prisma.sourcingEvent.findFirst({ where: { id: req.sourcingEventId, organizationId: organization.id }, select: { status: true, deadline: true, invites: { select: { status: true } } } }) : null,
+    req.sourcingEventId && req.status === "APPROVED" ? prisma.sourcingEvent.findFirst({ where: { id: req.sourcingEventId, organizationId: organization.id }, select: { status: true, deadline: true, invites: { select: { status: true } } } }) : null,
   ]);
   // What was ordered, or the quote that was chosen, once there is one. Until then, what was asked for.
   const award = awards.get(req.id) ?? null, price = priceNow(req, award), approved = Number(req.totalAmount);
@@ -104,7 +110,9 @@ export default async function RequisitionPage({ params, searchParams }: { params
   const newSupplier = req.status === "DRAFT" ? newSupplierOn(req.customFieldAnswers) : null;
   const why = [req.businessJustification, req.description].filter((x, i, a) => x && a.indexOf(x) === i);
   const total = price.amount, tax = price.tax, subtotal = total - tax;
-  const items = journey({ ...req, suppliers: suppliersOn([...req.lineItems, ...req.purchaseOrders]), award, contract, quotes: event && { status: event.status, asked: event.invites.length, received: event.invites.filter(i => i.status === "SUBMITTED").length, due: event.deadline } }, { orders: buyer, sourcing: buyer && hasModule(organization, "SOURCING") });
+  const quotes = event && { status: event.status, asked: event.invites.length, received: event.invites.filter(i => i.status === "SUBMITTED").length, due: event.deadline };
+  const told = { ...req, approvalSteps: withAsked(req.approvalSteps, here, { id: req.requestorId, name: req.requestor.name }), award, contract, quotes };
+  const items = journey({ ...told, suppliers: suppliersOn([...req.lineItems, ...req.purchaseOrders]) }, { orders: buyer, sourcing: buyer && hasModule(organization, "SOURCING") });
 
   // Only while it's being approved: how long these steps take here, from the last half year.
   const past = tab === "overview" && inApproval ? await prisma.requisition.findMany({
@@ -118,9 +126,10 @@ export default async function RequisitionPage({ params, searchParams }: { params
   const at = (key: string) => `/requisitions/${req.id}${key === "overview" ? "" : `?tab=${key}`}`;
   const count: Record<string, number> = { documents: req._count.attachments + live.filter(p => p.status !== "DRAFT").length };
   const names = [...new Set([...live.map(p => p.supplier && withSite(p.supplier.name, p.site)), award?.supplier, ...req.lineItems.map(l => l.supplier && !live.some(p => p.supplierId === l.supplierId) && l.supplier.name !== award?.supplier && withSite(l.supplier.name, l.site)), newSupplier?.name].filter((n): n is string => !!n))];
+  const booked = bookedRows(charts, req.lineItems, req.chartOfAccountId);
   const glance = ([
     ["Asked for by", `${req.requestor.name}${req.requestor.department ? `, ${req.requestor.department}` : ""}`], ["Supplier", names.join(", ") || "Not chosen yet"], ["Category", req.category],
-    ["Needed by", req.requiredDate && day(req.requiredDate)], [kindOf(req.lineItems) === "services" ? "Where" : "Deliver to", req.deliveryLocation], ["Cost centre", req.costCenter], ["Kept informed", req.watchers.map(w => w.user.name).join(", ")],
+    ["Needed by", req.requiredDate && day(req.requiredDate)], [kindOf(req.lineItems) === "services" ? "Where" : "Deliver to", req.deliveryLocation], ...booked.rows, ["Cost centre", booked.centre ? null : req.costCenter], ["Kept informed", req.watchers.map(w => w.user.name).join(", ")],
   ] as [string, string | null][]).filter(([, v]) => v);
   const totalText = total > 0 ? money(total, price.currency) : "No price yet";
 
@@ -130,7 +139,7 @@ export default async function RequisitionPage({ params, searchParams }: { params
         <div className="min-w-0 max-w-3xl">
           <div className="flex flex-wrap items-center gap-2.5"><RequisitionStatusPill status={req.status} /><span className="text-sm text-gray-500">{req.requisitionNumber}</span></div>
           <h1 className="mt-2 break-words text-2xl font-semibold text-gray-900">{req.title}</h1>
-          <p className="mt-1 text-sm text-gray-600">{headline({ ...req, award, contract })}</p>
+          <p className="mt-1 text-sm text-gray-600">{headline(told)}</p>
         </div>
         <div className="sm:text-right">
           <p className="text-2xl font-semibold text-gray-900">{totalText}</p>
@@ -168,7 +177,10 @@ export default async function RequisitionPage({ params, searchParams }: { params
                   <p className="mt-1 text-sm text-gray-600">Check the items below. Nobody is asked to approve anything until you submit.</p>
                   {newSupplier && <p className="mt-2 text-sm text-gray-600">{newSupplier.name} is a new supplier. Their onboarding starts when you submit.</p>}
                   <SubmitDraft requisitionId={req.id} />
-                  {own && <Link href={`/intake/form?draft=${req.id}`} className="mt-3 inline-block text-sm font-medium text-brand underline-offset-2 hover:underline">Change it first</Link>}
+                  <div className="mt-3 flex flex-wrap gap-x-6 gap-y-3">
+                    {own && <Link href={`/intake/form?draft=${req.id}`} className="text-sm font-medium text-brand underline-offset-2 hover:underline">Change it first</Link>}
+                    {canDrop(req, profile) && <CancelDraft requisitionId={req.id} />}
+                  </div>
                 </Panel>
               )}
               {own && (req.status === "REJECTED" || (req.purchaseOrders.length > 0 && req.purchaseOrders.every(p => p.status === "CANCELLED"))) && (
@@ -194,6 +206,18 @@ export default async function RequisitionPage({ params, searchParams }: { params
             <aside className="space-y-10">
               {(deciding || req.status === "DRAFT") && <section className="md:hidden"><Heading>Progress</Heading><Progress items={items} /></section>}
               <section><Heading>At a glance</Heading><dl className="mt-3 space-y-3">{glance.map(([k, v]) => <div key={k}><dt className="text-sm text-gray-500">{k}</dt><dd className="mt-0.5 break-words text-sm text-gray-900">{v}</dd></div>)}</dl></section>
+              {buyer && hasModule(organization, "CONTRACTS") && contractOpen(req) && (
+                <section><Heading>Contract</Heading>
+                  <p className="mt-2 text-sm text-gray-600">{req.requireContract ? (contractOnlyForServices(req.customFieldAnswers) ? "The services on it are large enough to need a signed contract before they're ordered." : "Nothing is ordered until the supplier has a signed contract.") : "It can be ordered without a signed contract."}</p>
+                  <ContractChoice key={String(req.requireContract)} requisitionId={req.id} needed={req.requireContract} mayWaive={profile.role === "ADMIN"} />
+                </section>
+              )}
+              {canTakeBack(req, profile) && (
+                <section><Heading>{own ? "Need to change something?" : "Send it back"}</Heading>
+                  <p className="mt-2 text-sm text-gray-600">{own ? "Take it back while it's still waiting. It becomes a draft you can change, submit again or cancel." : `It becomes ${req.requestor.name}'s draft again. Once it's submitted, today's rules decide who approves it.`}</p>
+                  <TakeBack requisitionId={req.id} approved={req.approvalSteps.some(s => s.status === "APPROVED")} />
+                </section>
+              )}
             </aside>
           </div>
         </>

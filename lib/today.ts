@@ -1,4 +1,5 @@
-import type { LicenseModule, Prisma } from "@prisma/client";
+import { PART_QUOTED, partQuoted } from "@/lib/part-quotes";
+import { Prisma, type LicenseModule } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { approvalQueue } from "@/lib/approval-queue";
 import { changeApprovers } from "@/lib/order-change";
@@ -70,7 +71,7 @@ export async function getToday(user: { id: string; role: string; organizationId:
     when(buyer && has("SUPPLIER_RISK"), () => prisma.riskFinding.findMany({ where: { organizationId: org, status: { not: "CLOSED" }, dueDate: { lt: now } }, include: { supplier: { select: { name: true } } }, orderBy: { dueDate: "asc" }, take: 50 })),
     when(buyer && has("SUPPLIER_RISK"), () => prisma.riskException.findMany({ where: { organizationId: org, status: "PENDING", requestedById: { not: user.id } }, include: { supplier: { select: { name: true } } }, orderBy: { createdAt: "asc" }, take: 50 })),
     when(user.role !== "REQUESTOR", () => orderChangesFor(user)),
-    prisma.requisition.findMany({ where: { ...reqScope, OR: [{ status: { in: [...IN_APPROVAL] } }, { status: "APPROVED", purchaseOrders: { none: {} } }] }, select: { status: true, requireSourcing: true, sourcingEventId: true, totalAmount: true, currency: true, submittedAt: true, createdAt: true } }),
+    prisma.requisition.findMany({ where: { ...reqScope, OR: [{ status: { in: [...IN_APPROVAL] } }, { status: "APPROVED", purchaseOrders: { none: {} } }, { status: "APPROVED", customFieldAnswers: { path: [PART_QUOTED], not: Prisma.AnyNull } }] }, select: { status: true, customFieldAnswers: true, _count: { select: { purchaseOrders: true } }, requireSourcing: true, sourcingEventId: true, totalAmount: true, currency: true, submittedAt: true, createdAt: true } }),
     prisma.purchaseOrder.findMany({ where: { ...poScope, status: { in: ["DRAFT", "SENT", "ACKNOWLEDGED", "PARTIALLY_RECEIVED"] } }, select: { status: true, createdAt: true, issuedAt: true, expectedDelivery: true, ...WITH_APPROVAL } }),
     when(buyer && has("INVOICING"), () => prisma.invoice.findMany({ where: { organizationId: org, status: { in: ["RECEIVED", "MATCHED", "EXCEPTION", "APPROVED"] } }, select: { status: true, dueDate: true, totalAmount: true, currency: true, createdAt: true } })),
     prisma.purchaseOrder.findMany({ where: { ...poScope, status: { notIn: ["DRAFT", "CANCELLED"] }, createdAt: { gte: from } }, select: { totalAmount: true, currency: true, createdAt: true, requisition: { select: { category: true } }, supplier: { select: { id: true, name: true, category: true } } } }),
@@ -111,7 +112,8 @@ export async function getToday(user: { id: string; role: string; organizationId:
     value: rows.reduce((s, r) => (r.currency === currency ? s + Number(r.totalAmount) : s), 0),
     oldest: rows.length ? new Date(Math.min(...rows.map(r => r.at.getTime()))) : null,
   });
-  const reqAt = openReqs.map(r => ({ ...r, at: r.submittedAt ?? r.createdAt }));
+  // What was settled on a part-quoted request is an order already, and counted as one.
+  const reqAt = openReqs.map(r => ({ ...r, totalAmount: r.status === "APPROVED" && r._count.purchaseOrders > 0 ? partQuoted(r.customFieldAnswers) ?? r.totalAmount : r.totalAmount, at: r.submittedAt ?? r.createdAt }));
   const poAt = openPos.map(p => ({ ...p, at: p.issuedAt ?? p.createdAt }));
   const quoting = (r: { requireSourcing: boolean; sourcingEventId: string | null }) => r.requireSourcing || !!r.sourcingEventId;
   const stages = [

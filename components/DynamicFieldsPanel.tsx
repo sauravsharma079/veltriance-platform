@@ -22,9 +22,11 @@ type Props = {
   onChange: (answers: FieldAnswers) => void;
   /** null when the questions couldn't be loaded: some may be required, so the form mustn't go on without them. */
   onFieldsLoaded?: (fields: CustomFieldDef[] | null) => void;
+  /** What to put around the questions. Left out when there are none, so no empty box is shown. */
+  within?: (panel: React.ReactNode) => React.ReactNode;
 };
 
-export function DynamicFieldsPanel({ entity, category, answers, onChange, onFieldsLoaded }: Props) {
+export function DynamicFieldsPanel({ entity, category, answers, onChange, onFieldsLoaded, within = panel => panel }: Props) {
   const [fields, setFields] = useState<CustomFieldDef[]>([]);
   const [loading, setLoading] = useState(false);
   const [broken, setBroken] = useState(false);
@@ -32,30 +34,35 @@ export function DynamicFieldsPanel({ entity, category, answers, onChange, onFiel
 
   useEffect(() => {
     if (!category) { setFields([]); onFieldsLoaded?.([]); return; }
+    // Only the category chosen last counts, however late an earlier one answers.
+    let current = true;
     setLoading(true);
     request(`/api/admin/custom-fields?entity=${entity}&category=${encodeURIComponent(category)}&active=true`)
       .then(async r => {
+        if (!current) return;
         setBroken(!r.ok);
         if (!r.ok) { setFields([]); onFieldsLoaded?.(null); return; }
         const loaded = (await r.json()).fields ?? [];
+        if (!current) return;
         setFields(loaded);
         onFieldsLoaded?.(loaded);
       })
-      .finally(() => setLoading(false));
+      .finally(() => { if (current) setLoading(false); });
+    return () => { current = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entity, category, tries]);
 
   if (!category) return null;
-  if (loading) return <p className="text-xs text-gray-400">Loading additional fields…</p>;
+  if (loading && fields.length === 0) return null;
   // Asked again in place, so nothing already typed into the form is lost.
-  if (broken) return <p role="alert" className="text-sm text-red-700">Some questions for this category couldn&apos;t be loaded. <button type="button" onClick={() => setTries(n => n + 1)} className="font-medium underline">Try again</button></p>;
+  if (broken) return within(<p role="alert" className="text-sm text-red-700">Some questions for this category couldn&apos;t be loaded. <button type="button" onClick={() => setTries(n => n + 1)} className="font-medium underline">Try again</button></p>);
   if (fields.length === 0) return null;
 
   function set(key: string, value: string | number | boolean) {
     onChange({ ...answers, [key]: value });
   }
 
-  return (
+  return within(
     <div className="grid sm:grid-cols-2 gap-4">
       {fields.map(f => (
         <div key={f.id} className={f.fieldType === "TEXTAREA" ? "sm:col-span-2" : ""}>

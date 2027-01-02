@@ -6,11 +6,13 @@ import { Warn } from "@/components/IntakeAssistant";
 import { Confirm, Several, Tick, card } from "@/components/settings/parts";
 import { TonePill } from "@/components/StatusPill";
 import { useAction } from "@/components/useAction";
+import { DEFAULT_CONTRACT } from "@/lib/default-route";
+import { money } from "@/lib/format";
 import { POLICIES, POLICY_TYPES, policySentence, type PolicyParams, type PolicyType } from "@/lib/policy-words";
 
 export type Policy = { id: string; type: PolicyType; name: string; params: PolicyParams; active: boolean };
 type Shared = { categories: string[]; currency: string; contracts: boolean };
-type Props = Shared & { policies: Policy[]; canEdit: boolean; sourcing: boolean; preferred: number };
+type Props = Shared & { /** From how much services need a contract when there is no contract policy. */ services: number; policies: Policy[]; canEdit: boolean; sourcing: boolean; preferred: number };
 
 /** Reasons a policy that is switched on still wouldn't do anything. */
 function idle(p: Policy, o: Props): string | null {
@@ -27,6 +29,7 @@ export function Policies(props: Props) {
   const missing = (type: PolicyType) => type === "REQUIRE_SOURCING" && !props.sourcing ? "Sourcing" : type === "REQUIRE_CONTRACT" && !props.contracts ? "Contracts" : null;
   const [open, setOpen] = useState<string | null>(null);
   const { run, error, busy } = useAction();
+  const from = money(props.services, props.currency);
   return (
     <div className="space-y-6">
       {POLICY_TYPES.map(type => {
@@ -39,6 +42,12 @@ export function Policies(props: Props) {
             </div>
             {missing(type) && mine.length === 0 && <p className="border-t border-gray-100 px-5 py-4 text-sm text-gray-600">Your plan doesn&apos;t include {missing(type)}, which this needs.</p>}
             {open === type && <div className="border-t border-gray-100 px-5 pb-5 pt-1"><PolicyForm type={type} {...props} onClose={() => setOpen(null)} /></div>}
+            {type === "REQUIRE_CONTRACT" && mine.length === 0 && !missing(type) && open !== type && (
+              <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2 border-t border-gray-100 px-5 py-4">
+                <div className="min-w-0 flex-1 basis-72 text-sm"><p className="font-medium text-gray-900">Services of {from} or more need a signed contract before they&apos;re ordered.</p><p className="mt-0.5 text-gray-600">This is how every workspace starts. Goods on the same request don&apos;t wait for it. Adding a policy of your own replaces it.</p><Err>{error}</Err></div>
+                {canEdit && <button disabled={busy} onClick={() => run("off", { url: "/api/policies", body: { type, name: DEFAULT_CONTRACT, active: false, params: { currency: props.currency, minAmount: props.services, categories: [] } } })} className={textButton}>Switch off</button>}
+              </div>
+            )}
             {mine.length > 0 && (
               <ul className="divide-y divide-gray-100 border-t border-gray-100">
                 {mine.map(p => {
@@ -53,6 +62,7 @@ export function Policies(props: Props) {
                         {canEdit && <button onClick={() => setOpen(open === p.id ? null : p.id)} aria-expanded={open === p.id} aria-label={`Change: ${p.name}`} className={textButton}>{open === p.id ? "Close" : "Change"}</button>}
                       </div>
                       {why && <div className="mt-2"><Warn as="p">{why}</Warn></div>}
+                      {!p.active && p.name === DEFAULT_CONTRACT && <p className="mt-1 text-sm text-gray-600">While this is off, no request needs a contract. Switched on, it covers goods too. Delete it to go back to services only.</p>}
                       {open === p.id && <div className="mt-4 border-t border-gray-100 pt-1"><PolicyForm type={type} policy={p} {...props} onClose={() => setOpen(null)} />
                         <Err>{error}</Err>
                         <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-gray-100 pt-4">

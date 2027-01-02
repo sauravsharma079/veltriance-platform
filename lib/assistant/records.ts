@@ -24,6 +24,7 @@ import { headline, journey, type JourneyItem } from "@/lib/requisition-journey";
 import { IN_APPROVAL, REQUISITION_STATUS } from "@/lib/requisition-status";
 import { suppliersOn } from "@/lib/decision-facts";
 import { EVENT_TYPE_OPTIONS, SOURCING_STATUS, sourcingHeadline, sourcingJourney } from "@/lib/sourcing-rules";
+import { peopleHere, withAsked } from "@/lib/step-people";
 import { supplierHeadline, supplierJourney } from "@/lib/supplier-journey";
 import { payBook } from "@/lib/payee";
 import { holdText } from "@/lib/site-bank";
@@ -53,7 +54,7 @@ export async function requestScope(c: Ctx): Promise<Prisma.RequisitionWhereInput
 /** An Approver sees only the contracts they decide on or have decided. The same rule as approverMayView. */
 export const contractScope = (c: Ctx): Prisma.ContractWhereInput => ({ organizationId: c.org.id, ...(!c.buyer && { OR: [{ approverId: c.me.id }, { approvedById: c.me.id }, { status: "PENDING_APPROVAL" as const, approverId: null }] }) });
 
-export const REQUEST = { lineItems: { select: { itemType: true } }, watchers: { select: { userId: true } }, requestor: { select: { name: true } }, approvalSteps: { include: { approver: { select: { name: true } } }, orderBy: { sequence: "asc" } }, purchaseOrders: { select: { id: true, poNumber: true, status: true, expectedDelivery: true, ...ORDERED, changes: WITH_APPROVAL.changes, supplierId: true, supplier: { select: { name: true, status: true } }, lineItems: { orderBy: LINE_ORDER, select: { description: true, quantity: true, unit: true, pricingType: true, unitPrice: true, lineTotal: true } } }, orderBy: { createdAt: "asc" } }, _count: { select: { lineItems: true } } } as const satisfies Prisma.RequisitionInclude;
+export const REQUEST = { lineItems: { select: { itemType: true } }, watchers: { select: { userId: true } }, requestor: { select: { name: true } }, approvalSteps: { include: { approver: { select: { name: true } } }, orderBy: { sequence: "asc" } }, purchaseOrders: { select: { id: true, poNumber: true, status: true, expectedDelivery: true, ...ORDERED, changes: WITH_APPROVAL.changes, supplierId: true, supplier: { select: { name: true, status: true } }, lineItems: { orderBy: LINE_ORDER, select: { itemType: true, description: true, quantity: true, unit: true, pricingType: true, unitPrice: true, lineTotal: true } } }, orderBy: { createdAt: "asc" } }, _count: { select: { lineItems: true } } } as const satisfies Prisma.RequisitionInclude;
 
 async function request(c: Ctx, where: Prisma.RequisitionWhereInput): Promise<Found | null> {
   if (access("requests", c.who) !== "yes") return null;
@@ -61,7 +62,7 @@ async function request(c: Ctx, where: Prisma.RequisitionWhereInput): Promise<Fou
   const covering = await activeDelegators(c.me.id);
   if (!r || !canSeeRequisition(r, c.me, covering)) return null;
   const own = r.requestorId === c.me.id, waiting = (IN_APPROVAL as readonly string[]).includes(r.status), mine = waiting && canDecide(r, c.me, covering), suppliers = suppliersOn(r.lineItems);
-  const award = (await awardsFor(c.org.id, [r])).get(r.id), price = priceNow(r, award), told = { ...r, suppliers, award, contract: await contractNews(c.org.id, r) };
+  const award = (await awardsFor(c.org.id, [r])).get(r.id), price = priceNow(r, award), told = { ...r, approvalSteps: withAsked(r.approvalSteps, await peopleHere(c.org.id), { id: r.requestorId, name: r.requestor.name }), suppliers, award, contract: await contractNews(c.org.id, r) };
   const live = r.purchaseOrders.filter(p => p.status !== "CANCELLED"), chosen = [...new Set(price.from === "quote" ? [award!.supplier] : live.map(p => p.supplier?.name).filter((n): n is string => !!n))];
   const bought = boughtAs(r.lineItems, price.from === "orders" ? live.flatMap(p => p.lineItems) : price.from === "quote" ? award!.lines : []);
   const j = journey(told, { orders: c.buyer, sourcing: c.buyer && has(c, "SOURCING") }), since = r.submittedAt ?? r.createdAt;

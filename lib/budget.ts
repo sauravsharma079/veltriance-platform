@@ -1,4 +1,5 @@
-import type { Budget } from "@prisma/client";
+import { Prisma, type Budget } from "@prisma/client";
+import { PART_QUOTED, partQuoted } from "@/lib/part-quotes";
 import { prisma } from "@/lib/prisma";
 
 // Budgets are checked against what is already COMMITTED, computed live from requisitions and purchase
@@ -44,7 +45,12 @@ async function committedParts(b: Pick<Budget, "organizationId" | "startDate" | "
       _sum: { totalAmount: true },
     }),
   ]);
-  return { requested: Number(reqs._sum.totalAmount ?? 0), ordered: Number(pos._sum.totalAmount ?? 0) };
+  // Partly ordered, with the rest still out for quotes: what that rest was approved for is spoken for too.
+  const quoting = await prisma.requisition.findMany({
+    where: { organizationId: b.organizationId, status: "APPROVED", currency: b.currency, ...dims, purchaseOrders: { some: {} }, customFieldAnswers: { path: [PART_QUOTED], not: Prisma.AnyNull }, ...(excludeRequisitionId && { id: { not: excludeRequisitionId } }), submittedAt: { gte: b.startDate, lte: b.endDate } },
+    select: { customFieldAnswers: true },
+  });
+  return { requested: Number(reqs._sum.totalAmount ?? 0) + quoting.reduce((n, r) => n + (partQuoted(r.customFieldAnswers) ?? 0), 0), ordered: Number(pos._sum.totalAmount ?? 0) };
 }
 
 export type BudgetCheck = { budgetId: string; name: string; hardStop: boolean; verdict: BudgetVerdict };

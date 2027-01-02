@@ -19,6 +19,7 @@ import { suggestSite, type SiteChoice } from "@/lib/supplier-sites";
 import { HANDOVER, NextSteps, Warn } from "@/components/IntakeAssistant";
 import { isPast } from "@/lib/date-phrase";
 import type { Draft } from "@/lib/intake/draft";
+import { needsReason } from "@/lib/default-route";
 import { howMuch, kindOf } from "@/lib/lines";
 import { FIND_SUPPLIER, newSupplierOn } from "@/lib/intake/answers";
 import type { Preview } from "@/lib/intake/preview";
@@ -87,6 +88,7 @@ function IntakeForm() {
   const [choices, setChoices] = useState<Record<string, SiteChoice>>({});
   const siteOf = (l: LineItem) => { const c = choices[l.supplierId]; return c ? c.sites.find(s => s.id === l.siteId) ?? suggestSite(c.sites, { deliverTo: header.deliveryLocation, past: c.past })?.site : undefined; };
   const [categories, setCategories] = useState<LookupValue[]>([]);
+  const [departments, setDepartments] = useState<LookupValue[]>([]);
   const [costCenters, setCostCenters] = useState<LookupValue[]>([]);
   const [deliveryAddresses, setDeliveryAddresses] = useState<LookupValue[]>([]);
   const [units, setUnits] = useState<LookupValue[]>([]);
@@ -108,6 +110,7 @@ function IntakeForm() {
       .then(d => {
         const all: (LookupValue & { type: string })[] = d.lookups ?? [];
         setCategories(all.filter(l => l.type === "CATEGORY"));
+        setDepartments(all.filter(l => l.type === "DEPARTMENT"));
         setCostCenters(all.filter(l => l.type === "COST_CENTER"));
         setDeliveryAddresses(all.filter(l => l.type === "DELIVERY_ADDRESS"));
         setUnits(mergeUnits(all.filter(l => l.type === "UNIT_OF_MEASURE")));
@@ -121,7 +124,7 @@ function IntakeForm() {
     try { d = JSON.parse(sessionStorage.getItem(HANDOVER) ?? "null"); } catch { /* start empty */ }
     if (!d) return;
     const draft = d, s = d.supplier;
-    setHeader(h => ({ ...h, title: draft.title ?? "", category: draft.category ?? "", priority: draft.priority, currency: draft.currency, costCenter: draft.costCenter ?? "", deliveryLocation: draft.deliveryLocation ?? "", requiredDate: draft.requiredDate ?? "", businessJustification: draft.reason ?? "" }));
+    setHeader(h => ({ ...h, title: draft.title ?? "", category: draft.category ?? "", priority: draft.priority, currency: draft.currency, costCenter: draft.costCenter ?? "", deliveryLocation: draft.deliveryLocation ?? "", requiredDate: draft.requiredDate ?? "", businessJustification: draft.reason ?? "", ...(draft.department && { department: draft.department }) }));
     setCustomFieldAnswers(draft.answers);
     setChosenCode({ chartId: draft.chart || null, codes: draft.codes ?? {} });
     if (draft.lines.length) setLines(draft.lines.map(l => newLine({
@@ -180,6 +183,7 @@ function IntakeForm() {
   const kind = kindOf(lines.map(l => ({ itemType: l.service ? "SERVICES" : "GOODS" })));
   const nobody = lines.findIndex(l => !l.supplierId && !l.supplierSearch.trim() && !l.find);
   const itemsMissing = lines.map(lineProblem).find(Boolean) ?? (nobody < 0 ? null : `Choose a supplier${lines.length > 1 ? ` for item ${nobody + 1}` : ""}, or ask Procurement to find one`);
+  const vague = lines.find(l => l.service && l.find && !l.scope.trim());
 
   const filteredSuppliers = useCallback((search: string) =>
     suppliers.filter(s => s.name.toLowerCase().includes(search.toLowerCase())).slice(0, 6),
@@ -202,7 +206,8 @@ function IntakeForm() {
   const unanswered = dynamicFieldDefs.find(f => f.required && !customFieldAnswers[f.fieldKey]?.toString().trim());
   /** The first thing still needed before the next page, in words. */
   const aboutMissing = !header.title.trim() ? "Give the request a title" : !header.category.trim() ? "Choose a category" : codeMissing || (unanswered ? `Answer "${unanswered.name}"` : questionsMissing ? "Load the questions for this category first" : null);
-  const missing = step === 0 ? aboutMissing : step === 1 ? itemsMissing : null;
+  const askWhy = needsReason(grandTotal, header.currency);
+  const missing = step === 0 ? aboutMissing : step === 1 ? itemsMissing ?? (vague ? `Say what "${vague.description.trim()}" includes, because suppliers quote on it` : askWhy && !header.businessJustification.trim() ? "Say what this is for" : null) : null;
 
   const payload = () => ({
     ...header, requiredDate: kind === "services" && lines.some(l => l.startDate || l.endDate) ? "" : header.requiredDate,
@@ -325,15 +330,14 @@ function IntakeForm() {
           </Section>
 
           {header.category && (
-            <Section title="Category-specific details">
-              <DynamicFieldsPanel
-                entity="REQUISITION"
-                category={header.category}
-                answers={customFieldAnswers}
-                onChange={setCustomFieldAnswers}
-                onFieldsLoaded={f => { setDynamicFieldDefs(f ?? []); setQuestionsMissing(f === null); }}
-              />
-            </Section>
+            <DynamicFieldsPanel
+              entity="REQUISITION"
+              category={header.category}
+              answers={customFieldAnswers}
+              onChange={setCustomFieldAnswers}
+              onFieldsLoaded={f => { setDynamicFieldDefs(f ?? []); setQuestionsMissing(f === null); }}
+              within={panel => <Section title="Category-specific details">{panel}</Section>}
+            />
           )}
 
           <Section title="Organisation">
@@ -343,8 +347,15 @@ function IntakeForm() {
                   className="input" placeholder="Product & Technology" />
               </Field>
               <Field label="Department">
-                <input value={header.department} onChange={e => setH("department", e.target.value)}
-                  className="input" placeholder="Engineering" />
+                {departments.length > 0 ? (
+                  <select value={header.department} onChange={e => setH("department", e.target.value)} className="input">
+                    <option value="">Choose one</option>
+                    {header.department && !departments.some(d => d.label === header.department) && <option>{header.department}</option>}
+                    {departments.map(d => <option key={d.code} value={d.label}>{d.label}</option>)}
+                  </select>
+                ) : (
+                  <input value={header.department} onChange={e => setH("department", e.target.value)} className="input" />
+                )}
               </Field>
               <Field label="Project (optional)">
                 <input value={header.project} onChange={e => setH("project", e.target.value)}
@@ -423,7 +434,7 @@ function IntakeForm() {
                 </div>
               </div>
 
-              <LineFields value={li} units={units.map(u => u.label)} onChange={x => setLine(idx, x)} />
+              <LineFields value={li} quoted={li.find} units={units.map(u => u.label)} onChange={x => setLine(idx, x)} />
 
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="min-w-0">
@@ -498,6 +509,14 @@ function IntakeForm() {
             </div>
           </Section>
 
+          {askWhy && (
+            <Section title="What it's for">
+              <Field label="Business justification" hint="Only your team can read this. At this amount, the people approving it need to know why.">
+                <textarea rows={2} value={header.businessJustification} onChange={e => setH("businessJustification", e.target.value)} className="input resize-none" placeholder="Why is this needed?" />
+              </Field>
+            </Section>
+          )}
+
           {/* Grand total */}
           <div className={`rounded-2xl p-5 border ${overBudget ? "border-red-200 bg-red-50" : "border-gray-200 bg-white"}`}>
             {overBudget && (
@@ -539,8 +558,9 @@ function IntakeForm() {
               <ReviewRow label="Supplier" value={[...new Set(lines.map(l => l.supplierSearch.trim() || "Procurement finds one"))].join(", ")} />
               {header.businessUnit && <ReviewRow label="Business unit" value={header.businessUnit} />}
               {header.department && <ReviewRow label="Department" value={header.department} />}
-              {header.costCenter && <ReviewRow label="Cost centre" value={header.costCenter} />}
+              {codeText(null) && account.value.chart && <ReviewRow label="Chart of accounts" value={account.value.chart.name} />}
               {codeText(null) && <ReviewRow label="Account code"><span className="text-right font-medium text-gray-800">{codeText(null)}</span></ReviewRow>}
+              {header.costCenter && account.asksCentre && <ReviewRow label="Cost centre" value={header.costCenter} />}
               {header.project && <ReviewRow label="Project" value={header.project} />}
               {payload().requiredDate && <ReviewRow label={kind === "both" ? "Goods needed by" : "Needed by"} value={day(new Date(header.requiredDate))} />}
               {header.deliveryLocation && <ReviewRow label={kind === "services" ? "Where" : "Deliver to"} value={header.deliveryLocation} />}

@@ -4,11 +4,12 @@ import { codesOf, fromText, workOut, type Coded, type Codes } from "@/lib/accoun
 import { chartsFor, codeColumns, usualCoding } from "@/lib/account-codes-server";
 import { logAudit } from "@/lib/audit";
 import { approvalRows, currentManager, statusAt } from "@/lib/approval-matrix";
-import { FIND_SUPPLIER, NEW_SUPPLIER, newSupplierOn, unanswered, type Answers } from "@/lib/intake/answers";
+import { FIND_SUPPLIER, isPrivateKey, newSupplierOn, unanswered, type Answers } from "@/lib/intake/answers";
 import { questionsFor } from "@/lib/intake/questions";
 import { newSupplierProblem, refusal } from "@/lib/intake/supplier";
 import { afterSubmit } from "@/lib/intake/submission";
 import { planRequisition } from "@/lib/orchestrator";
+import { FLAGGED, keptOn } from "@/lib/part-quotes";
 import { registerNewVendor } from "@/lib/vendors";
 import { settle, sitesOf } from "@/lib/supplier-sites-server";
 import { LINE_ORDER } from "@/lib/lines";
@@ -30,7 +31,7 @@ export async function submitDraft(opts: {
   if (requisition.status !== "DRAFT") return no("Only draft requisitions can be submitted");
 
   const [lines, requester, questions] = await Promise.all([
-    prisma.requisitionLineItem.findMany({ where: { requisitionId: id }, select: { id: true, description: true, itemType: true, lineTotal: true, costCenter: true, glCoaId: true, glCoding: true, glAccount: true, supplier: { select: { id: true, name: true, status: true } } } }),
+    prisma.requisitionLineItem.findMany({ where: { requisitionId: id }, select: { id: true, description: true, itemType: true, lineTotal: true, taxAmount: true, costCenter: true, glCoaId: true, glCoding: true, glAccount: true, supplier: { select: { id: true, name: true, status: true } } } }),
     // It may be Procurement pressing the button, but it's the requester's manager who approves.
     prisma.user.findUniqueOrThrow({ where: { id: requisition.requestorId }, select: { managerId: true } }),
     questionsFor(organizationId, requisition.category),
@@ -49,7 +50,7 @@ export async function submitDraft(opts: {
 
   const coded = await codesForDraft(organizationId, requisition, lines);
   const plan = await planRequisition({
-    findSupplier: !!nobody && !added, costCenters: lines.map(l => l.costCenter), kinds: [...new Set(lines.map(l => l.itemType))], priority: requisition.priority, booked: [coded.whole, ...coded.lines],
+    findSupplier: !!nobody && !added, costCenters: lines.map(l => l.costCenter), kinds: [...new Set(lines.map(l => l.itemType))], services: lines.reduce((s, l) => s + (l.itemType === "SERVICES" ? Number(l.lineTotal) + Number(l.taxAmount ?? 0) : 0), 0), priority: requisition.priority, booked: [coded.whole, ...coded.lines],
     organizationId, requestorId: requisition.requestorId, amount: Number(requisition.totalAmount), currency: requisition.currency,
     category: requisition.category, department: requisition.department, costCenter: requisition.costCenter, requisitionId: id, unpriced: lines.some(l => Number(l.lineTotal) <= 0),
     unsourced: lines.some(l => !l.supplier), exception: requisition.policyException,
@@ -66,12 +67,14 @@ export async function submitDraft(opts: {
     const v = await registerNewVendor({ organizationId, actor: { id: requisition.requestorId, name: actor.name }, name: added.name, email: added.email, category: requisition.category, source: `asked for in ${requisition.requisitionNumber}` });
     await prisma.requisitionLineItem.updateMany({ where: { requisitionId: id, supplierId: null }, data: { supplierId: v.supplier.id } });
   }
-  const { [NEW_SUPPLIER]: _new, [FIND_SUPPLIER]: _find, ...answers } = (requisition.customFieldAnswers ?? {}) as Record<string, Prisma.InputJsonValue>;
+  // What was kept beside the answers was for getting it here. What matters from now on is worked out afresh.
+  const given = Object.fromEntries(Object.entries((requisition.customFieldAnswers ?? {}) as Record<string, Prisma.InputJsonValue>).filter(([k]) => !isPrivateKey(k)));
+  const answers = { ...given, ...keptOn(plan, lines.map(l => ({ lineTotal: l.lineTotal, taxAmount: l.taxAmount, chosen: !!l.supplier || !!added }))), ...(plan.policyException && { [FLAGGED]: { own: requisition.policyException, said: requisition.policyExceptionNote } }) };
   const updated = await prisma.requisition.update({
     where: { id },
     data: {
-      requireSourcing: plan.decision.requireSourcing, requireContract: plan.decision.requireContract, ...((added || finds) && { customFieldAnswers: answers }),
-      ...(plan.policyException && { policyException: true, policyExceptionNote: [requisition.policyExceptionNote, plan.policyExceptionNote].filter(Boolean).join(" ") }),
+      requireSourcing: plan.decision.requireSourcing, requireContract: plan.decision.requireContract, customFieldAnswers: answers,
+      ...(plan.policyException && { policyException: true, policyExceptionNote: [requisition.policyExceptionNote, requisition.policyExceptionNote?.includes(plan.policyExceptionNote ?? "") ? null : plan.policyExceptionNote].filter(Boolean).join(" ") }),
       approvalSteps: { create: approvalRows(approvalSteps, managerId, requisition.requestorId) },
       ...(plan.watchers.length && { watchers: { create: plan.watchers } }),
     },

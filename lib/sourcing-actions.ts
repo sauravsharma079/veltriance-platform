@@ -15,6 +15,7 @@ import { approvalOf, WITH_APPROVAL } from "@/lib/order-approval";
 import { sendPurchaseOrder } from "@/lib/po-send";
 import { orderDetails, siteProblem } from "@/lib/supplier-sites";
 import { settle, sitesOf } from "@/lib/supplier-sites-server";
+import { partQuoted } from "@/lib/part-quotes";
 import { registerNewVendor, vendorReadiness } from "@/lib/vendors";
 import { type Held, tellRequester } from "@/lib/requester-notify";
 
@@ -195,7 +196,9 @@ export async function createPoFromAward(opts: Actor & { id: string }): Promise<R
   const quoted = theirs.find(s => !siteProblem(s) && s.contactEmail?.toLowerCase() === winner.email.toLowerCase()) ?? theirs.find(s => s.isMain);
   const site = settle(places, poSupplier.id, quoted?.id, event.deliveryLocation), details = orderDetails(poSupplier, site);
   // A sourcing event that began as a requisition raises the PO for that requisition (once), closing the loop.
-  const linkReq = event.requisitionId && !(await prisma.purchaseOrder.findFirst({ where: { requisitionId: event.requisitionId }, select: { id: true } })) ? event.requisitionId : undefined;
+  // When only some of its items went out for quotes, the others may have been ordered already.
+  const share = event.requisitionId ? partQuoted((await prisma.requisition.findFirst({ where: { id: event.requisitionId, organizationId: org.id }, select: { customFieldAnswers: true } }))?.customFieldAnswers) : null;
+  const linkReq = event.requisitionId && (share !== null || !(await prisma.purchaseOrder.findFirst({ where: { requisitionId: event.requisitionId }, select: { id: true } }))) ? event.requisitionId : undefined;
   const coded = event.requisitionId ? await prisma.requisition.findFirst({ where: { id: event.requisitionId, organizationId: org.id }, select: { ...CODED_REQUEST, requiredDate: true, lineItems: true } }) : null;
   const asked = event.items.map(it => fromRequest(coded?.lineItems, it.description));
   // Without a date of its own the request went out with the day the work starts, which isn't when it's finished.
@@ -206,7 +209,7 @@ export async function createPoFromAward(opts: Actor & { id: string }): Promise<R
         data: {
           organizationId: org.id, poNumber, supplierId: winner.supplierId, createdById: profile.id, requisitionId: linkReq,
           chartOfAccountId: coded?.chartOfAccountId ?? undefined, glCoding: (coded?.glCoding as Prisma.InputJsonValue) ?? undefined,
-          currency: event.currency, subtotal: bid.totalAmount, taxAmount: 0, totalAmount: bid.totalAmount,
+          currency: event.currency, subtotal: bid.totalAmount, taxAmount: 0, totalAmount: bid.totalAmount, ...(share !== null && { approvedTotal: share }),
           deliveryAddress: event.deliveryLocation, expectedDelivery: dueDate(needed, asked.map(l => l ?? {})) ?? undefined,
           ...details, siteId: site?.id, supplierEmail: winner.email, paymentTerms: bid.paymentTerms ?? details.paymentTerms,
           notes: `Awarded from ${event.eventNumber}: ${event.title}`, // The supplier reads this, so why they were chosen stays on the sourcing event.
@@ -228,7 +231,7 @@ export async function createPoFromAward(opts: Actor & { id: string }): Promise<R
     await logAudit({ organizationId: org.id, userId: profile.id, userName: profile.name, action: "CREATED", entity: "PURCHASE_ORDER", entityId: po.id, entityLabel: po.poNumber, details: { fromSourcing: event.eventNumber } });
     let note: string | undefined;
     if (linkReq) {
-      const req = await prisma.requisition.findUnique({ where: { id: linkReq }, select: { id: true, requisitionNumber: true, title: true, totalAmount: true, requestor: { select: { name: true, email: true } } } });
+      const req = await prisma.requisition.findUnique({ where: { id: linkReq }, select: { id: true, requisitionNumber: true, title: true, totalAmount: true, customFieldAnswers: true, requestor: { select: { name: true, email: true } } } });
       await prisma.requisition.update({ where: { id: linkReq }, data: { status: "PO_CREATED" } }).catch(() => {});
       // Choosing the winner was the decision. Within what was approved, the order goes straight out; above it, someone looks first.
       const lineItems = await prisma.purchaseOrderLineItem.findMany({ where: { purchaseOrderId: po.id }, select: { lineTotal: true } });
@@ -239,7 +242,7 @@ export async function createPoFromAward(opts: Actor & { id: string }): Promise<R
         held.push({ why: "higher" });
         const asked = await askAboutHigherOrder({ organizationId: org.id, actor: profile, poId: po.id });
         note = asked.json.error ?? "The order costs more than was approved, so it goes to the supplier once someone else agrees to it.";
-      } else if (req && mayRelease({ totalAmount: po.totalAmount, requisition: req, lineItems })) {
+      } else if (req && mayRelease({ totalAmount: po.totalAmount, approvedTotal: po.approvedTotal, requisition: req, lineItems })) {
         const sent = await sendPurchaseOrder({ poId: po.id, organizationId: org.id, actorName: profile.name, actorId: profile.id });
         if ("error" in sent) { if (sent.waits) { held.push({ why: "contract", supplier: winner.name }); note = `${sent.error}.`; } else console.error("[award] order not sent, left as DRAFT:", sent.error); }
         else po.status = "SENT";

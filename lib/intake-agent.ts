@@ -35,6 +35,7 @@ export function missingFrom(x: Extraction, categories: string[], questions: Ques
   x.lines.forEach(l => {
     const n = x.lines.length > 1 ? ` for "${l.description}"` : "";
     if (!l.fixed && !((l.quantity ?? 0) > 0)) problems.push(`the quantity${n}`);
+    if (!asked && l.service && !l.scope?.trim() && !x.supplierName && !l.supplierName) problems.push(`what the work includes${n}, because suppliers will quote on it`);
     if (!asked && !((l.unitPrice ?? 0) > 0)) problems.push(l.fixed ? `the price${n}` : `an estimated price per unit${n} (a rough figure is fine)`);
   });
   for (const q of unanswered(questions, x.answers as Answers)) problems.push(`${q.name}${q.options.length ? ` (${q.options.slice(0, 8).join(", ")})` : ""}`);

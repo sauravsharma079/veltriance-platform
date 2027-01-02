@@ -20,6 +20,7 @@ export function Progress({ items }: { items: JourneyItem[] }) {
           <div className="min-w-0 text-sm">
             <p className={s.state === "next" ? "text-gray-500" : "font-medium text-gray-900"}>{s.href ? <Link href={s.href} className="text-brand underline-offset-2 hover:underline">{s.title}</Link> : s.title}</p>
             {s.detail && <p className="break-words text-gray-500">{s.detail}</p>}
+            {s.note && <p className="mt-1 break-words text-gray-500">{s.note}</p>}
             {s.quote && <p className="mt-1 break-words text-gray-700">“{s.quote}”</p>}
           </div>
         </li>

@@ -4,7 +4,9 @@ import { prisma } from "@/lib/prisma";
 import { notNow, ORDERABLE, SOURCE, withCatalogSupplier } from "@/lib/catalog-sites";
 import { withSite } from "@/lib/supplier-sites";
 import { llmConfigured, llmJson } from "@/lib/agents/llm";
-import { plainLabel } from "@/lib/account-codes";
+import { isCentre, plainLabel } from "@/lib/account-codes";
+import { RULE_MODULES } from "@/lib/approval-rule-schema";
+import { readConditions } from "@/lib/rule-conditions";
 import { chartsFor, usualCoding } from "@/lib/account-codes-server";
 import { significantWords } from "@/lib/ai/words";
 import { errorDetail, problem } from "@/lib/errors";
@@ -29,7 +31,7 @@ export const draftSchema = z.object({
     supplierEmail: short(200).optional(), startDate: isoDay, endDate: isoDay, scope: short(2000).optional() })).max(50),
   supplier: z.discriminatedUnion("kind", [z.object({ kind: z.literal("file"), id: z.string().max(64), name: z.string().max(200), pending: z.boolean() }), z.object({ kind: z.literal("new"), name: z.string().max(200), email: short(200) }), z.object({ kind: z.literal("find") })]).nullable(),
   unclear: z.object({ name: z.string().max(200), options: z.array(z.object({ id: z.string().max(64), name: z.string().max(200) })).max(10), line: z.number().int().min(0).max(49).optional() }).nullable(),
-  requiredDate: short(20), deliveryLocation: short(500), costCenter: short(200), reason: short(1000),
+  requiredDate: short(20), deliveryLocation: short(500), costCenter: short(200), reason: short(1000), department: z.string().max(200).nullish(),
   answers: z.record(z.string().max(100), z.union([z.string().max(2000), z.number(), z.boolean()])).default({}), skipped: z.array(z.string().max(80)).max(200).default([]),
   chart: z.string().max(64).nullish(), codes: z.record(z.string().max(4), z.string().max(200)).optional(),
 });
@@ -39,8 +41,8 @@ export const turnSchema = z.object({
   choice: z.object({ field: z.string().max(100), value: z.string().max(500), kind: z.enum(["pick", "skip", "change"]) }).optional(),
 });
 export type Turn = z.infer<typeof turnSchema>;
-export type Reply = { draft: Draft; notes: string[]; ask: Ask | null; preview: Preview | null; /** Why it can't be submitted as it stands. */ stop: string | null; /** The account code so far, a row for each part that isn't the cost centre. */ codes: CodeRow[] };
-export type CodeRow = { field: string; label: string; value: string; code?: string };
+export type Reply = { draft: Draft; notes: string[]; ask: Ask | null; preview: Preview | null; /** Why it can't be submitted as it stands. */ stop: string | null; /** The account code so far, the chart first and then a row for each part of it. */ codes: CodeRow[] };
+export type CodeRow = { field: string; label: string; value: string; code?: string; /** Says who pays. */ centre?: boolean };
 
 // ─── What this workspace knows ───────────────────────────────────────────────
 
@@ -68,16 +70,27 @@ async function catalogFor(organizationId: string, d: Draft): Promise<Record<numb
   }).filter(([, o]) => o.length > 0));
 }
 
-async function factsFor(org: Organization, d: Draft): Promise<Facts> {
-  const [lookups, questions, catalog, suppliers, [charts, usual]] = await Promise.all([
+/** The departments to choose from, when one decides something and the person's own isn't among them. */
+async function departmentsFor(organizationId: string, own: string | null): Promise<string[] | undefined> {
+  const all = (await prisma.lookup.findMany({ where: { organizationId, active: true, type: "DEPARTMENT" }, select: { label: true }, orderBy: { sortOrder: "asc" } })).map(l => l.label);
+  if (!all.length || (own && all.some(x => x.toLowerCase() === own.trim().toLowerCase()))) return undefined;
+  const [rules, budgets] = await Promise.all([
+    prisma.approvalRule.findMany({ where: { organizationId, active: true, module: { in: RULE_MODULES } }, select: { department: true, conditions: true } }),
+    prisma.budget.count({ where: { organizationId, active: true, department: { not: null }, endDate: { gte: new Date() } } }),
+  ]);
+  return budgets > 0 || rules.some(r => r.department || readConditions(r.conditions)?.some(c => c.field === "department")) ? all : undefined;
+}
+
+async function factsFor(org: Organization, d: Draft, me: Pick<Profile, "department">): Promise<Facts> {
+  const [lookups, questions, catalog, suppliers, [charts, usual], departments] = await Promise.all([
     prisma.lookup.findMany({ where: { organizationId: org.id, active: true, type: { in: ["CATEGORY", "DELIVERY_ADDRESS", "COST_CENTER"] } }, select: { type: true, label: true }, orderBy: { sortOrder: "asc" } }),
     questionsFor(org.id, d.category), catalogFor(org.id, d),
     prisma.supplier.findMany({ where: { organizationId: org.id, status: "ACTIVE", OR: [{ preferred: true }, ...(d.category ? [{ category: { equals: d.category, mode: "insensitive" as const } }] : [])] }, orderBy: [{ preferred: "desc" }, { rating: "desc" }], select: { id: true, name: true, preferred: true, category: true }, take: 30 }),
-    chartsFor(org.id).then(async c => [c, await usualCoding(org.id, c, d.category)] as const),
+    chartsFor(org.id).then(async c => [c, await usualCoding(org.id, c, d.category)] as const), departmentsFor(org.id, me.department),
   ]);
   const list = (t: string) => lookups.filter(l => l.type === t).map(l => l.label);
   const inCategory = suppliers.filter(s => d.category && s.category?.toLowerCase() === d.category.toLowerCase()), offer = (inCategory.length ? inCategory : suppliers).slice(0, 5);
-  return { charts, usual, categories: list("CATEGORY"), addresses: list("DELIVERY_ADDRESS"), costCenters: list("COST_CENTER"), questions, catalog, suppliers: offer.map(s => ({ label: s.name, value: s.id, ...(s.preferred && { detail: "Preferred" }) })) };
+  return { charts, usual, departments, categories: list("CATEGORY"), addresses: list("DELIVERY_ADDRESS"), costCenters: list("COST_CENTER"), questions, catalog, suppliers: offer.map(s => ({ label: s.name, value: s.id, ...(s.preferred && { detail: "Preferred" }) })) };
 }
 
 // ─── Understanding a message ─────────────────────────────────────────────────
@@ -163,9 +176,8 @@ function codeRows(d: Draft, f: Facts): CodeRow[] {
   rows.push({ field: "chart", label: "Chart of accounts", value: w.chart.name });
   for (const p of w.chart.parts) {
     const code = w.codes[String(p.position)], hit = p.options.find(o => o.code === code);
-    // The cost centre has a row of its own already.
-    if (p.options.length === 0 || (p.kind === "centre" && d.costCenter && hit?.label === d.costCenter)) continue;
-    if (hit) rows.push({ field: `code:${p.position}`, label: p.name, value: plainLabel(hit), code: hit.code }); else if (!p.needed) rows.push({ field: `code:${p.position}`, label: p.name, value: "Left out" });
+    if (p.options.length === 0) continue;
+    if (hit) rows.push({ field: `code:${p.position}`, label: p.name, value: plainLabel(hit), code: hit.code, ...(isCentre(p) && { centre: true }) }); else if (!p.needed) rows.push({ field: `code:${p.position}`, label: p.name, value: "Left out" });
   }
   return rows;
 }
@@ -176,7 +188,7 @@ function codeRows(d: Draft, f: Facts): CodeRow[] {
 export async function assist(org: Organization, profile: Profile, turn: Turn): Promise<Reply> {
   let d: Draft = (turn.draft as Draft | null) ?? emptyDraft(await workspaceCurrency(org.id));
   const notes: string[] = [], say = (r: { draft: Draft; notes: string[] }) => { d = r.draft; notes.push(...r.notes); };
-  let facts = await factsFor(org, d);
+  let facts = await factsFor(org, d, profile);
 
   if (turn.choice) {
     const { field, value, kind } = turn.choice, i = Number(field.split(":")[1]);
@@ -239,7 +251,7 @@ export async function assist(org: Organization, profile: Profile, turn: Turn): P
   if (turn.message && d.supplier?.kind === "new" && d.supplier.email) { const wrong = await newSupplierProblem(org.id, d.supplier.email); if (wrong) { d = { ...d, supplier: { ...d.supplier, email: null } }; notes.push(wrong); } }
 
   // The category or items may have changed, and with them the questions and what the catalogue offers.
-  facts = await factsFor(org, d);
+  facts = await factsFor(org, d, profile);
   if (!d.deliveryLocation && facts.addresses.length === 1 && !d.skipped.includes("delivery") && d.lines.some(l => !l.service)) d = { ...d, deliveryLocation: facts.addresses[0] };
   const ask = nextAsk(d, facts), codes = codeRows(d, facts);
   if (ask) return { draft: d, notes, ask, preview: null, stop: null, codes };

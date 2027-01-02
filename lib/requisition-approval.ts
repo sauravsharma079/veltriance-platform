@@ -14,6 +14,7 @@ import { activeDelegators } from "@/lib/approval-delegation";
 import { notifyCurrentApprovers } from "@/lib/approval-notify";
 import { dropUnsentOrders } from "@/lib/direct-order-drop";
 import { isDirect } from "@/lib/order-approval";
+import { needsQuote, partQuoted } from "@/lib/part-quotes";
 import { startContracts } from "@/lib/request-contract";
 import { orderDetails } from "@/lib/supplier-sites";
 import { settle, sitesOf } from "@/lib/supplier-sites-server";
@@ -119,12 +120,13 @@ export async function decideStep(opts: {
  * onboarded, no price yet) it is left as a DRAFT. One held only for onboarding goes out by itself once they're
  * approved (lib/intake/release.ts); the rest wait for Procurement.
  */
-export async function createPurchaseOrder(requisitionId: string, organizationId: string, actor: Actor) {
-  const fullReq = await prisma.requisition.findUnique({
+export async function createPurchaseOrder(requisitionId: string, organizationId: string, actor: Actor, /** Leave out what still has to be quoted on. */ settledOnly = false) {
+  const found = await prisma.requisition.findUnique({
     where: { id: requisitionId },
     include: { lineItems: { orderBy: LINE_ORDER, include: { supplier: { select: { name: true, status: true, contactName: true, contactEmail: true, paymentTerms: true, poTransmissionMethod: true, cxmlEndpoint: true } } } } },
   });
-  if (!fullReq) return [];
+  if (!found) return [];
+  const fullReq = settledOnly ? { ...found, lineItems: found.lineItems.filter(l => !needsQuote(l)) } : found;
   const places = await sitesOf(organizationId, fullReq.lineItems.flatMap(l => (l.supplierId ? [l.supplierId] : [])));
   const siteFor = (l: { supplierId: string | null; siteId: string | null }) => settle(places, l.supplierId, l.siteId, fullReq.deliveryLocation);
 
@@ -144,7 +146,7 @@ export async function createPurchaseOrder(requisitionId: string, organizationId:
     const po = await withNumber("ORDER", organizationId, poNumber => prisma.purchaseOrder.create({
       data: {
         organizationId, poNumber, requisitionId, supplierId: supplierId || undefined, siteId: site?.id, createdById: actor.id,
-        currency: fullReq.currency, subtotal, taxAmount: tax, totalAmount: subtotal + tax,
+        currency: fullReq.currency, subtotal, taxAmount: tax, totalAmount: subtotal + tax, ...(settledOnly && { approvedTotal: subtotal + tax }),
         deliveryAddress: fullReq.deliveryLocation, expectedDelivery: dueDate(fullReq.requiredDate, lines) ?? undefined,
         chartOfAccountId: fullReq.chartOfAccountId ?? undefined, glCoding: (fullReq.glCoding as Prisma.InputJsonValue) ?? undefined,
         ...(primary.supplier && orderDetails(primary.supplier, site)),
@@ -199,12 +201,16 @@ export async function routeApproved(opts: { requisitionId: string; organizationI
   const req = await prisma.requisition.findUnique({ where: { id: opts.requisitionId }, include: { organization: { select: { licensedModules: true, licenseExpiresAt: true } }, requestor: { select: { name: true, email: true } }, purchaseOrders: { select: { id: true, poNumber: true } } } });
   if (!req || req.organizationId !== opts.organizationId) return null;
   if (isDirect(req.customFieldAnswers)) return { purchaseOrders: await sendDirectOrder(req), sourcingEventId: null };
-  if (req.purchaseOrders.length > 0) return { purchaseOrders: req.purchaseOrders, sourcingEventId: req.sourcingEventId };
+  const part = req.requireSourcing && partQuoted(req.customFieldAnswers) !== null && hasModule(req.organization, "SOURCING");
+  if (req.purchaseOrders.length > 0 && !(part && !req.sourcingEventId)) return { purchaseOrders: req.purchaseOrders, sourcingEventId: req.sourcingEventId };
   if (req.requireSourcing && (req.sourcingEventId || hasModule(req.organization, "SOURCING"))) {
     if (req.sourcingEventId) return { purchaseOrders: [], sourcingEventId: req.sourcingEventId };
+    // What already has a supplier and a price doesn't wait for the quotes on the rest.
+    const pos = part && req.purchaseOrders.length === 0 ? await createPurchaseOrder(req.id, opts.organizationId, opts.actor, true) : [];
     const ev = await startSourcing({ requisitionId: req.id, organizationId: opts.organizationId });
-    await tellRequester(req, "sourcing");
-    return { purchaseOrders: [], sourcingEventId: ev?.id ?? null };
+    if (pos.length && req.requireContract) await startContracts({ requisitionId: req.id, organizationId: opts.organizationId }).catch(e => console.error("[approve] contract not started:", e));
+    await tellRequester(req, "sourcing", { poNumber: pos.map(p => p.poNumber).join(", ") || undefined, held: pos.flatMap(p => (p.heldFor ? [p.heldFor] : [])) });
+    return { purchaseOrders: pos, sourcingEventId: ev?.id ?? null };
   }
   const pos = await createPurchaseOrder(req.id, opts.organizationId, opts.actor);
   if (pos.length > 0) await prisma.requisition.update({ where: { id: req.id }, data: { status: "PO_CREATED" } }).catch(() => {});

@@ -63,6 +63,8 @@ export function describe(row: LogRow): string {
     case "AI_READ": return `${who} had AI read an invoice for${what}`;
     case "CREATED": return `${who} created${what}`;
     case "UPDATED": {
+      if (req.details?.takenBack) return `${who} took back${what} before it was decided`;
+      if (req.details?.contractNeeded !== undefined) return `${who} ${req.details.contractNeeded ? "asked for a signed contract on" : "let"}${what}${req.details.contractNeeded ? "" : " go ahead without a contract"}${req.details.reason ? `: "${req.details.reason}"` : ""}`;
       if (req.details?.fileAdded) return `${who} added the file "${req.details.fileAdded}" to${what}`;
       if (req.details?.orderedFrom) return `${who} moved${what} to the supplier's site "${req.details.orderedFrom}"`;
       if (req.details?.fileRemoved) return `${who} removed the file "${req.details.fileRemoved}" from${what}`;

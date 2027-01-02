@@ -1,3 +1,4 @@
+import { needsReason } from "@/lib/default-route";
 import type { Answers, Question } from "@/lib/intake/answers";
 import { findCode, isCentre, likelyCodes, mustCode, plainLabel, suggested, workOut, type CodeChart, type Codes, type Coding, type WorkedOut } from "@/lib/account-codes";
 import { isPast, lastDay, parsePeriod, parseRequiredDate } from "@/lib/date-phrase";
@@ -21,6 +22,7 @@ export type Draft = {
   /** A name that could be more than one supplier on file. */
   unclear: { name: string; options: { id: string; name: string }[]; /** The one item it's about. Without a name, someone asked to choose. */ line?: number } | null;
   requiredDate: string | null; deliveryLocation: string | null; costCenter: string | null; reason: string | null;
+  /** Only asked when it decides something and the person's own record doesn't say. */ department?: string | null;
   answers: Answers; skipped: string[];
   /** The account code, as far as someone chose it. The rest follows the cost centre and category. */
   chart?: string | null; codes?: Codes;
@@ -32,6 +34,7 @@ export type Ask = { field: string; text: string; options: Option[]; placeholder?
 export type Facts = {
   categories: string[]; addresses: string[]; costCenters: string[]; questions: Question[];
   catalog: Record<number, Option[]>; suppliers: Option[];
+  /** Given when a rule or budget goes by department, and we don't know which one this is for. */ departments?: string[];
   charts?: CodeChart[]; /** What this category was last booked to. */ usual?: Coding | null;
 };
 
@@ -80,6 +83,9 @@ export function saysCode(d: Draft, message: string, f: Facts): Draft | null {
   return Object.keys(codes).length || costCenter !== d.costCenter ? { ...d, costCenter, chart: w.chart.id, ...(Object.keys(codes).length && { codes: { ...d.codes, ...codes } }) } : null;
 }
 
+/** Procurement asks suppliers to quote on this work, and they can't without knowing what it includes. */
+export const scopeNeeded = (d: Draft, i: number): boolean => !!d.lines[i]?.service && !ownSupplier(d.lines[i]) && d.supplier?.kind === "find";
+
 /** The one thing to ask next, or null when there's enough to submit. Only asks what can't be worked out. */
 export function nextAsk(d: Draft, f: Facts): Ask | null {
   const skipped = (k: string) => d.skipped.includes(k);
@@ -108,13 +114,16 @@ export function nextAsk(d: Draft, f: Facts): Ask | null {
   if (undated.length && !skipped("start") && !(d.requiredDate && !goodsIn(d))) return { field: "start", text: `When should ${work(d, undated)} start? You can say how long it's for too, like "1 March for 6 months".`, options: [{ label: "Next week", value: "next week" }, { label: "Start of next month", value: "next month" }], placeholder: "1 March, 1 March to 31 August…", skip: "No fixed date" };
   if (begun.length && !skipped("end")) return { field: "end", text: `When does ${work(d, begun)} finish? A date or a length of time is fine.`, options: ["1 month", "3 months", "6 months", "12 months"].map(x => ({ label: x, value: x })), placeholder: "31 August, 2 weeks…", skip: "Not sure yet" };
   // A fixed price only means something next to what it buys.
+  for (let i = 0; i < d.lines.length; i++) if (scopeNeeded(d, i) && !d.lines[i].scope) return { field: `scope:${i}`, text: `What does the work${forLine(d, i)} include? Suppliers quote on exactly this, so say what they should do and what you need at the end.`, options: [], placeholder: "What they do, and what you get at the end" };
   for (let i = 0; i < d.lines.length; i++) if (d.lines[i].service && d.lines[i].fixed && !d.lines[i].scope && !skipped(`scope:${i}`)) return { field: `scope:${i}`, text: `What should the fixed price${forLine(d, i)} include? The supplier reads this, so it's what they agree to do.`, options: [], placeholder: "What they do, and what you get at the end", skip: "Skip" };
   const code = askCode(d, f);
   if (code) return code;
   // The chart of accounts asks who pays. Without one, or when it doesn't, this does.
   if (!d.costCenter && f.costCenters.length && !skipped("costCenter") && !codeOf(d, f).chart?.parts.some(isCentre)) return { field: "costCenter", text: "Which cost centre pays for it?", options: asOptions(f.costCenters), skip: "I don't know" };
+  if (f.departments?.length && !d.department && !skipped("department")) return { field: "department", text: "Which department is this for? It decides who approves it.", options: asOptions(f.departments), skip: "I don't know" };
   for (const q of f.questions) if (q.required && (d.answers[q.fieldKey] === undefined || d.answers[q.fieldKey] === "")) return { field: `q:${q.fieldKey}`, text: q.helpText ? `${q.name}? ${q.helpText}` : /[?.]$/.test(q.name) ? q.name : `${q.name}?`, options: q.fieldType === "DROPDOWN" ? asOptions(q.options) : q.fieldType === "CHECKBOX" ? [{ label: "Yes", value: "yes" }, { label: "No", value: "no" }] : [] };
-  if (!d.reason && !skipped("reason")) return { field: "reason", text: "What's it for? Approvers decide faster when they know.", options: [], placeholder: "One line is enough", skip: "Skip" };
+  const large = needsReason(draftTotal(d), d.currency);
+  if (!d.reason && (large || !skipped("reason"))) return { field: "reason", text: large ? "What's it for? At this amount the people approving it need to know why." : "What's it for? Approvers decide faster when they know.", options: [], placeholder: "One line is enough", ...(!large && { skip: "Skip" }) };
   return null;
 }
 
@@ -196,6 +205,7 @@ export function reopen(d: Draft, field: string): Draft {
     case "costCenter": return { ...next, costCenter: null };
     case "chart": return { ...next, chart: "", codes: undefined, costCenter: null, skipped: next.skipped.filter(s => !s.startsWith("code:")) };
     case "code": return { ...next, codes: { ...next.codes, [field.slice(5)]: "" } };
+    case "department": return { ...next, department: null };
     case "reason": return { ...next, reason: null };
     case "q": { const answers = { ...next.answers }; delete answers[field.slice(2)]; return { ...next, answers }; }
     default: return next;
@@ -209,6 +219,8 @@ export function applyAnswer(d: Draft, field: string, raw: string, f: Facts): Cha
   const pick = (list: string[]) => list.find(x => x.toLowerCase() === text.toLowerCase());
   if (UNSURE.test(text) && !["what", "quantity", "category", "q"].includes(kind)) {
     const must = kind === "chart" || (kind === "code" && codeOf(d, f).open.some(p => String(p.position) === key));
+    if (kind === "scope" && scopeNeeded(d, i)) return ok(d, "Suppliers can't quote without it. A line or two is enough, and Procurement can add to it.");
+    if (kind === "reason" && needsReason(draftTotal(d), d.currency)) return ok(d, "This one's needed at this amount. A few words will do.");
     return must ? ok(d, "Your workspace needs this one filled in. Choose the closest, and Procurement can correct it later.") : ok(skipAsk(d, field));
   }
   // What a service includes often starts with "Set up" or "Remove", and that isn't a change of mind.
@@ -229,6 +241,7 @@ export function applyAnswer(d: Draft, field: string, raw: string, f: Facts): Cha
     }
     case "category": { const c = pick(f.categories) ?? (f.categories.length ? undefined : few <= 5 ? text : undefined); return c ? ok({ ...d, category: c }) : null; }
     case "delivery": { const a = pick(f.addresses) ?? (f.addresses.length === 0 || few >= 4 ? text : undefined); return a ? ok({ ...d, deliveryLocation: a.slice(0, 500) }) : null; }
+    case "department": { const x = pick(f.departments ?? []); return x ? ok({ ...d, department: x }) : null; }
     case "costCenter": { const c = pick(f.costCenters); return c ? ok({ ...d, costCenter: c }) : null; }
     case "chart": { const c = (f.charts ?? []).find(x => x.id === text) ?? findCode((f.charts ?? []).map(x => ({ code: x.code, label: x.name })), text).hit, chart = c && (f.charts ?? []).find(x => x === c || x.code === c.code); return chart ? ok({ ...d, chart: chart.id, codes: undefined }) : null; }
     case "code": {
@@ -236,7 +249,7 @@ export function applyAnswer(d: Draft, field: string, raw: string, f: Facts): Cha
       if (!p) return null;
       const { hit, close } = findCode(p.options, text);
       // The cost centre is kept once, on the request, and the code follows it.
-      if (hit && p.kind === "centre" && f.costCenters.includes(hit.label)) return ok({ ...d, costCenter: hit.label });
+      if (hit && p.kind === "centre" && f.costCenters.includes(hit.label)) { const { [key]: _old, ...codes } = d.codes ?? {}; return ok({ ...d, costCenter: hit.label, codes }); }
       if (hit) return ok({ ...d, chart: w.chart!.id, codes: { ...d.codes, [key]: hit.code } });
       if (close.length > 1) return ok(d, `More than one fits: ${close.slice(0, 5).map(o => `${plainLabel(o)} (${o.code})`).join(", ")}${close.length > 5 ? " and others" : ""}. Which one?`);
       return few <= 4 ? ok(d, `I couldn't find "${text.slice(0, 60)}" among the codes.`) : null;
@@ -455,7 +468,7 @@ export function asRequest(d: Draft) {
   const s = d.supplier;
   return {
     findSupplier: s?.kind === "find", title: d.title ?? (d.lines.length ? titleFor(d.lines) : ""), category: d.category ?? "", currency: d.currency, priority: d.priority, intakeSource: "CHATBOT" as const,
-    requiredDate: d.requiredDate, deliveryLocation: d.deliveryLocation, costCenter: d.costCenter, businessJustification: d.reason,
+    requiredDate: d.requiredDate, deliveryLocation: d.deliveryLocation, costCenter: d.costCenter, ...(d.department && { department: d.department }), businessJustification: d.reason,
     chartOfAccountId: d.chart || null, ...(d.codes && Object.keys(d.codes).length && { glCoding: d.codes }),
     ...(Object.keys(d.answers).length && { customFieldAnswers: d.answers }),
     lineItems: d.lines.map(l => ({

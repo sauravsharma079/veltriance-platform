@@ -110,7 +110,7 @@ test("a forecast is made only when every step left has a history and none is lat
 });
 test("each step sits with whoever has to act on it", () => {
   const j = journey(req({ requireSourcing: true, approvalSteps: [step(1, "Legal", "Lee")] }), links);
-  assert.deepEqual(j.map(i => i.lane), ["requester", "reviewers", "supplier", "purchasing", "supplier"]);
+  assert.deepEqual(j.map(i => i.lane), ["requester", "reviewers", "supplier", "supplier", "purchasing", "supplier"], "quotes and the possible onboarding, then the order and delivery");
   const lane = (s: object) => journey(req({ suppliers: [{ id: "x", name: "Nova", status: "PENDING_APPROVAL", portalInvitedAt: t0, portalSubmittedAt: null, ...s }] }), links).find(i => i.key === "onboard-x")!.lane;
   assert.equal(lane({}), "supplier"); assert.equal(lane({ portalSubmittedAt: t0 }), "purchasing", "once they've answered it's Procurement's");
 });

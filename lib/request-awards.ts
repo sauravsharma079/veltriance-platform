@@ -1,9 +1,10 @@
 import { prisma } from "@/lib/prisma";
+import { partQuoted } from "@/lib/part-quotes";
 import type { Award } from "@/lib/request-amount";
 
 /** Quotes that were chosen but haven't become an order yet, usually because the supplier is still being onboarded. By request. */
-export async function awardsFor(organizationId: string, requests: { id: string; sourcingEventId: string | null; purchaseOrders: { status: string }[] }[]): Promise<Map<string, Award>> {
-  const waiting = requests.filter(r => r.sourcingEventId && r.purchaseOrders.length === 0);
+export async function awardsFor(organizationId: string, requests: { id: string; sourcingEventId: string | null; customFieldAnswers?: unknown; purchaseOrders: { status: string }[] }[]): Promise<Map<string, Award>> {
+  const waiting = requests.filter(r => r.sourcingEventId && (r.purchaseOrders.length === 0 || partQuoted(r.customFieldAnswers) !== null));
   if (waiting.length === 0) return new Map();
   const events = await prisma.sourcingEvent.findMany({
     where: { organizationId, id: { in: waiting.map(r => r.sourcingEventId!) }, status: "AWARDED", awardedInviteId: { not: null }, awardedPoId: null },

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Policies, type Policy } from "@/components/controls/Policies";
 import { TryRequest } from "@/components/controls/TryRequest";
+import { limitsFor } from "@/lib/default-route";
 import { workspaceCurrency } from "@/lib/intake/assist";
 import { listValues } from "@/lib/list-values";
 import { hasModule } from "@/lib/licensing";
@@ -29,7 +30,7 @@ export default async function PoliciesPage() {
       <h1 className="text-2xl font-semibold text-gray-900">Policies</h1>
       <p className="mt-1 max-w-[68ch] text-sm text-gray-600">Checked when a purchase request is submitted, on top of your {admin ? <Link href="/settings?tab=rules" className={link}>approval rules</Link> : "approval rules"} and <Link href="/budgets" className={link}>budgets</Link>. An amount only covers requests in its own currency, so add one for each currency you buy in.{!admin && " Only an Admin can change them."}</p>
       <div className="mt-8 grid gap-10 lg:grid-cols-[minmax(0,1fr)_19rem]">
-        <Policies policies={rules.map(r => ({ ...r, type: r.type as PolicyType, params: (r.params ?? {}) as PolicyParams })) satisfies Policy[]} canEdit={admin} categories={lists.categories} currency={currency} sourcing={hasModule(org, "SOURCING")} contracts={hasModule(org, "CONTRACTS")} preferred={preferred} />
+        <Policies policies={rules.map(r => ({ ...r, type: r.type as PolicyType, params: (r.params ?? {}) as PolicyParams })) satisfies Policy[]} canEdit={admin} categories={lists.categories} currency={currency} sourcing={hasModule(org, "SOURCING")} contracts={hasModule(org, "CONTRACTS")} services={limitsFor(currency).large} preferred={preferred} />
         <aside><TryRequest currency={currency} {...lists} suppliers={suppliers.map(s => ({ id: s.id, name: s.status === "ACTIVE" ? s.name : `${s.name} (not approved yet)` }))} /></aside>
       </div>
     </div>

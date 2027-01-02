@@ -175,8 +175,10 @@ function Summary({ d, s, busy, change, update, submit }: { d: Draft; s: State; b
     ["supplier", "Supplier", mixed ? null : supplier, d.supplier?.kind === "new" ? `New${d.supplier.email ? `, ${d.supplier.email}` : ""}` : d.supplier?.kind === "file" && d.supplier.pending ? "Still being set up" : undefined],
     ["category", "Category", d.category],
     ["date", services && d.lines.some(l => !l.service) ? "Goods by" : "Needed by", d.requiredDate ? day(new Date(d.requiredDate)) : d.skipped.includes("date") ? "No fixed date" : null],
-    ["delivery", d.lines.every(l => l.service) ? "Where" : "Deliver to", d.deliveryLocation], ["costCenter", "Cost centre", d.costCenter],
-    ...(s.codes ?? []).map((c): [string, string, string | null, string?] => [c.field, c.label, c.value, c.code]), ["reason", "What it's for", d.reason],
+    ["delivery", d.lines.every(l => l.service) ? "Where" : "Deliver to", d.deliveryLocation],
+    // Where it's booked: the chart of accounts, then its codes. The cost centre is one of them, unless the chart doesn't ask for it.
+    ...(s.codes ?? []).map((c): [string, string, string | null, string?] => [c.field, c.label, c.value, c.code]),
+    ["costCenter", "Cost centre", (s.codes ?? []).some(c => c.centre && c.code) ? null : d.costCenter], ["department", "Department", d.department ?? null], ["reason", "What it's for", d.reason],
   ];
   return (
     <aside aria-label="Your request" className="h-fit rounded-xl border border-gray-200 bg-white lg:sticky lg:top-6">

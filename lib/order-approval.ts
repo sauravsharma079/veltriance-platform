@@ -1,3 +1,4 @@
+import { partQuoted } from "@/lib/part-quotes";
 import { IN_APPROVAL } from "@/lib/requisition-status";
 
 // Whether an unsent order may go out. No database, so pages can use it too.
@@ -16,10 +17,15 @@ export const WITH_APPROVAL = {
   requisition: { select: { id: true, title: true, status: true, requisitionNumber: true, totalAmount: true, currency: true, customFieldAnswers: true, requireContract: true } },
 } as const;
 
+/** What an order may come to. When only part of a request went out for quotes, each order has its own share of what was approved. */
+export const agreedFor = (o: { approvedTotal?: unknown; requisition: { totalAmount: unknown; customFieldAnswers?: unknown } | null }): number => {
+  const share = o.requisition && partQuoted(o.requisition.customFieldAnswers) !== null && o.approvedTotal != null;
+  return Number(share ? o.approvedTotal : o.requisition?.totalAmount ?? 0);
+};
 /** It costs more than its request was approved for, or is in another currency, so that approval doesn't cover it. */
-export function isOver(o: Pick<Order, "totalAmount" | "currency" | "requisition">): boolean {
+export function isOver(o: Pick<Order, "totalAmount" | "currency" | "requisition"> & { approvedTotal?: unknown }): boolean {
   const r = o.requisition;
-  return !!r && !isDirect(r.customFieldAnswers) && (o.currency !== r.currency || Math.round(Number(o.totalAmount) * 100) > Math.round(Number(r.totalAmount) * 100) + 1);
+  return !!r && !isDirect(r.customFieldAnswers) && (o.currency !== r.currency || Math.round(Number(o.totalAmount) * 100) > Math.round(agreedFor(o) * 100) + 1);
 }
 
 /** given: it can be sent. needed: nobody has been asked. waiting: they have. refused: they said no, or it was withdrawn. */

@@ -1,3 +1,4 @@
+import { isPrivateKey } from "@/lib/intake/answers";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { validateApiRequest } from "@/lib/api-auth";
@@ -24,6 +25,8 @@ export async function GET(req: NextRequest) {
       }),
       prisma.requisition.count({ where: { organizationId: auth.organizationId, ...(status?{status:status as any}:{}) } }),
     ]);
-    return NextResponse.json({ data, pagination: { total, offset, limit } });
+    // What we keep beside the answers for ourselves isn't part of what they asked.
+    const shown = data.map(r => ({ ...r, customFieldAnswers: r.customFieldAnswers && Object.fromEntries(Object.entries(r.customFieldAnswers as Record<string, unknown>).filter(([k]) => !isPrivateKey(k))) }));
+    return NextResponse.json({ data: shown, pagination: { total, offset, limit } });
   } catch (e:any) { return failed("v1/requisitions GET", e); }
 }

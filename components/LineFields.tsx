@@ -39,7 +39,7 @@ const ONE: Partial<Record<Charge, string>> = { hours: "hour", days: "day", weeks
 const GOODS_UNITS = ["each", "box", "pack", "pair", "set", "dozen", "kg", "litres", "metres", "licences"];
 
 /** `priced` says a price can't be left out here. */
-export function LineFields({ value: l, onChange, units = [], priced, autoFocus }: { value: LineText; onChange: (l: LineText) => void; /** This workspace's own. */ units?: string[]; priced?: boolean; autoFocus?: boolean }) {
+export function LineFields({ value: l, onChange, units = [], priced, autoFocus, quoted }: { value: LineText; onChange: (l: LineText) => void; /** This workspace's own. */ units?: string[]; priced?: boolean; autoFocus?: boolean; /** Suppliers are asked to quote on it, so they have to know what it includes. */ quoted?: boolean }) {
   const id = useId(), charge = chargeFor(l.fixed, l.unit), one = ONE[charge], optional = priced ? "" : " (optional)";
   const set = (k: keyof LineText) => (e: { target: { value: string } }) => onChange({ ...l, [k]: e.target.value });
   const follows = endThatFollows(l);
@@ -67,7 +67,7 @@ export function LineFields({ value: l, onChange, units = [], priced, autoFocus }
         <Field label="Starts (optional)"><input type="date" value={l.startDate} onChange={set("startDate")} className={field} /></Field>
         <Field label="Finishes (optional)"><input type="date" min={l.startDate || undefined} value={l.endDate} onChange={set("endDate")} className={field} /></Field>
         {follows && <p className="col-span-2 -mt-2 text-sm text-gray-500">Finishes on {day(follows)} unless you choose another date.</p>}
-        <div className="col-span-2"><Field label="What's included (optional)"><textarea rows={2} value={l.scope} maxLength={2000} onChange={set("scope")} className={field} /></Field><p className="mt-1 text-sm text-gray-500">The supplier reads this.</p></div>
+        <div className="col-span-2"><Field label={`What's included${quoted ? "" : " (optional)"}`}><textarea rows={2} value={l.scope} maxLength={2000} onChange={set("scope")} className={field} /></Field><p className="mt-1 text-sm text-gray-500">{quoted ? "Suppliers quote on exactly this. Say what they should do and what you need at the end." : "The supplier reads this."}</p></div>
       </> : <>
         <Field label="Quantity"><input type="number" inputMode="decimal" min="0" step="any" value={l.quantity} onChange={set("quantity")} className={field} /></Field>
         {unit("Unit (optional)")}

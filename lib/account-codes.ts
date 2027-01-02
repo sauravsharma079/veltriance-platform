@@ -126,3 +126,13 @@ export function oneCode(texts: (CodeText | null)[]): CodeText | null {
   const first = texts[0];
   return first && texts.every(t => t?.codes === first.codes && t.chart === first.chart) ? first : null;
 }
+
+/** Where a whole record is booked, a row for the chart and for each part of its code. */
+export function bookedRows(charts: CodeChart[], lines: Coded[], chartId?: string | null): { rows: [string, string][]; /** One of them says who pays. */ centre: boolean } {
+  const items = lines.map(l => withCodes(charts, l, chartId) ?? l), texts = items.map(l => readCode(charts, l)), one = oneCode(texts);
+  if (!one) return { rows: texts.some(Boolean) ? [["Account codes", "Different for each item"]] : [], centre: false };
+  const chart = charts.find(c => c.id === items[0].glCoaId), codes = codesOf(items[0]);
+  if (!chart || !codes) return { rows: [["Account code", one.words]], centre: false };
+  const parts = chart.parts.filter(p => codes[String(p.position)]).map(p => { const code = codes[String(p.position)], o = p.options.find(x => x.code === code), label = o && plainLabel(o); return { p, text: label && label !== code ? `${label} (${code})` : code }; });
+  return { rows: [["Chart of accounts", chart.name], ...parts.map(({ p, text }): [string, string] => [p.name, text])], centre: parts.some(({ p }) => isCentre(p)) };
+}

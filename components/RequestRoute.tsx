@@ -10,7 +10,7 @@ import type { JourneyItem, JourneyState, Lane } from "@/lib/requisition-journey"
 
 const LANES: [Lane, string][] = [["requester", "Requester"], ["reviewers", "Reviewers"], ["purchasing", "Purchasing"], ["supplier", "Supplier"]];
 const SAID: Record<JourneyState, string> = { done: "Done", now: "In progress", next: "Not started", stopped: "Stopped" };
-const GUTTER = 124, ROW = 72, EDGE = 26, MIN = 164, MAX = 250, R = 11;
+const GUTTER = 124, ROW = 90, EDGE = 26, MIN = 144, MAX = 250, R = 11;
 
 function Stop({ state, slow }: { state: JourneyState; slow: boolean }) {
   return (
@@ -75,7 +75,7 @@ export function RequestRoute({ items, notes, summary, small }: { items: JourneyI
                 <button type="button" aria-pressed={open.key === i.key} title={i.title} onClick={() => setPicked(i.key)} className="group block w-full rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2">
                   <Stop state={i.state} slow={!!notes[i.key]?.slow} />
                   <span className="sr-only">{SAID[i.state]}: </span>
-                  <span className={`mt-1 block truncate text-sm leading-5 group-hover:text-brand ${open.key === i.key ? "font-semibold text-brand" : i.state === "next" ? "text-gray-600" : "font-medium text-gray-900"}`}>{i.title}</span>
+                  <span className={`mt-1 line-clamp-2 text-sm leading-5 group-hover:text-brand ${open.key === i.key ? "font-semibold text-brand" : i.state === "next" ? "text-gray-600" : "font-medium text-gray-900"}`}>{i.title}</span>
                   {(notes[i.key] || i.holder) && <span className={`block truncate text-xs leading-4 ${notes[i.key]?.slow ? "font-medium text-amber-800" : "text-gray-500"}`}>{notes[i.key]?.brief ?? i.holder!.name}</span>}
                 </button>
               </li>
@@ -88,6 +88,7 @@ export function RequestRoute({ items, notes, summary, small }: { items: JourneyI
           <p className="font-medium text-gray-900">{open.title}</p>
           <p className="break-words text-gray-600">{open.detail ?? (open.state === "next" ? "Starts once the steps before it are done" : SAID[open.state])}{notes[open.key] && `. ${notes[open.key].text.replace(/^./, c => c.toUpperCase())}`}</p>
           {notes[open.key]?.slow && <p className="text-amber-800">This is taking longer than it usually does here.</p>}
+          {open.note && <p className="mt-1 break-words text-gray-600">{open.note}</p>}
           {open.quote && <p className="mt-1 break-words text-gray-700">“{open.quote}”</p>}
         </div>
         {open.href && <Link href={open.href} className="font-medium text-brand underline-offset-2 hover:underline">Open</Link>}

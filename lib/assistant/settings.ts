@@ -11,8 +11,10 @@ import type { Found, Item } from "@/lib/assistant/types";
 import type { Ask } from "@/lib/assistant/understand";
 import { resolveApprovalSteps } from "@/lib/approval-matrix";
 import { getAuditLogs } from "@/lib/audit";
+import { workspaceCurrency } from "@/lib/intake/assist";
 import { parseAmount } from "@/lib/intake/draft";
 import { budgetsWithUsage } from "@/lib/budget";
+import { defaultRouteWords, limitsFor } from "@/lib/default-route";
 import { ago, day, money } from "@/lib/format";
 import { canConnect, INTEGRATION_CATALOG } from "@/lib/integrations-catalog";
 import { ALL_MODULES, MODULE_CATALOG, planLabel } from "@/lib/license-catalog";
@@ -31,9 +33,11 @@ const lost = (words: string[]) => `I found nothing for ${quoted(words)}, so this
 // ─── Controls ────────────────────────────────────────────────────────────────
 
 export async function policies(c: Ctx): Promise<Found> {
-  const rows = await prisma.policyRule.findMany({ where: { organizationId: c.org.id }, orderBy: [{ active: "desc" }, { createdAt: "asc" }] }), on = rows.filter(r => r.active).length, admin = c.me.role === "ADMIN", unused = (Object.keys(POLICIES) as PolicyType[]).filter(t => !rows.some(r => r.type === t && r.active));
+  const rows = await prisma.policyRule.findMany({ where: { organizationId: c.org.id }, orderBy: [{ active: "desc" }, { createdAt: "asc" }] }), on = rows.filter(r => r.active).length, admin = c.me.role === "ADMIN", unused = (Object.keys(POLICIES) as PolicyType[]).filter(t => !rows.some(r => r.type === t && r.active)), currency = await workspaceCurrency(c.org.id);
+  // True until they have a contract policy of their own, even one that's off.
+  const usual = has(c, "CONTRACTS") && !rows.some(r => r.type === "REQUIRE_CONTRACT") ? ` Services of ${money(limitsFor(currency).large, currency)} or more need a signed contract first, unless you set a contract policy of your own.` : "";
   return {
-    text: rows.length ? `${some(on, "policy", "policies")} ${on === 1 ? "is" : "are"} switched on${rows.length > on ? `, and ${rows.length - on} ${rows.length - on === 1 ? "is" : "are"} off` : ""}. ${on === 1 ? "It applies" : "They apply"} to every request.` : "No policies are set, so every request follows the approval rules alone.",
+    text: `${rows.length ? `${some(on, "policy", "policies")} ${on === 1 ? "is" : "are"} switched on${rows.length > on ? `, and ${rows.length - on} ${rows.length - on === 1 ? "is" : "are"} off` : ""}. ${on === 1 ? "It applies" : "They apply"} to every request.` : "No policies are set, so requests follow the approval rules."}${usual}`,
     items: rows.slice(0, 10).map(r => ({ label: r.name, detail: policySentence(r.type, r.params as PolicyParams), status: r.active ? { label: "On", tone: "good" } : { label: "Off", tone: "quiet" } })),
     note: unused.length ? `Also available: ${list(unused.map(t => lower(POLICIES[t].title)))}.` : undefined, links: [{ label: "Policies", href: "/policies" }],
     next: ["How do I test a policy?", ...(admin ? ["How do I approve small purchases automatically?"] : [])], about: { area: "policies" },
@@ -78,10 +82,10 @@ export async function agents(c: Ctx, a: Ask, text: string): Promise<Found> {
 
 // ─── Workspace settings ──────────────────────────────────────────────────────
 
-const LAST_STEP = "When no rule fits, a request under 5,000 goes to the requester's manager. From 5,000 it goes to their manager, then Procurement, and from 25,000 to Procurement, then an Admin.";
 const KINDS_OF_RULE = { BLOCK: "Stops the request", WARN: "Warns the requester", WATCH: "Keeps informed" } as const;
 export async function rules(c: Ctx, a: Ask, text = ""): Promise<Found> {
   const org = { organizationId: c.org.id }, link = { label: "Approval rules", href: "/settings?tab=rules" }, about = { area: "rules" as const };
+  const LAST_STEP = `When no rule fits: ${lower(defaultRouteWords(await workspaceCurrency(c.org.id)))}`;
   const groups = await prisma.approvalGroup.findMany({ where: org, orderBy: { name: "asc" }, select: { id: true, name: true, description: true, members: { select: { user: { select: { name: true } } } } } });
   if (/\bgroups?\b/i.test(text)) return groups.length ? { text: `There ${groups.length === 1 ? "is" : "are"} ${some(groups.length, "approval group")}.`, items: groups.slice(0, 10).map(g => ({ label: g.name, detail: `${g.members.map(m => m.user.name).join(", ") || "Nobody yet"}${g.description ? `. ${g.description}` : ""}` })), links: [{ label: "Approval groups", href: "/settings?tab=groups" }], next: ["How do I make an approval group?", "What are our approval rules?"], about }
     : { text: "There are no approval groups yet. A group lets you name several people at once in a rule or on an account code.", links: [{ label: "Approval groups", href: "/settings?tab=groups" }], next: ["How do I make an approval group?"], about };
@@ -114,7 +118,7 @@ export async function whoApproves(c: Ctx, text: string): Promise<Found | null> {
   const amount = /\d/.test(text) ? parseAmount(text) : null;
   if (!amount) return null;
   const t = text.toLowerCase(), known = await prisma.lookup.findMany({ where: { organizationId: c.org.id, type: { in: ["CATEGORY", "DEPARTMENT"] }, active: true }, select: { type: true, label: true } }), said = (type: string) => known.find(k => k.type === type && t.includes(k.label.toLowerCase()))?.label ?? null, category = said("CATEGORY"), department = said("DEPARTMENT");
-  const chain = await resolveApprovalSteps(c.org.id, amount.value, category, department), people = new Map((await prisma.user.findMany({ where: { organizationId: c.org.id, id: { in: chain.flatMap(s => [...s.approverUserIds, ...(s.assignedUserId ? [s.assignedUserId] : [])]) } }, select: { id: true, name: true } })).map(u => [u.id, u.name]));
+  const chain = await resolveApprovalSteps(c.org.id, amount.value, amount.currency ?? await workspaceCurrency(c.org.id), category, department), people = new Map((await prisma.user.findMany({ where: { organizationId: c.org.id, id: { in: chain.flatMap(s => [...s.approverUserIds, ...(s.assignedUserId ? [s.assignedUserId] : [])]) } }, select: { id: true, name: true } })).map(u => [u.id, u.name]));
   return {
     text: `A request for ${amount.value.toLocaleString("en-GB")}${category ? ` in ${category}` : ""}${department ? ` from ${department}` : ""} is approved by ${chain.length === 1 ? "one step" : `${chain.length} steps, in this order`}.${inTurn(chain).some(g => g.length > 1) ? " Some are asked at the same time." : ""}`,
     steps: chain.map(s => { const beside = chain.some(x => x !== s && x.sequence === s.sequence) ? ", alongside others" : "", names = (s.approverUserIds.length ? s.approverUserIds : s.assignedUserId ? [s.assignedUserId] : []).map(i => people.get(i)).filter((x): x is string => !!x); return `${names.length ? list(names, s.approverMode === "ALL" ? "and" : "or") : s.stepLabel || STEPS[s.stepType as StepKey]?.label || "Procurement"}${beside}`; }),

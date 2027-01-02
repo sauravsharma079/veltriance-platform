@@ -9,7 +9,7 @@ import { prisma } from "@/lib/prisma";
 import { outsideWorkspace } from "@/lib/workspace-refs";
 
 const text = z.string().trim().max(200).nullish().transform(v => v || null);
-const schema = z.object({ amount: z.number("Enter an amount").positive("Enter an amount above zero").max(1e11, "That amount is too large"), currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, "Currency is a three-letter code, like INR"), category: text, department: text, costCenter: text, supplierId: text });
+const schema = z.object({ amount: z.number("Enter an amount").positive("Enter an amount above zero").max(1e11, "That amount is too large"), currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, "Currency is a three-letter code, like INR"), category: text, department: text, costCenter: text, supplierId: text, service: z.boolean().default(false) });
 
 /** "What would happen if I asked for this": the real decision, without creating anything. */
 export async function POST(req: NextRequest) {
@@ -20,12 +20,12 @@ export async function POST(req: NextRequest) {
   const { supplierId, ...d } = parsed.data, outside = await outsideWorkspace(a.org.id, { suppliers: [supplierId] });
   if (outside) return NextResponse.json({ error: outside }, { status: 422 });
   const [{ decision, warnings, watchers }, me] = await Promise.all([
-    planRequisition({ organizationId: a.org.id, requestorId: a.profile.id, amount: d.amount, currency: d.currency, category: d.category ?? null, department: d.department ?? null, costCenter: d.costCenter ?? null, supplierIds: supplierId ? [supplierId] : [], unsourced: !supplierId, findSupplier: !supplierId }),
-    prisma.user.findUniqueOrThrow({ where: { id: a.profile.id }, select: { managerId: true } }),
+    planRequisition({ organizationId: a.org.id, requestorId: a.profile.id, amount: d.amount, currency: d.currency, category: d.category ?? null, department: d.department ?? null, costCenter: d.costCenter ?? null, supplierIds: supplierId ? [supplierId] : [], unsourced: !supplierId, findSupplier: !supplierId, kinds: [d.service ? "SERVICES" : "GOODS"], services: d.service ? d.amount : 0 }),
+    prisma.user.findUniqueOrThrow({ where: { id: a.profile.id }, select: { managerId: true, name: true } }),
   ]);
-  const steps = decision.blocked ? [] : await approvalWords(a.org.id, approvalRows(decision.steps, await currentManager(me.managerId), a.profile.id));
+  const steps = decision.blocked ? [] : await approvalWords(a.org.id, approvalRows(decision.steps, await currentManager(me.managerId), a.profile.id), { id: a.profile.id, name: me.name });
   if (decision.autoApproved) steps.push({ title: "Approved straight away" });
-  if (!decision.blocked) steps.push(decision.requireSourcing ? { title: "Suppliers quote", detail: "Procurement picks the best offer" } : supplierId ? { title: "Order goes to the supplier" } : { title: "Procurement picks a supplier", detail: "Then they send the order" });
+  if (!decision.blocked) steps.push(...(decision.requireSourcing ? [{ title: "Suppliers quote", detail: "Procurement picks the best offer" }, { title: "Onboarding, if they're new", detail: "Only if the supplier chosen isn't approved yet" }] : [supplierId ? { title: "Order goes to the supplier" } : { title: "Procurement picks a supplier", detail: "Then they send the order" }]));
   if (!decision.blocked && decision.requireContract) steps.splice(steps.length - (supplierId && !decision.requireSourcing ? 1 : 0), 0, { title: "Contract is signed", detail: "The order waits for it" });
   const told = watchers.length ? await prisma.user.findMany({ where: { organizationId: a.org.id, id: { in: watchers.map(w => w.userId) } }, select: { name: true }, orderBy: { name: "asc" } }) : [];
   return NextResponse.json({ blocked: decision.blocked, steps, flags: [...warnings, ...decision.flags.map(f => f.message)], notes: [...decision.notes, ...(told.length ? [`Kept informed: ${told.map(u => u.name).join(", ")}`] : [])] });

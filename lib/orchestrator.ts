@@ -4,6 +4,8 @@ import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
 import { sendEmail } from "@/lib/email";
 import { resolveApprovalSteps } from "@/lib/approval-matrix";
+import { contractByDefault } from "@/lib/default-route";
+import { needsQuote, partQuoted } from "@/lib/part-quotes";
 import { answerRules, factsOf, withCodeReviews, type Booked } from "@/lib/request-rules";
 import { checkBudgets, type BudgetCheckResult } from "@/lib/budget";
 import { evaluatePolicies, type PolicyDecision, type PolicyFacts } from "@/lib/policy";
@@ -22,7 +24,7 @@ const ACTIVE_REQ = ["SUBMITTED", "MANAGER_APPROVAL", "DIRECTOR_APPROVAL", "PROCU
 const signedIn = { AND: [{ authId: { not: null } }, { NOT: { authId: { startsWith: "pending_" } } }] };
 const daysAgo = (d: Date) => Math.floor((Date.now() - d.getTime()) / 86_400_000);
 
-export type RequestPlan = { decision: PolicyDecision; budget: BudgetCheckResult; policyException: boolean; policyExceptionNote: string | null; /** Stopped by one of their own submission rules. */ ruled: boolean; /** From submission warnings, for the requester. */ warnings: string[]; /** Kept informed, without deciding. */ watchers: { userId: string; why: string }[] };
+export type RequestPlan = { decision: PolicyDecision; budget: BudgetCheckResult; policyException: boolean; policyExceptionNote: string | null; /** A policy sends all of it out for quotes, not just what has no supplier or price yet. */ quoteAll: boolean; /** The contract is asked for because the services are large, not by a policy. */ contractForServices: boolean; /** Stopped by one of their own submission rules. */ ruled: boolean; /** From submission warnings, for the requester. */ warnings: string[]; /** Kept informed, without deciding. */ watchers: { userId: string; why: string }[] };
 
 /**
  * How should this request travel? Combines the org's approval rules, its budgets and its policy rules
@@ -32,14 +34,14 @@ export async function planRequisition(r: {
   organizationId: string; requestorId: string; amount: number; currency: string;
   category: string | null; department: string | null; costCenter: string | null; supplierIds: string[]; requisitionId?: string; unpriced?: boolean; unsourced?: boolean; exception?: boolean; excludeOrderId?: string;
   /** Said outright: nobody has been chosen, and Procurement is to find someone. */ findSupplier?: boolean;
-  costCenters?: (string | null | undefined)[]; kinds?: string[]; priority?: string | null; booked?: Booked[];
+  /** What the services on it come to. */ services?: number; costCenters?: (string | null | undefined)[]; kinds?: string[]; priority?: string | null; booked?: Booked[];
 }): Promise<RequestPlan> {
   const about = { ...r, costCenters: [r.costCenter, ...(r.costCenters ?? [])] }, seen = await factsOf(r.organizationId, about);
-  const [org, own, ruled, rules, budget, suppliers, contracts, recent] = await Promise.all([
+  const [org, own, ruled, saved, budget, suppliers, contracts, recent] = await Promise.all([
     prisma.organization.findUniqueOrThrow({ where: { id: r.organizationId }, select: { licensedModules: true, licenseExpiresAt: true } }),
-    resolveApprovalSteps(r.organizationId, r.amount, r.category, r.department, seen).then(steps => withCodeReviews(r.organizationId, about, steps)),
+    resolveApprovalSteps(r.organizationId, r.amount, r.currency, r.category, r.department, seen).then(steps => withCodeReviews(r.organizationId, about, steps)),
     answerRules(r.organizationId, r.amount, seen, r.requestorId),
-    prisma.policyRule.findMany({ where: { organizationId: r.organizationId, active: true }, orderBy: { createdAt: "asc" } }),
+    prisma.policyRule.findMany({ where: { organizationId: r.organizationId }, orderBy: { createdAt: "asc" } }),
     checkBudgets({ organizationId: r.organizationId, amount: r.amount, currency: r.currency, department: r.department, costCenter: r.costCenter, category: r.category, excludeRequisitionId: r.requisitionId, excludeOrderId: r.excludeOrderId }),
     prisma.supplier.findMany({ where: { organizationId: r.organizationId, id: { in: r.supplierIds } }, select: { id: true, status: true, preferred: true, riskLevel: true } }),
     prisma.contract.findMany({ where: { organizationId: r.organizationId, status: "ACTIVE", type: { not: "NDA" }, supplierId: { in: r.supplierIds }, OR: [{ endDate: null }, { endDate: { gt: new Date() } }] }, select: { supplierId: true } }),
@@ -48,7 +50,7 @@ export async function planRequisition(r: {
       select: { id: true, ...WITH_PRICE, purchaseOrders: { select: { ...ORDERED, supplierId: true } }, category: true, createdAt: true, lineItems: { select: { supplierId: true } } },
     }),
   ]);
-  const awards = await awardsFor(r.organizationId, recent);
+  const awards = await awardsFor(r.organizationId, recent), rules = saved.filter(p => p.active);
   const facts: PolicyFacts = {
     suppliers: Object.fromEntries(suppliers.map(s => [s.id, { status: s.status, preferred: s.preferred, riskLevel: s.riskLevel }])),
     contractedSupplierIds: contracts.map(c => c.supplierId!).filter(Boolean),
@@ -58,15 +60,20 @@ export async function planRequisition(r: {
   const decision = evaluatePolicies(rules, { amount: r.amount, currency: r.currency, category: r.category, department: r.department, requestorId: r.requestorId, supplierIds: r.supplierIds, unpriced: r.unpriced, unsourced: r.unsourced, // A review someone asked for on a code isn't skipped by approving automatically.
     exception: r.exception || own.added > 0 }, facts, own.steps, budget);
   if (ruled.blocked) decision.blocked = ruled.blocked;
+  const quoteAll = decision.requireSourcing;
   // Quotes need the Sourcing module. Without it nobody could open the event, and the request would wait there for ever.
   if (!hasModule(org, "SOURCING")) {
     if (decision.requireSourcing) decision.notes = decision.notes.filter(n => !n.startsWith("Goes to competitive quotes"));
     decision.requireSourcing = false;
   } else if ((r.unpriced || r.findSupplier) && !decision.blocked) decision.requireSourcing = true;
+  // Large services are agreed in writing first. A contract policy of the workspace's own, even one that's off, replaces this.
+  const settled = !decision.requireSourcing && !r.unsourced && r.supplierIds.length > 0 && r.supplierIds.every(id => facts.contractedSupplierIds.includes(id));
+  const contractForServices = !decision.blocked && !decision.requireContract && !settled && !saved.some(p => p.type === "REQUIRE_CONTRACT") && contractByDefault(r.services ?? 0, r.currency) && hasModule(org, "CONTRACTS");
+  if (contractForServices) { decision.requireContract = true; decision.notes.push("Needs a signed contract before it's ordered, because it's a large service."); }
   // The same goes for contracts.
   if (!hasModule(org, "CONTRACTS")) { if (decision.requireContract) decision.notes = decision.notes.filter(n => !n.startsWith("Needs a signed contract")); decision.requireContract = false; }
   const flagged = decision.flags.length > 0;
-  return { decision, budget, policyException: flagged, policyExceptionNote: flagged ? decision.flags.map(f => f.message).join(" ") : null, warnings: ruled.warnings, watchers: ruled.watchers, ruled: !!ruled.blocked };
+  return { decision, budget, policyException: flagged, policyExceptionNote: flagged ? decision.flags.map(f => f.message).join(" ") : null, warnings: ruled.warnings, watchers: ruled.watchers, ruled: !!ruled.blocked, quoteAll, contractForServices };
 }
 
 // ─── Sourcing that starts by itself ──────────────────────────────────────────
@@ -86,9 +93,11 @@ export async function startSourcing(opts: { requisitionId: string; organizationI
 
   const staff = await prisma.user.findMany({ where: { organizationId: opts.organizationId, role: { in: ["PROCUREMENT", "ADMIN"] }, ...signedIn }, select: { id: true, name: true, email: true, role: true }, orderBy: { role: "asc" } });
   const owner = staff.find(u => u.role === "PROCUREMENT") ?? staff[0] ?? req.requestor;
+  // Where the rest already has a supplier and a price, only what doesn't is quoted on.
+  const part = partQuoted(req.customFieldAnswers) !== null, lines = part ? req.lineItems.filter(needsQuote) : req.lineItems;
 
   // Shortlist: suppliers already on the request first, then others in the same category; never a risky one.
-  const named = req.lineItems.map(l => l.supplierId).filter((x): x is string => !!x);
+  const named = lines.map(l => l.supplierId).filter((x): x is string => !!x);
   const pool = await prisma.supplier.findMany({
     where: { organizationId: opts.organizationId, contactEmail: { not: null }, AND: [
         // Someone the requester named may quote while they're being onboarded. They can't be ordered from until that's done.
@@ -106,9 +115,9 @@ export async function startSourcing(opts: { requisitionId: string; organizationI
       data: {
         organizationId: opts.organizationId, eventNumber, title: req.title, type: "RFQ",
         description: briefFor(req), // Suppliers read this. Why it's needed stays on the request, which the sourcing page links to.
-        category: req.category, currency: req.currency, deadline: new Date(Date.now() + 7 * 86_400_000), requiredDate: req.requiredDate ?? firstStart(req.lineItems), deliveryLocation: req.deliveryLocation,
+        category: req.category, currency: req.currency, deadline: new Date(Date.now() + 7 * 86_400_000), requiredDate: req.requiredDate ?? firstStart(lines), deliveryLocation: req.deliveryLocation,
         requisitionId: req.id, ownerId: owner.id,
-        items: { create: req.lineItems.map((l, i) => ({ sequence: i + 1, description: l.description, quantity: l.quantity, unit: l.pricingType === "AMOUNT" ? "fixed price" : l.unit, specification: termsOf(l).join("\n") || null, targetPrice: Number(l.unitPrice) > 0 ? l.unitPrice : null })) },
+        items: { create: lines.map((l, i) => ({ sequence: i + 1, description: l.description, quantity: l.quantity, unit: l.pricingType === "AMOUNT" ? "fixed price" : l.unit, specification: termsOf(l).join("\n") || null, targetPrice: Number(l.unitPrice) > 0 ? l.unitPrice : null })) },
         invites: { create: shortlist.map(s => ({ supplierId: s.id, name: s.name, contactName: s.contactName, email: s.contactEmail!, tokenHash: newSigningToken().tokenHash })) },
       },
     });
@@ -126,7 +135,7 @@ export async function startSourcing(opts: { requisitionId: string; organizationI
   }
   const link = `${publicBaseUrl()}/sourcing/${event.id}`;
   const why = shortlist.length < 2 ? "There aren't enough suitable suppliers to invite yet — add some." : published ? missed ? `${missed} of the ${shortlist.length} invitations couldn't be emailed. Open the request, check the addresses under Suppliers and send them again.` : "Invitations have been sent." : "Review it and publish when you're ready.";
-  await Promise.all(staff.map(u => sendEmail({ to: u.email, subject: `Sourcing started: ${req.title}`, text: `Hello ${u.name},\n\n${req.requisitionNumber} (${req.title}, ${req.currency} ${Number(req.totalAmount).toLocaleString()}) was approved and, by policy, is going out for competitive quotes. A request for quotation was created automatically with ${shortlist.length} supplier(s) shortlisted. ${why}\n\n${link}\n\n${req.organization.name}` }).catch(() => {})));
+  await Promise.all(staff.map(u => sendEmail({ to: u.email, subject: `Sourcing started: ${req.title}`, text: `Hello ${u.name},\n\n${req.requisitionNumber} (${req.title}, ${req.currency} ${Number(req.totalAmount).toLocaleString()}) was approved, and ${part ? `${lines.length} of its ${req.lineItems.length} items still need` : "it still needs"} a supplier's quote. A request for quotes was created with ${shortlist.length} supplier${shortlist.length === 1 ? "" : "s"} shortlisted. ${why}\n\n${link}\n\n${req.organization.name}` }).catch(() => {})));
   return { id: event.id, published, invited: shortlist.length };
 }
 

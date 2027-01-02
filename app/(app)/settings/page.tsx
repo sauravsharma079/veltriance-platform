@@ -22,6 +22,7 @@ import { RULE_KINDS, RULE_MODULES, type RuleKind } from "@/lib/approval-rule-sch
 import { readReviewers } from "@/lib/code-reviewers";
 import { codeValue, FIXED, readConditions } from "@/lib/rule-conditions";
 import { day } from "@/lib/format";
+import { defaultRouteWords } from "@/lib/default-route";
 import { workspaceCurrency } from "@/lib/intake/assist";
 import { MODULE_CATALOG, planLabel, type LicenseModuleKey } from "@/lib/license-catalog";
 import { isLicenseExpired, seatUsage } from "@/lib/licensing";
@@ -131,7 +132,7 @@ async function RulesTab({ org, kind }: { org: Workspace; kind?: string }) {
     currency: plain([currency, ...charts.map(c => c.currency), ...used, "USD", "EUR", "GBP", "INR"]), supplierChoice: FIXED.supplierChoice!, supplierRisk: FIXED.supplierRisk!, kind: FIXED.kind!, priority: FIXED.priority!,
   };
   const wanted = RULE_KINDS.find(k => k.toLowerCase() === kind) ?? "APPROVAL";
-  return <Rules key={wanted} kind={wanted} base="/settings?tab=rules" {...team} choices={choices}
+  return <Rules key={wanted} kind={wanted} base="/settings?tab=rules" usual={defaultRouteWords(currency)} {...team} choices={choices}
     rules={rules.map(r => {
       const conditions = readConditions(r.conditions);
       return { id: r.id, kind: (RULE_KINDS as readonly string[]).includes(r.kind) ? (r.kind as RuleKind) : "APPROVAL", name: r.name, active: r.active, applies: RULE_MODULES.includes(r.module), broken: conditions === null, minAmount: r.minAmount === null ? null : Number(r.minAmount), maxAmount: r.maxAmount === null ? null : Number(r.maxAmount),

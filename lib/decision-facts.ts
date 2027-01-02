@@ -3,7 +3,7 @@ import { checkBudgets, type BudgetCheck } from "@/lib/budget";
 import { money, moneyShort } from "@/lib/format";
 import { prisma } from "@/lib/prisma";
 import { hasModule } from "@/lib/licensing";
-import { isDirect } from "@/lib/order-approval";
+import { agreedFor, isDirect } from "@/lib/order-approval";
 import { requestBrief, type BriefFact } from "@/lib/request-brief";
 
 type Supplier = { id: string; name: string; status: string; riskLevel: string | null };
@@ -36,7 +36,7 @@ export async function decisionFacts(req: Req, org: { id: string; licensedModules
 }
 
 /** What someone should know before agreeing to an order that costs more than was approved. */
-export async function higherOrderFacts(po: { id: string; totalAmount: unknown; currency: string; requisition: { id: string; totalAmount: unknown; currency: string; department: string | null; costCenter: string | null; category: string | null } | null }, organizationId: string): Promise<BriefFact[]> {
+export async function higherOrderFacts(po: { id: string; totalAmount: unknown; approvedTotal?: unknown; currency: string; requisition: { id: string; customFieldAnswers?: unknown; totalAmount: unknown; currency: string; department: string | null; costCenter: string | null; category: string | null } | null }, organizationId: string): Promise<BriefFact[]> {
   const r = po.requisition, total = Number(po.totalAmount);
   if (!r) return [];
   const [event, budgets] = await Promise.all([
@@ -44,7 +44,7 @@ export async function higherOrderFacts(po: { id: string; totalAmount: unknown; c
     checkBudgets({ organizationId, amount: total, currency: po.currency, department: r.department, costCenter: r.costCenter, category: r.category, excludeRequisitionId: r.id }),
   ]);
   const bids = (event?.invites ?? []).filter(i => i.bid).map(i => ({ id: i.id, total: Number(i.bid!.totalAmount) })), won = bids.find(b => b.id === event?.awardedInviteId), lower = won ? bids.filter(b => b.total < won.total) : [];
-  const approved = Number(r.totalAmount);
+  const approved = agreedFor(po);
   return [
     { warn: true, text: po.currency !== r.currency ? `It was approved in ${r.currency}, and this order is in ${po.currency}.` : approved === 0 ? "The request was approved before anyone knew the price." : `${money(total - approved, po.currency)} more than was approved.` },
     ...(won ? [bids.length === 1 ? { warn: true, text: "Only one supplier quoted." } : lower.length ? { warn: true, text: `${lower.length} of ${bids.length} quotes were lower. The lowest was ${money(Math.min(...lower.map(b => b.total)), po.currency)}.` } : { warn: false, text: `The lowest of ${bids.length} quotes.` }] : []),

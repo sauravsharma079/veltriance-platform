@@ -5,6 +5,7 @@ import { sendEmail } from "@/lib/email";
 import { money } from "@/lib/format";
 import { withNumber } from "@/lib/numbering";
 import { prisma } from "@/lib/prisma";
+import { contractOnlyForServices, WAIVED } from "@/lib/part-quotes";
 import type { ContractNews } from "@/lib/requisition-journey";
 import { NOT_DEACTIVATED } from "@/lib/user-status";
 
@@ -18,10 +19,13 @@ export async function covered(organizationId: string, supplierIds: string[]): Pr
   return new Set(on.map(c => c.supplierId!));
 }
 
+/** Goods don't wait when the contract is only asked for because the services are large. */
+const waits = (answers: unknown, lines: { itemType: string }[] | undefined) => !contractOnlyForServices(answers) || !lines || lines.some(l => l.itemType === "SERVICES");
+
 const ENDED = ["CANCELLED", "TERMINATED", "EXPIRED"] as const;
 /** What stops an order going out, or null. */
-export async function contractBlocker(po: { organizationId: string; supplierId: string | null; supplier: { name: string } | null; requisition: { requireContract?: boolean } | null }): Promise<string | null> {
-  if (!po.requisition?.requireContract || !po.supplierId) return null;
+export async function contractBlocker(po: { organizationId: string; supplierId: string | null; supplier: { name: string } | null; requisition: { requireContract?: boolean; customFieldAnswers?: unknown } | null; lineItems?: { itemType: string }[] }): Promise<string | null> {
+  if (!po.requisition?.requireContract || !po.supplierId || !waits(po.requisition.customFieldAnswers, po.lineItems)) return null;
   return (await covered(po.organizationId, [po.supplierId])).has(po.supplierId) ? null : `This order waits for a signed contract with ${po.supplier?.name ?? "the supplier"}. It goes out by itself once everyone has signed`;
 }
 
@@ -32,17 +36,19 @@ const schedule = (lines: Line[], currency: string) => lines.map((l, i) => `${i +
 export async function startContracts(o: { requisitionId: string; organizationId: string }): Promise<number> {
   const req = await prisma.requisition.findFirst({
     where: { id: o.requisitionId, organizationId: o.organizationId, requireContract: true },
-    select: { id: true, requisitionNumber: true, title: true, organization: { select: { name: true } }, purchaseOrders: { where: { status: { not: "CANCELLED" }, supplierId: { not: null } }, select: { supplierId: true, currency: true, totalAmount: true, supplier: { select: { name: true } }, lineItems: { select: { description: true, quantity: true, unit: true, unitPrice: true, lineTotal: true, scope: true } } } } },
+    select: { id: true, requisitionNumber: true, title: true, customFieldAnswers: true, organization: { select: { name: true } }, purchaseOrders: { where: { status: { not: "CANCELLED" }, supplierId: { not: null } }, select: { supplierId: true, currency: true, totalAmount: true, supplier: { select: { name: true } }, lineItems: { select: { itemType: true, description: true, quantity: true, unit: true, unitPrice: true, lineTotal: true, scope: true } } } } },
   });
-  if (!req || req.purchaseOrders.length === 0) return 0;
-  const has = await covered(o.organizationId, req.purchaseOrders.map(p => p.supplierId!)), ids = [...new Set(req.purchaseOrders.map(p => p.supplierId!))].filter(id => !has.has(id));
+  if (!req) return 0;
+  const needed = req.purchaseOrders.filter(p => waits(req.customFieldAnswers, p.lineItems));
+  if (needed.length === 0) return 0;
+  const has = await covered(o.organizationId, needed.map(p => p.supplierId!)), ids = [...new Set(needed.map(p => p.supplierId!))].filter(id => !has.has(id));
   if (ids.length === 0) return 0;
   const staff = await prisma.user.findMany({ where: { organizationId: o.organizationId, role: { in: ["PROCUREMENT", "ADMIN"] }, ...NOT_DEACTIVATED, AND: [{ authId: { not: null } }, { NOT: { authId: { startsWith: "pending_" } } }] }, select: { id: true, name: true, email: true, role: true }, orderBy: { createdAt: "asc" } });
   const owner = staff.find(u => u.role === "PROCUREMENT") ?? staff[0];
   if (!owner) return 0;
   let made = 0;
   for (const supplierId of ids) {
-    const orders = req.purchaseOrders.filter(p => p.supplierId === supplierId), name = orders[0].supplier!.name, currency = orders[0].currency, value = orders.reduce((n, p) => n + Number(p.totalAmount), 0);
+    const orders = needed.filter(p => p.supplierId === supplierId), name = orders[0].supplier!.name, currency = orders[0].currency, value = orders.reduce((n, p) => n + Number(p.totalAmount), 0);
     const contract = await withNumber("CONTRACT", o.organizationId, contractNumber => prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT id FROM "Requisition" WHERE id = ${req.id} FOR UPDATE`;
       if (await tx.contract.count({ where: { requisitionId: req.id, supplierId, status: { notIn: [...ENDED] } } })) return null;
@@ -58,15 +64,16 @@ export async function startContracts(o: { requisitionId: string; organizationId:
     made++;
     await logAudit({ organizationId: o.organizationId, userName: "Ocriwa", action: "CREATED", entity: "CONTRACT", entityId: contract.id, entityLabel: `${contract.contractNumber} ${contract.title}`, details: { fromRequisition: req.requisitionNumber } });
     wake(o.organizationId, "contract-negotiator", { contractId: contract.id });
-    await sendEmail({ to: owner.email, subject: `Contract needed: ${req.title}`, text: `Hello ${owner.name},\n\n${req.requisitionNumber} (${req.title}) is approved, and your policies ask for a signed contract with ${name} before it's ordered. I've started ${contract.contractNumber} with what's being bought. The order goes out by itself once everyone has signed.\n\n${publicBaseUrl()}/contracts/${contract.id}\n\n${req.organization.name}` }).catch(() => {});
+    await sendEmail({ to: owner.email, subject: `Contract needed: ${req.title}`, text: `Hello ${owner.name},\n\n${req.requisitionNumber} (${req.title}) is approved, and it needs a signed contract with ${name} before it's ordered. I've started ${contract.contractNumber} with what's being bought. The order goes out by itself once everyone has signed.\n\n${publicBaseUrl()}/contracts/${contract.id}\n\n${req.organization.name}` }).catch(() => {});
   }
   return made;
 }
 
 /** How the contract is going, for the request's progress. Null when it neither needs one nor has one. */
-export async function contractNews(organizationId: string, r: { id: string; requireContract: boolean; purchaseOrders: { status: string; supplierId: string | null }[] }): Promise<ContractNews | null> {
+export async function contractNews(organizationId: string, r: { id: string; status?: string; requireContract: boolean; customFieldAnswers?: unknown; purchaseOrders: { status: string; supplierId: string | null; lineItems?: { itemType: string }[] }[] }): Promise<ContractNews | null> {
+  if (!r.requireContract && (r.customFieldAnswers as Record<string, unknown> | null | undefined)?.[WAIVED]) return null;
   const linked = await prisma.contract.findMany({ where: { organizationId, requisitionId: r.id, status: { notIn: [...ENDED] } }, orderBy: { createdAt: "asc" }, select: { id: true, contractNumber: true, status: true, supplierId: true, supplier: { select: { name: true } } } });
   if (!r.requireContract && linked.length === 0) return null;
-  const ids = [...new Set(r.purchaseOrders.filter(p => p.status !== "CANCELLED").flatMap(p => (p.supplierId ? [p.supplierId] : [])))], has = r.requireContract ? await covered(organizationId, ids) : null;
+  const ids = [...new Set(r.purchaseOrders.filter(p => p.status !== "CANCELLED" && waits(r.customFieldAnswers, p.lineItems)).flatMap(p => (p.supplierId ? [p.supplierId] : [])))], has = r.requireContract ? await covered(organizationId, ids) : null;
   return { required: r.requireContract, done: has ? ids.length > 0 && ids.every(id => has.has(id)) : linked.every(c => c.status === "ACTIVE"), contracts: linked.map(c => ({ id: c.id, number: c.contractNumber, status: c.status, supplier: c.supplier?.name ?? null })) };
 }

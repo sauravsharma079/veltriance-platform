@@ -15,6 +15,7 @@ import { findSupplier, newSupplierProblem, refusal } from "@/lib/intake/supplier
 import { nameKey } from "@/lib/intake/supplier-match";
 import { endFrom, inOrder, LINE_ORDER } from "@/lib/lines";
 import { withNumber } from "@/lib/numbering";
+import { FLAGGED, keptOn } from "@/lib/part-quotes";
 import { planRequisition, type RequestPlan } from "@/lib/orchestrator";
 import { routeApproved } from "@/lib/requisition-approval";
 import { siteProblem } from "@/lib/supplier-sites";
@@ -184,6 +185,7 @@ export async function prepareRequest(org: Organization, profile: Profile, data: 
     prisma.requisition.findFirst({ where: { organizationId: org.id, requestorId: profile.id, title: { equals: data.title, mode: "insensitive" }, createdAt: { gte: new Date(Date.now() - 7 * 86_400_000) }, status: { notIn: ["DRAFT", "REJECTED", "CANCELLED"] } }, orderBy: { createdAt: "desc" }, select: { id: true, requisitionNumber: true } }),
     planRequisition({
       findSupplier: lines.some(l => !l.supplierId && !l.newSupplier), costCenters: lines.map(l => l.costCenter), kinds: [...new Set(lines.map(l => l.itemType))], priority: data.priority,
+      services: lines.reduce((s, l) => s + (l.itemType === "SERVICES" ? l.lineTotal + l.taxAmount : 0), 0),
       booked: [{ chartId: data.chartOfAccountId, codes: data.glCoding }, ...lines.map(l => ({ chartId: l.glCoaId, codes: l.glCoding }))],
       organizationId: org.id, requestorId: profile.id, amount: total, currency: data.currency, category: data.category, unpriced,
       unsourced: lines.some(l => !l.supplierId && !l.newSupplier), exception: data.policyException, excludeOrderId: opts.excludeOrderId,
@@ -207,7 +209,7 @@ export async function submitRequest(org: Organization, profile: Profile, r: Prep
     ids.set(nameKey(s.name), v.supplier.id);
   }
 
-  const managerId = await currentManager(profile.managerId);
+  const managerId = await currentManager(profile.managerId), kept = { ...keptOn(plan, r.lines.map(l => ({ lineTotal: l.lineTotal, taxAmount: l.taxAmount, chosen: !!(l.supplierId || l.newSupplier) }))), ...(plan.policyException && { [FLAGGED]: { own: d.policyException, said: d.policyExceptionNote ?? null } }), ...order?.keep };
   const save = (db: Prisma.TransactionClient, requisitionNumber: string) => db.requisition.create({
     data: {
       organizationId: org.id, requisitionNumber, title: d.title, description: d.description, category: d.category, commodity: d.commodity, priority: d.priority,
@@ -215,7 +217,7 @@ export async function submitRequest(org: Organization, profile: Profile, r: Prep
       businessUnit: d.businessUnit ?? profile.businessUnit, department: d.department ?? profile.department, project: d.project, budget: d.budget, costCenter: d.costCenter,
       deliveryLocation: d.deliveryLocation, requiredDate: r.requiredDate, currency: d.currency, totalAmount: r.total, taxAmount: r.tax, businessJustification: d.businessJustification,
       policyException: d.policyException || plan.policyException, policyExceptionNote: [d.policyExceptionNote, plan.policyExceptionNote].filter(Boolean).join(" ") || undefined,
-      requireSourcing: plan.decision.requireSourcing, requireContract: plan.decision.requireContract, chartOfAccountId: d.chartOfAccountId, glCoding: d.glCoding, customFieldAnswers: (order ? { ...r.answers, ...order.keep } : r.answers) as Prisma.InputJsonValue | undefined, submittedAt: new Date(),
+      requireSourcing: plan.decision.requireSourcing, requireContract: plan.decision.requireContract, chartOfAccountId: d.chartOfAccountId, glCoding: d.glCoding, customFieldAnswers: (Object.keys(kept).length || r.answers ? { ...r.answers, ...kept } : undefined) as Prisma.InputJsonValue | undefined, submittedAt: new Date(),
       lineItems: { create: inOrder(r.lines).map(({ newSupplier, findSupplier: _find, ...l }) => ({ ...l, category: l.category ?? d.category, costCenter: l.costCenter ?? d.costCenter, supplierId: l.supplierId ?? (newSupplier ? ids.get(nameKey(newSupplier.name)) : undefined) })) },
       approvalSteps: { create: approvalRows(steps, managerId, profile.id) },
       ...(plan.watchers.length && { watchers: { create: plan.watchers } }),
@@ -230,7 +232,11 @@ export async function submitRequest(org: Organization, profile: Profile, r: Prep
     throw e;
   }
   await logAudit({ organizationId: org.id, userId: profile.id, userName: profile.name, action: "SUBMITTED", entity: "REQUISITION", entityId: requisition.id, entityLabel: requisition.requisitionNumber, details: { source: d.intakeSource, totalAmount: r.total, status: requisition.status, ...(r.newSuppliers.length && { newSuppliers: r.newSuppliers.map(s => s.name) }) } });
-  if (d.draftId) await prisma.requisition.updateMany({ where: { id: d.draftId, organizationId: org.id, requestorId: profile.id, status: "DRAFT" }, data: { status: "CANCELLED", description: `Finished as ${requisition.requisitionNumber}.` } });
+  if (d.draftId) {
+    const replaced = await prisma.requisition.updateMany({ where: { id: d.draftId, organizationId: org.id, requestorId: profile.id, status: "DRAFT" }, data: { status: "CANCELLED", description: `Finished as ${requisition.requisitionNumber}.` } });
+    // A quote or drawing added to the draft is still what approvers need to see.
+    if (replaced.count) await prisma.attachment.updateMany({ where: { requisitionId: d.draftId }, data: { requisitionId: requisition.id } });
+  }
 
   await afterSubmit({ requisitionId: requisition.id, number: requisition.requisitionNumber, organizationId: org.id, actor: profile, plan, origin });
   return { ok: true as const, requisition };

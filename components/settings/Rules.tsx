@@ -38,7 +38,7 @@ function who(s: Step, t: Team) {
 /** The steps as they'd be asked, for drawing. */
 const turns = (steps: Step[], t: Team) => inTurn(stepRows(steps) as (Step & { sequence: number })[]).map(x => x.map(s => { const by = who(s, t); return s.stepLabel ? { title: s.stepLabel, who: by } : { title: by }; }));
 
-export function Rules({ rules, kind, base, ...shared }: { rules: Rule[]; kind: RuleKind; /** The address of this tab, to add the kind to. */ base: string } & Shared) {
+export function Rules({ rules, kind, base, usual, ...shared }: { rules: Rule[]; kind: RuleKind; /** What happens when no rule fits. */ usual: string; /** The address of this tab, to add the kind to. */ base: string } & Shared) {
   const { run, error, busy } = useAction();
   const [open, setOpen] = useState<string | null>(null);
   const words = RULES[kind], shown = rules.filter(r => r.kind === kind), ordered = kind === "APPROVAL";
@@ -80,7 +80,7 @@ export function Rules({ rules, kind, base, ...shared }: { rules: Rule[]; kind: R
               </li>
             );
           })}
-          {ordered && <li className="px-5 py-4 text-sm"><p className="font-medium text-gray-900">When no rule fits</p><p className="mt-0.5 text-gray-600">Under 5,000: the requester&apos;s manager. From 5,000: their manager, then Procurement. From 25,000: Procurement, then an Admin.</p></li>}
+          {ordered && <li className="px-5 py-4 text-sm"><p className="font-medium text-gray-900">When no rule fits</p><p className="mt-0.5 text-gray-600">{usual}</p></li>}
         </ol>
       )}
       <p className="mt-3 text-sm text-gray-600">Amounts are compared in whatever currency the request is in. They aren&apos;t converted.</p>

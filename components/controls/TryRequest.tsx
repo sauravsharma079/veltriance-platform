@@ -10,12 +10,12 @@ type Option = { id: string; name: string };
 
 /** Runs a made-up request through the real rules. Nothing is saved. */
 export function TryRequest({ currency, categories, departments, costCentres, suppliers }: { currency: string; categories: string[]; departments: string[]; costCentres: string[]; suppliers: Option[] }) {
-  const [f, setF] = useState({ amount: "", currency, category: "", supplierId: "", department: "", costCenter: "" }), [out, setOut] = useState<Answer | null>(null), [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  const [f, setF] = useState({ amount: "", currency, category: "", supplierId: "", department: "", costCenter: "", kind: "goods" }), [out, setOut] = useState<Answer | null>(null), [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => { setF({ ...f, [k]: e.target.value }); setOut(null); };
   async function go(e: { preventDefault: () => void }) {
     e.preventDefault(); setBusy(true); setError(null); setOut(null);
     try {
-      const r = await request("/api/policies/simulate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...f, amount: Number(f.amount.replace(/[,\s]/g, "")) }) }), d = await r.json().catch(() => null);
+      const r = await request("/api/policies/simulate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...f, service: f.kind === "service", amount: Number(f.amount.replace(/[,\s]/g, "")) }) }), d = await r.json().catch(() => null);
       if (r.ok && d) setOut(d); else setError(d?.error ?? "That didn't work. Please try again.");
     } catch { setError("Couldn't reach the server. Check your connection and try again."); }
     setBusy(false);
@@ -27,6 +27,7 @@ export function TryRequest({ currency, categories, departments, costCentres, sup
       <p className="mt-1 text-sm text-gray-600">See what your rules and budgets would do if you asked for something. Nothing is saved.</p>
       <form onSubmit={go} className="mt-4 space-y-3">
         <div className="grid grid-cols-[minmax(0,1fr)_5rem] gap-3"><Field label="Amount"><input inputMode="decimal" value={f.amount} onChange={set("amount")} className={field} /></Field><Field label="Currency"><input value={f.currency} maxLength={3} onChange={e => set("currency")({ target: { value: e.target.value.toUpperCase() } })} className={field} /></Field></div>
+        <Field label="What it is"><select value={f.kind} onChange={set("kind")} className={field}><option value="goods">Goods</option><option value="service">A service</option></select></Field>
         {pick("Category", "category", categories, "None")}
         <Field label="Supplier"><select value={f.supplierId} onChange={set("supplierId")} className={field}><option value="">None chosen</option>{suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
         {pick("Department", "department", departments, "None")}{pick("Cost centre", "costCenter", costCentres, "None")}

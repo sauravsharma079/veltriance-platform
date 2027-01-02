@@ -4,13 +4,15 @@ import { ago, day } from "@/lib/format";
 import { kindOf } from "@/lib/lines";
 import { openedAt, timeKey } from "@/lib/step-times";
 import { hasNoPrice } from "@/lib/order-approval";
+import { partQuoted } from "@/lib/part-quotes";
+import type { Asked } from "@/lib/step-people";
 
 export type JourneyState = "done" | "now" | "next" | "stopped";
 /** Who a step is with, or who did it. "auto" is Ocriwa itself. */
 export type Holder = { kind: "person" | "team" | "supplier" | "auto"; name: string };
 export type Lane = "requester" | "reviewers" | "purchasing" | "supplier";
 export type JourneyItem = {
-  key: string; state: JourneyState; title: string; detail?: string; quote?: string; href?: string;
+  key: string; state: JourneyState; title: string; detail?: string; /** Why it's with them, or what to do about it. */ note?: string; quote?: string; href?: string;
   /** Steps with the same stage happen side by side. A step without one stands alone. */
   stage?: string; holder?: Holder;
   /** Whose part of the work it is. */
@@ -21,7 +23,7 @@ export type JourneyItem = {
 
 /** How the contract for a request is going. */
 export type ContractNews = { required: boolean; /** Everyone it's bought from is covered. */ done: boolean; contracts: { id: string; number: string; status: string; supplier: string | null }[] };
-type Step = { id: string; stepType: string; stepLabel: string | null; sequence: number; status: string; approverMode: string; comment: string | null; decidedAt: Date | null; approver: { name: string } | null };
+type Step = { id: string; stepType: string; stepLabel: string | null; sequence: number; status: string; approverMode: string; comment: string | null; decidedAt: Date | null; approver: { name: string } | null; asked?: Asked };
 type Req = {
   status: string; createdAt: Date; submittedAt: Date | null; requireSourcing: boolean; sourcingEventId: string | null;
   requestor: { name: string }; approvalSteps: Step[];
@@ -33,6 +35,7 @@ type Req = {
   quotes?: { status: string; asked: number; received: number; due: Date | null } | null;
   /** Who the items are to be bought from. */
   suppliers?: { id: string; name: string; status: string; portalInvitedAt: Date | null; portalSubmittedAt: Date | null; approvedAt?: Date | null }[];
+  customFieldAnswers?: unknown;
   requireContract?: boolean; contract?: ContractNews | null;
 };
 const SIGNING: Record<string, { detail: string; holder: Holder }> = {
@@ -44,7 +47,7 @@ const isWork = (r: Req) => !!r.lineItems?.length && kindOf(r.lineItems) === "ser
 export const STAGE: Record<string, string> = { MANAGER: "Manager approval", DIRECTOR: "Director approval", PROCUREMENT: "Procurement approval", FINANCE: "Finance approval", CUSTOM: "Approval" };
 export const OPEN_TO: Record<string, string> = { MANAGER: "any approver", DIRECTOR: "the Procurement team", PROCUREMENT: "the Procurement team", FINANCE: "an admin", CUSTOM: "an admin" };
 const listed = (n: string[], and: string) => (n.length < 2 ? n[0] : `${n.slice(0, -1).join(", ")} ${and} ${n[n.length - 1]}`);
-const names = (steps: Step[]) => listed([...new Set(steps.map(s => s.approver?.name ?? OPEN_TO[s.stepType] ?? "an approver"))], steps[0].approverMode === "ALL" ? "and" : "or");
+const names = (steps: Step[]) => listed([...new Set(steps.map(s => s.asked?.who ?? s.approver?.name ?? OPEN_TO[s.stepType] ?? "an approver"))], steps[0].approverMode === "ALL" ? "and" : "or");
 /** Everyone being waited for, across reviews that are open at the same time. */
 const waitingFor = (steps: Step[]) => { const who = [...new Set(branchesOf(steps).map(names))]; return who.some(w => / or /.test(w)) ? who.join(", and ") : listed(who, "and"); };
 const upper = (s: string) => s.replace(/^./, c => c.toUpperCase());
@@ -62,8 +65,9 @@ const nameOf = (s: Step) => s.stepLabel || STAGE[s.stepType] || "";
 /** Whoever has to act on it has it: onboarding is the supplier's until they've answered, then Procurement's. */
 function laneOf(i: JourneyItem): Lane {
   if (i.key === "raised" || i.key === "cancelled") return "requester";
-  if (i.timed) return "reviewers";
+  if (i.timed || i.key === "approval") return "reviewers";
   if (i.key === "delivery") return "supplier";
+  if (i.key === "onboard-maybe") return "supplier";
   if (i.stage === "supplier") return (i.state === "now" || i.state === "stopped") && i.holder?.kind !== "supplier" ? "purchasing" : "supplier";
   return "purchasing";
 }
@@ -74,6 +78,8 @@ function steps(r: Req, links: { orders: boolean; sourcing: boolean }): JourneyIt
   const stopped = r.status === "REJECTED" || r.status === "CANCELLED";
   const now = currentStage(r.approvalSteps);
 
+  // Who exactly is worked out when it's submitted, from the rules of that day.
+  if (r.status === "DRAFT") out.push({ key: "approval", state: "next", title: "Approval", detail: "Your workspace's rules decide who approves it, once it's submitted" });
   const reviews = branchesOf([...r.approvalSteps].sort((x, y) => x.sequence - y.sequence || nameOf(x).localeCompare(nameOf(y)))), refused = r.approvalSteps.find(s => s.status === "REJECTED");
   for (const group of reviews) {
     const seq = group[0].sequence, beside = reviews.filter(g => g[0].sequence === seq).length > 1, key = beside ? branchKey(group[0]) : `s${seq}`, stage = `s${seq}`;
@@ -83,16 +89,16 @@ function steps(r: Req, links: { orders: boolean; sourcing: boolean }): JourneyIt
     if (no) { out.push({ key, stage, timed: { key: kind, from, to: no.decidedAt }, state: "stopped", title, detail: `Not approved by ${no.approver?.name ?? "the approver"}${no.decidedAt ? `, ${ago(no.decidedAt)}` : ""}`, quote: no.comment ?? undefined, ...(no.approver && { holder: { kind: "person", name: no.approver.name } }) }); continue; }
     if (waiting.length === 0 && yes.length === 0) continue; // skipped
     if (waiting.length === 0) { const last = yes[yes.length - 1], by = yes.map(s => ({ ...s, approverMode: "ALL" })); out.push({ key, stage, timed: { key: kind, from, to: last.decidedAt }, state: "done", title, detail: `Approved by ${names(by)}${last.decidedAt ? `, ${ago(last.decidedAt)}` : ""}`, quote: yes.map(s => s.comment).filter(Boolean).join(" ") || undefined, holder: holders(by) }); continue; }
-    const isNow = now[0]?.sequence === seq && !stopped;
-    out.push({ key, stage, timed: { key: kind, from: isNow ? from : null }, state: isNow ? "now" : "next", title, detail: `${isNow ? `Waiting for ${names(waiting)}` : upper(names(waiting))}${yes.length ? ` (${yes.length} already approved)` : ""}`, holder: holders(waiting) });
+    const isNow = now[0]?.sequence === seq && !stopped, why = [...new Set(waiting.flatMap(s => (s.asked?.note ? [s.asked.note] : [])))].join(" ");
+    out.push({ key, stage, timed: { key: kind, from: isNow ? from : null }, state: isNow ? "now" : "next", title, detail: `${isNow ? `Waiting for ${names(waiting)}` : upper(names(waiting))}${yes.length ? ` (${yes.length} already approved)` : ""}`, holder: holders(waiting), ...(why && { note: why }) });
   }
   if (stopped) { if (r.status === "CANCELLED") out.push({ key: "cancelled", state: "stopped", title: "Cancelled" }); return out; }
 
   const approved = r.status === "APPROVED" || r.status === "PO_CREATED";
   if (r.requireSourcing || r.sourcingEventId) {
-    const ordered = r.purchaseOrders.length > 0;
-    const going = approved && !ordered && !r.award && r.quotes && r.quotes.status !== "CANCELLED" ? quotesNow(r.quotes) : null;
-    out.push({ key: "quotes", stage: "supplier", state: ordered || r.award ? "done" : approved ? "now" : "next", title: "Supplier quotes", detail: ordered ? "Supplier chosen" : r.award ? `${r.award.supplier} was chosen` : going ? going.detail : approved ? "Suppliers are being asked to quote" : "This will go out for quotes once approved", holder: going?.holder ?? BUYING, ...(links.sourcing && r.sourcingEventId && { href: `/sourcing/${r.sourcingEventId}` }) });
+    const ordered = r.purchaseOrders.length > 0 && !partly(r), off = r.quotes?.status === "CANCELLED" && !ordered && !r.award;
+    const going = approved && !ordered && !r.award && r.quotes && !off ? quotesNow(r.quotes) : null;
+    out.push({ key: "quotes", stage: "supplier", state: ordered || r.award ? "done" : approved ? "now" : "next", title: "Supplier quotes", detail: off ? "The request for quotes was cancelled, so Procurement orders it another way" : ordered ? "Supplier chosen" : r.award ? `${r.award.supplier} was chosen` : going ? going.detail : approved ? "Suppliers are being asked to quote" : (partQuoted(r.customFieldAnswers) !== null ? "Only the items without a supplier or a price. The rest is ordered straight away" : "Suppliers are asked once this is approved, and Procurement picks the best offer"), holder: going?.holder ?? BUYING, ...(links.sourcing && r.sourcingEventId && { href: `/sourcing/${r.sourcingEventId}` }) });
   }
   // A supplier who's new is onboarded alongside the approval, so it can already be under way.
   if (r.status !== "DRAFT") for (const s of r.suppliers ?? []) {
@@ -101,6 +107,8 @@ function steps(r: Req, links: { orders: boolean; sourcing: boolean }): JourneyIt
     else out.push({ key: `onboard-${s.id}`, stage: "supplier", state: "stopped", holder: BUYING, title: `${s.name} wasn't approved`, detail: "Procurement will need to choose another supplier", ...(links.orders && { href: `/suppliers/${s.id}` }) });
   }
   if (r.award?.onboarding && !r.suppliers?.some(s => s.name === r.award!.supplier)) out.push({ key: "onboard-award", stage: "supplier", state: "now", title: `Onboarding ${r.award.supplier}`, holder: BUYING, detail: "They were chosen, and have to be approved as a supplier before the order is raised" });
+  // Whoever is chosen may be new. Saying so now explains a step that would otherwise turn up from nowhere.
+  if ((r.requireSourcing || r.sourcingEventId) && !r.award && (r.purchaseOrders.length === 0 || partly(r)) && r.quotes?.status !== "CANCELLED") out.push({ key: "onboard-maybe", state: "next", title: "Onboarding, if they're new", holder: BUYING, detail: "Only if the supplier chosen isn't approved yet. They're asked for their details, and Procurement approves them" });
   if (r.requireContract || r.contract) {
     const c = r.contract, open = c?.contracts.find(x => x.status !== "ACTIVE") ?? c?.contracts[0], at = open && SIGNING[open.status], from = [...new Set(c?.contracts.map(x => x.supplier).filter(Boolean))].join(", ");
     const state: JourneyState = c?.done ? "done" : approved && (open || r.purchaseOrders.length > 0) ? "now" : "next";
@@ -116,15 +124,18 @@ function steps(r: Req, links: { orders: boolean; sourcing: boolean }): JourneyIt
     title: `Order ${p.poNumber}`, ...(links.orders && { href: `/purchase-orders/${p.id}` }),
     detail: p.status === "DRAFT" ? (!approved ? `Goes to ${p.supplier?.name ?? "the supplier"} once this is approved` : p.changes?.length ? "Costs more than was approved, so someone is deciding whether to agree" : !p.supplier ? "Procurement is choosing a supplier" : hasNoPrice(p) ? `Procurement is confirming the price with ${p.supplier.name}` : p.supplier.status === "PENDING_APPROVAL" ? `Goes to ${p.supplier.name} once they're approved` : unsigned(r) ? `Goes to ${p.supplier.name} once the contract is signed` : `Ready to send to ${p.supplier.name}`) : p.status === "CANCELLED" ? "Cancelled" : `Sent to ${p.supplier?.name ?? "the supplier"}${p.status === "SENT" ? "" : ", and confirmed"}`,
   });
-  const live = r.purchaseOrders.filter(p => p.status !== "CANCELLED");
+  const live = r.purchaseOrders.filter(p => p.status !== "CANCELLED"), rest = partly(r);
+  if (rest) out.push({ key: "order", stage: "order", state: "next", title: "Order for the rest", detail: r.award ? `Goes to ${r.award.supplier}${r.award.onboarding ? " once they're approved as a supplier" : ""}` : "Raised once a quote is chosen", holder: AUTO });
   if (live.length === 0) return out;
   const arrived = live.filter(p => p.status === "RECEIVED" || p.status === "CLOSED").length;
   const due = live.filter(p => !["RECEIVED", "CLOSED"].includes(p.status)).map(p => p.expectedDelivery).filter((d): d is Date => !!d).sort((a, b) => a.getTime() - b.getTime())[0];
   const some = arrived > 0 || live.some(p => p.status === "PARTIALLY_RECEIVED");
-  out.push({ key: "delivery", state: arrived === live.length ? "done" : live.every(p => p.status === "DRAFT") ? "next" : "now", title: isWork(r) ? "The work" : "Delivery", holder: live.length === 1 && live[0].supplier ? { kind: "supplier", name: live[0].supplier.name } : { kind: "team", name: r.requestor.name }, detail: arrived === live.length ? (isWork(r) ? "Done" : "Everything has arrived") : [some ? (isWork(r) ? "Partly done" : "Partly delivered") : "", due ? `Due ${day(due)}` : ""].filter(Boolean).join(". ") || undefined });
+  out.push({ key: "delivery", state: arrived === live.length && !rest ? "done" : live.every(p => p.status === "DRAFT") ? "next" : "now", title: isWork(r) ? "The work" : "Delivery", holder: live.length === 1 && live[0].supplier ? { kind: "supplier", name: live[0].supplier.name } : { kind: "team", name: r.requestor.name }, detail: arrived === live.length && !rest ? (isWork(r) ? "Done" : "Everything has arrived") : [some ? (isWork(r) ? "Partly done" : "Partly delivered") : "", due ? `Due ${day(due)}` : ""].filter(Boolean).join(". ") || undefined });
   return out;
 }
 
+/** Some items are ordered already, and the rest is still out for quotes. */
+const partly = (r: Req) => r.status === "APPROVED" && partQuoted(r.customFieldAnswers) !== null && r.purchaseOrders.length > 0;
 const unsigned = (r: Req) => !!r.contract?.required && !r.contract.done;
 /** The one line at the top that says where the request is. */
 export function headline(r: Req): string {
@@ -136,6 +147,8 @@ export function headline(r: Req): string {
   }
   if (now.length && r.status !== "APPROVED" && r.status !== "PO_CREATED") return `Waiting for ${waitingFor(now)} to approve`;
   if (r.purchaseOrders.length === 0 && r.award) return `Approved. ${r.award.supplier} was chosen, and the order ${r.award.onboarding ? "is raised once they're approved as a supplier" : "hasn't been raised yet"}`;
+  if (r.quotes?.status === "CANCELLED" && !r.award && (r.purchaseOrders.length === 0 || partly(r))) return "Approved. The request for quotes was cancelled, so Procurement orders it another way";
+  if (partly(r)) return r.award ? `Partly ordered. ${r.award.supplier} was chosen for the rest, and ${r.award.onboarding ? "the order is raised once they're approved as a supplier" : "the order hasn't been raised yet"}` : "Partly ordered. Suppliers are being asked to quote on the rest";
   if (r.purchaseOrders.length === 0) return r.requireSourcing || r.sourcingEventId ? "Approved. Suppliers are being asked to quote" : "Approved. The order is being raised";
   const live = r.purchaseOrders.filter(p => p.status !== "CANCELLED");
   if (live.length === 0) return "The order was cancelled";

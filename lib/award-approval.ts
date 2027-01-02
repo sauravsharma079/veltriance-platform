@@ -3,7 +3,7 @@ import { logAudit } from "@/lib/audit";
 import { publicBaseUrl } from "@/lib/contracts";
 import { sendEmail } from "@/lib/email";
 import { money } from "@/lib/format";
-import { approvalOf, isOver, WITH_APPROVAL } from "@/lib/order-approval";
+import { agreedFor, approvalOf, isOver, WITH_APPROVAL } from "@/lib/order-approval";
 import { changeApprovers } from "@/lib/order-change";
 import { prisma } from "@/lib/prisma";
 
@@ -20,15 +20,15 @@ export async function askAboutHigherOrder(opts: { organizationId: string; actor:
   const { people } = await changeApprovers({ organizationId, requestedById: actor.id, purchaseOrderId: po.id });
   if (people.length === 0) return { status: 422, json: { error: "This order costs more than was approved, and there's nobody who can agree to it. Ask an Admin to join the workspace first" } };
 
-  const r = po.requisition!, total = Number(po.totalAmount);
+  const r = po.requisition!, total = Number(po.totalAmount), agreed = agreedFor(po);
   const change = await prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT id FROM "PurchaseOrder" WHERE id = ${po.id} FOR UPDATE`; // two people asking at once ask once
     if (await tx.orderChange.count({ where: { purchaseOrderId: po.id, status: "PENDING" } })) return null;
-    return tx.orderChange.create({ data: { organizationId, purchaseOrderId: po.id, revision: { lineItems: [] } as Prisma.InputJsonValue, totalBefore: r.totalAmount, totalAfter: po.totalAmount, requestedById: actor.id } });
+    return tx.orderChange.create({ data: { organizationId, purchaseOrderId: po.id, revision: { lineItems: [] } as Prisma.InputJsonValue, totalBefore: agreed, totalAfter: po.totalAmount, requestedById: actor.id } });
   });
   if (!change) return { status: 409, json: { error: "Someone has already been asked" } };
-  await logAudit({ organizationId, userId: actor.id, userName: actor.name, action: "SUBMITTED", entity: "PURCHASE_ORDER", entityId: po.id, entityLabel: po.poNumber, details: { aboveApproved: true, approved: Number(r.totalAmount), total } });
+  await logAudit({ organizationId, userId: actor.id, userName: actor.name, action: "SUBMITTED", entity: "PURCHASE_ORDER", entityId: po.id, entityLabel: po.poNumber, details: { aboveApproved: true, approved: agreed, total } });
   const link = `${publicBaseUrl(opts.origin)}/purchase-orders/${po.id}`;
-  await Promise.all(people.filter(p => p.id !== actor.id).map(p => sendEmail({ to: p.email, subject: `Approval needed: ${po.poNumber} costs more than was approved`, text: `Hello ${p.name},\n\n"${r.title}" (${r.requisitionNumber}) is ready to order${po.supplier ? ` from ${po.supplier.name}` : ""}, but it costs more than was approved.\n\nApproved: ${money(Number(r.totalAmount), r.currency)}\nThis order: ${money(total, po.currency)}\n\nNothing is sent until you decide:\n${link}` }).catch(() => {})));
+  await Promise.all(people.filter(p => p.id !== actor.id).map(p => sendEmail({ to: p.email, subject: `Approval needed: ${po.poNumber} costs more than was approved`, text: `Hello ${p.name},\n\n"${r.title}" (${r.requisitionNumber}) is ready to order${po.supplier ? ` from ${po.supplier.name}` : ""}, but it costs more than was approved.\n\nApproved: ${money(agreed, r.currency)}\nThis order: ${money(total, po.currency)}\n\nNothing is sent until you decide:\n${link}` }).catch(() => {})));
   return { status: 202, json: { pending: true } };
 }
